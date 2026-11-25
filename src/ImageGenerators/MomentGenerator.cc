@@ -355,7 +355,9 @@ void MomentGenerator::SetMomentImageLogger(
         region_info += fmt::format(", {:.4f}deg]\n", region_state.rotation);
     }
 
-    auto coord_sys = _image->coordinates();
+    // The selected subimage has local pixel coordinates, including for cropped computed Stokes cubes.
+    const auto& sub_image = *_sub_image;
+    auto coord_sys = sub_image.coordinates();
     std::string system = moment_request.spectral_system();
     if (system.empty() && coord_sys.hasSpectralAxis()) {
         const auto native_system = coord_sys.spectralCoordinate().frequencySystem(true);
@@ -414,7 +416,8 @@ void MomentGenerator::SetMomentImageLogger(
             spectral_units[0] = frequency_unit;
             spectral_coord.setWorldAxisUnits(spectral_units);
             casacore::Vector<double> frequencies(2);
-            if (spectral_coord.toWorld(frequencies[0], z_min) && spectral_coord.toWorld(frequencies[1], z_max)) {
+            const auto last_channel = sub_image.shape()(coord_sys.spectralAxisNumber()) - 1;
+            if (spectral_coord.toWorld(frequencies[0], 0) && spectral_coord.toWorld(frequencies[1], last_channel)) {
                 const auto append_range = [&](const std::string& label, const casacore::Vector<double>& values, const std::string& unit,
                                               const char* number_format = "{:.4f}") {
                     spectral_range += fmt::format("{} range: [{}, {}]({})\n", label, fmt::format(number_format, values[0]),

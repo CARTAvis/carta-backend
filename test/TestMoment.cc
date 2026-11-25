@@ -169,6 +169,7 @@ struct MomentLogCase {
     bool has_direction = true;
     bool has_observing_metadata = false;
     std::string telescope = "CUSTOM-OBSERVATORY";
+    int channel_offset = 0;
 };
 
 class MomentSystemLogTest : public MomentTest, public ::testing::WithParamInterface<MomentLogCase> {};
@@ -179,7 +180,7 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
     auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
     ASSERT_FALSE(coordinates.obsInfo().isTelescopePositionSet());
     ASSERT_EQ(coordinates.obsInfo().obsDate().getValue().get(), 0);
-    casacore::SpectralCoordinate spectral_coordinate(test_case.native_system, 100e9, 1e9, 0, 230538000000.0);
+    casacore::SpectralCoordinate spectral_coordinate(test_case.native_system, 100e9, 1e9, -test_case.channel_offset, 230538000000.0);
     if (test_case.has_direction) {
         ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
     } else {
@@ -202,8 +203,8 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
     CARTA::MomentRequest request;
     request.set_axis(CARTA::MomentAxis::SPECTRAL);
     request.add_moments(CARTA::Moment::MEAN_OF_THE_SPECTRUM);
-    request.mutable_spectral_range()->set_min(0);
-    request.mutable_spectral_range()->set_max(3);
+    request.mutable_spectral_range()->set_min(test_case.channel_offset);
+    request.mutable_spectral_range()->set_max(test_case.channel_offset + 3);
     request.set_rest_freq(test_case.rest_frequency);
     request.set_spectral_system(test_case.requested_system);
 
@@ -234,7 +235,7 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
                                          : request.spectral_system();
     EXPECT_NE(history.find("System: " + system_label), std::string::npos);
     EXPECT_NE(history.find(test_case.rest_frequency > 0 ? "Rest Frequency: 230.538000 GHz" : "Rest Frequency: Unknown"), std::string::npos);
-    EXPECT_NE(history.find("Channel range: [0, 3]\n"), std::string::npos);
+    EXPECT_NE(history.find(fmt::format("Channel range: [{}, {}]\n", test_case.channel_offset, test_case.channel_offset + 3)), std::string::npos);
     const bool unavailable = test_case.expected_system == casacore::MFrequency::Undefined ||
                              (test_case.expected_system == casacore::MFrequency::TOPO &&
                                  test_case.native_system != casacore::MFrequency::TOPO && !test_case.has_observing_metadata);
@@ -244,8 +245,8 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
         return;
     }
     EXPECT_EQ(history.find("unavailable"), std::string::npos);
-    double first_frequency = 100e9;
-    double last_frequency = 103e9;
+    double first_frequency = (100 + test_case.channel_offset) * 1e9;
+    double last_frequency = (103 + test_case.channel_offset) * 1e9;
     if (test_case.native_system != test_case.expected_system) {
         // Independent measure conversion supplies the expected endpoints in the requested system.
         casacore::MDirection direction;
@@ -258,8 +259,8 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
         }
         casacore::MFrequency::Convert converter(
             casacore::MFrequency::Ref(test_case.native_system, frame), casacore::MFrequency::Ref(test_case.expected_system, frame));
-        first_frequency = converter(casacore::Quantity(100e9, "Hz")).getValue().getValue();
-        last_frequency = converter(casacore::Quantity(103e9, "Hz")).getValue().getValue();
+        first_frequency = converter(casacore::Quantity(first_frequency, "Hz")).getValue().getValue();
+        last_frequency = converter(casacore::Quantity(last_frequency, "Hz")).getValue().getValue();
     }
     EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first_frequency / 1e9, last_frequency / 1e9)),
         std::string::npos);
@@ -302,4 +303,5 @@ INSTANTIATE_TEST_SUITE_P(SpectralSystems, MomentSystemLogTest,
         MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::TOPO, 230538000000.0, true, true},
         MomentLogCase{casacore::MFrequency::TOPO, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, true, true},
         MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::TOPO, 230538000000.0, true, true, "VLA"},
-        MomentLogCase{casacore::MFrequency::TOPO, "BARYCENT", casacore::MFrequency::BARY, 230538000000.0, true, true, "VLA"}));
+        MomentLogCase{casacore::MFrequency::TOPO, "BARYCENT", casacore::MFrequency::BARY, 230538000000.0, true, true, "VLA"},
+        MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, true, false, "", 2}));
