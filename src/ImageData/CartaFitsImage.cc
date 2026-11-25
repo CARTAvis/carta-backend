@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-// # CartaFitsImage.cc : specialized casacore::ImageInterface implementation for FITS
+//# CartaFitsImage.cc : specialized casacore::ImageInterface implementation for FITS
 
 #include "CartaFitsImage.h"
 
@@ -1092,10 +1092,8 @@ casacore::MFrequency::Types CartaFitsImage::GetFrequencyType(const ::wcsprm& wcs
     casacore::String specsys(wcs_spectral.specsys);
     specsys.upcase();
 
-    if (ParseSpectralSystem(specsys, freq_type)) {
-        if (specsys[0] == 'H') {
-            spdlog::debug("HELIOCEN reference frame unsupported, using BARYCENT instead.");
-        }
+    if (ParseSpectralSystem(specsys, freq_type) && specsys == "HELIOCEN") {
+        spdlog::debug("HELIOCEN reference frame unsupported, using BARYCENT instead.");
     }
 
     return freq_type;

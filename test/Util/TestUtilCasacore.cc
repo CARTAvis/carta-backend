@@ -170,4 +170,6 @@ TEST(CasacoreSpectralSystemTest, ParsesFitsAndMeasureNames) {
     casacore::MFrequency::Types type;
     EXPECT_FALSE(ParseSpectralSystem("", type));
     EXPECT_FALSE(ParseSpectralSystem("invalid-system", type));
+    EXPECT_FALSE(ParseSpectralSystem("UNDEFINED", type));
+    EXPECT_FALSE(ParseSpectralSystem("BARY-invalid", type));
 }

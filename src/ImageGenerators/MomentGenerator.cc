@@ -6,6 +6,8 @@
 
 #include "MomentGenerator.h"
 
+#include <cmath>
+
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 
 #include "../Logger/Logger.h"
@@ -323,6 +325,104 @@ inline void MomentGenerator::SetMomentTypeMaps() {
     _moment_suffix_map[IM::MINIMUM_COORDINATE] = "minimum_coord";
 }
 
+namespace {
+
+casacore::String SetSpectralLogSystem(
+    const casacore::CoordinateSystem& coord_sys, casacore::SpectralCoordinate& spectral_coord, const std::string& system) {
+    using Frequency = casacore::MFrequency;
+    Frequency::Types requested;
+    if (!ParseSpectralSystem(system, requested)) {
+        return "Invalid spectral system: " + system;
+    }
+    if (requested == spectral_coord.frequencySystem(true)) {
+        return {};
+    }
+
+    const auto native = spectral_coord.frequencySystem();
+    if (requested == native) {
+        // Reset an existing conversion layer when logging the native system.
+        spectral_coord.setReferenceConversion(native, {}, {}, {});
+        return {};
+    }
+    if (native == Frequency::Undefined) {
+        return "Native spectral system is unknown";
+    }
+    if (native == Frequency::REST || requested == Frequency::REST) {
+        return "Conversion to or from the source rest frame requires radial velocity";
+    }
+    if (!coord_sys.hasDirectionCoordinate()) {
+        return "Sky direction is required for spectral system conversion";
+    }
+
+    const auto& obs_info = coord_sys.obsInfo();
+    const bool needs_position = native == Frequency::TOPO || requested == Frequency::TOPO;
+    const bool needs_date = needs_position || native == Frequency::GEO || requested == Frequency::GEO;
+    if (needs_date && !(obs_info.obsDate().getValue().get() > 0)) {
+        return "Observation date is required for spectral system conversion";
+    }
+    if (needs_position && !obs_info.isTelescopePositionSet()) {
+        return "Observatory position is required for spectral system conversion";
+    }
+
+    const auto& direction_coord = coord_sys.directionCoordinate();
+    casacore::MDirection direction;
+    if (!direction_coord.toWorld(direction, direction_coord.referencePixel())) {
+        return direction_coord.errorMessage();
+    }
+    if (!spectral_coord.setReferenceConversion(requested, obs_info.obsDate(), obs_info.telescopePosition(), direction)) {
+        return "Cannot convert spectral system with the supplied observing metadata";
+    }
+    return {};
+}
+
+std::string GetSpectralRangeLog(const casacore::ImageInterface<float>& image, const std::string& requested_system) {
+    const auto& coord_sys = image.coordinates();
+    auto spectral_coord = coord_sys.spectralCoordinate();
+    if (!requested_system.empty()) {
+        const auto error = SetSpectralLogSystem(coord_sys, spectral_coord, requested_system);
+        if (!error.empty()) {
+            return fmt::format("Spectral ranges unavailable: {}\n", error);
+        }
+    }
+
+    const std::string frequency_unit = "GHz";
+    spectral_coord.setWorldAxisUnits(casacore::Vector<casacore::String>(1, frequency_unit));
+    casacore::Vector<double> frequencies(2);
+    // The selected subimage has local channels, including for cropped computed Stokes cubes.
+    const auto last_channel = image.shape()(coord_sys.spectralAxisNumber()) - 1;
+    if (!spectral_coord.toWorld(frequencies[0], 0) || !spectral_coord.toWorld(frequencies[1], last_channel) ||
+        !std::isfinite(frequencies[0]) || !std::isfinite(frequencies[1])) {
+        return "Spectral ranges unavailable: cannot convert channel endpoints to frequency\n";
+    }
+
+    std::string ranges = fmt::format("Frequency range: [{:.6f}, {:.6f}]({})\n", frequencies[0], frequencies[1], frequency_unit);
+    const std::string velocity_unit = "km/s";
+    casacore::Vector<double> velocities;
+    if (spectral_coord.restFrequency() > 0) {
+        if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::RADIO) &&
+            spectral_coord.frequencyToVelocity(velocities, frequencies)) {
+            ranges += fmt::format("Radio velocity range: [{:.4f}, {:.4f}]({})\n", velocities[0], velocities[1], velocity_unit);
+        }
+        if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::OPTICAL) &&
+            spectral_coord.frequencyToVelocity(velocities, frequencies)) {
+            ranges += fmt::format("Optical velocity range: [{:.4f}, {:.4f}]({})\n", velocities[0], velocities[1], velocity_unit);
+        }
+    }
+
+    const std::string wavelength_unit = "mm";
+    spectral_coord.setWavelengthUnit(wavelength_unit);
+    casacore::Vector<double> wavelengths;
+    if (spectral_coord.frequencyToWavelength(wavelengths, frequencies)) {
+        ranges += fmt::format("Vacuum wavelength range: [{:.6E}, {:.6E}]({})\n", wavelengths[0], wavelengths[1], wavelength_unit);
+    }
+    if (spectral_coord.frequencyToAirWavelength(wavelengths, frequencies)) {
+        ranges += fmt::format("Air wavelength range: [{:.6E}, {:.6E}]({})\n", wavelengths[0], wavelengths[1], wavelength_unit);
+    }
+    return ranges;
+}
+
+} // namespace
+
 void MomentGenerator::SetMomentImageLogger(
     const CARTA::MomentRequest& moment_request, const RegionState& region_state, const std::string& stokes) {
     // Clear the logger
@@ -355,9 +455,7 @@ void MomentGenerator::SetMomentImageLogger(
         region_info += fmt::format(", {:.4f}deg]\n", region_state.rotation);
     }
 
-    // The selected subimage has local pixel coordinates, including for cropped computed Stokes cubes.
-    const auto& sub_image = *_sub_image;
-    auto coord_sys = sub_image.coordinates();
+    const auto& coord_sys = _sub_image->coordinates();
     std::string system = moment_request.spectral_system();
     if (system.empty() && coord_sys.hasSpectralAxis()) {
         const auto native_system = coord_sys.spectralCoordinate().frequencySystem(true);
@@ -367,89 +465,19 @@ void MomentGenerator::SetMomentImageLogger(
     }
     std::string system_info = fmt::format("System: {}\n", system.empty() ? "Unknown" : system);
 
-    const std::string frequency_unit = "GHz";
-    std::string rest_frequency_info = moment_request.rest_freq() > 0
-                                          ? fmt::format("Rest Frequency: {:.6f} {}\n", moment_request.rest_freq() / 1e9, frequency_unit)
-                                          : "Rest Frequency: Unknown\n";
+    const auto rest_frequency = moment_request.rest_freq();
+    const std::string rest_frequency_info =
+        rest_frequency > 0 ? fmt::format("Rest Frequency: {:.6f} GHz\n", rest_frequency / 1e9) : "Rest Frequency: Unknown\n";
 
     // Derive all spectral ranges from the same channel endpoints.
     int z_min = moment_request.spectral_range().min();
     int z_max = moment_request.spectral_range().max();
     std::string spectral_range = fmt::format("Channel range: [{}, {}]\n", z_min, z_max);
     if (coord_sys.hasSpectralAxis()) {
-        auto spectral_coord = coord_sys.spectralCoordinate();
-        casacore::MFrequency::Types requested_system = casacore::MFrequency::Undefined;
-        const bool has_requested_system = !moment_request.spectral_system().empty();
-        const bool valid_requested_system = !has_requested_system || ParseSpectralSystem(system, requested_system);
-        bool conversion_set = !has_requested_system || (valid_requested_system && requested_system == spectral_coord.frequencySystem(true));
-        casacore::String conversion_error;
-        if (!valid_requested_system) {
-            conversion_error = "Invalid spectral system: " + system;
-        } else if (!conversion_set) {
-            const auto& obs_info = coord_sys.obsInfo();
-            const bool use_explicit_position =
-                coord_sys.hasDirectionCoordinate() && obs_info.isTelescopePositionSet() && obs_info.obsDate().getValue().get() > 0;
-            if (!use_explicit_position &&
-                coord_sys.setSpectralConversion(conversion_error, casacore::MFrequency::showType(requested_system))) {
-                spectral_coord = coord_sys.spectralCoordinate();
-                conversion_set = true;
-            } else if (coord_sys.hasDirectionCoordinate()) {
-                const auto needs_only_direction = [](casacore::MFrequency::Types type) {
-                    return type == casacore::MFrequency::LSRK || type == casacore::MFrequency::LSRD || type == casacore::MFrequency::BARY;
-                };
-                if (use_explicit_position ||
-                    (needs_only_direction(spectral_coord.frequencySystem()) && needs_only_direction(requested_system))) {
-                    // Prefer supplied observing metadata over telescope-table positions; LSR/BARY need only direction.
-                    casacore::MDirection direction;
-                    const auto& direction_coord = coord_sys.directionCoordinate();
-                    conversion_set = direction_coord.toWorld(direction, direction_coord.referencePixel()) &&
-                                     spectral_coord.setReferenceConversion(
-                                         requested_system, obs_info.obsDate(), obs_info.telescopePosition(), direction);
-                    if (!conversion_set && conversion_error.empty()) {
-                        conversion_error = "Cannot convert spectral system with the supplied observing metadata";
-                    }
-                }
-            }
-        }
-        if (conversion_set) {
-            casacore::Vector<casacore::String> spectral_units(1);
-            spectral_units[0] = frequency_unit;
-            spectral_coord.setWorldAxisUnits(spectral_units);
-            casacore::Vector<double> frequencies(2);
-            const auto last_channel = sub_image.shape()(coord_sys.spectralAxisNumber()) - 1;
-            if (spectral_coord.toWorld(frequencies[0], 0) && spectral_coord.toWorld(frequencies[1], last_channel)) {
-                const auto append_range = [&](const std::string& label, const casacore::Vector<double>& values, const std::string& unit,
-                                              const char* number_format = "{:.4f}") {
-                    spectral_range += fmt::format("{} range: [{}, {}]({})\n", label, fmt::format(number_format, values[0]),
-                        fmt::format(number_format, values[1]), unit);
-                };
-                append_range("Frequency", frequencies, frequency_unit, "{:.6f}");
-
-                const std::string velocity_unit = "km/s";
-                casacore::Vector<double> velocities;
-                if (spectral_coord.restFrequency() > 0) {
-                    if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::RADIO) &&
-                        spectral_coord.frequencyToVelocity(velocities, frequencies)) {
-                        append_range("Radio velocity", velocities, velocity_unit);
-                    }
-                    if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::OPTICAL) &&
-                        spectral_coord.frequencyToVelocity(velocities, frequencies)) {
-                        append_range("Optical velocity", velocities, velocity_unit);
-                    }
-                }
-
-                const std::string wavelength_unit = "mm";
-                spectral_coord.setWavelengthUnit(wavelength_unit);
-                casacore::Vector<double> wavelengths;
-                if (spectral_coord.frequencyToWavelength(wavelengths, frequencies)) {
-                    append_range("Vacuum wavelength", wavelengths, wavelength_unit, "{:.6E}");
-                }
-                if (spectral_coord.frequencyToAirWavelength(wavelengths, frequencies)) {
-                    append_range("Air wavelength", wavelengths, wavelength_unit, "{:.6E}");
-                }
-            }
-        } else {
-            spectral_range += fmt::format("Spectral ranges unavailable: {}\n", conversion_error);
+        try {
+            spectral_range += GetSpectralRangeLog(*_sub_image, moment_request.spectral_system());
+        } catch (const casacore::AipsError& error) {
+            spectral_range += fmt::format("Spectral ranges unavailable: {}\n", error.getMesg());
         }
     }
 

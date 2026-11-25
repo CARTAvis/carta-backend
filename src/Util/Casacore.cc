@@ -284,5 +284,11 @@ bool ParseSpectralSystem(const std::string& system, casacore::MFrequency::Types&
         type = match->second;
         return true;
     }
-    return !name.empty() && casacore::MFrequency::getType(type, name);
+    casacore::MFrequency::Types parsed;
+    if (name.empty() || !casacore::MFrequency::getType(parsed, name) || parsed == casacore::MFrequency::Undefined ||
+        name != casacore::MFrequency::showType(parsed)) {
+        return false;
+    }
+    type = parsed;
+    return true;
 }
