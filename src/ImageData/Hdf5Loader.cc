@@ -64,6 +64,7 @@ bool Hdf5Loader::HasData(std::string ds_name) const {
         return false;
     }
 
+    std::lock_guard<std::mutex> lguard(_image_mutex);
     CartaHdf5Image* hdf5_image = dynamic_cast<CartaHdf5Image*>(_image.get());
     auto group_ptr = hdf5_image->Group();
     return casacore::HDF5Group::exists(*group_ptr, ds_name);
@@ -215,13 +216,9 @@ std::unique_ptr<casacore::ArrayBase> Hdf5Loader::GetStatsData(FileInfo::Data ds)
     }
 }
 
-bool Hdf5Loader::GetCursorSpectralData(
-    std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex) {
+bool Hdf5Loader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y) {
     bool data_ok(false);
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (has_swizzled) {
+    if (HasData(FileInfo::Data::SWIZZLED)) {
         casacore::Slicer slicer;
         if (_num_dims == 4) {
             slicer = casacore::Slicer(
@@ -232,7 +229,7 @@ bool Hdf5Loader::GetCursorSpectralData(
 
         data.resize(_dims.depth * count_y * count_x);
         casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
-        std::lock_guard<std::mutex> lguard(image_mutex);
+        std::lock_guard<std::mutex> lguard(_image_mutex);
         try {
             LoadSwizzledData()->doGetSlice(tmp, slicer);
             data_ok = true;
@@ -243,11 +240,8 @@ bool Hdf5Loader::GetCursorSpectralData(
     return data_ok;
 }
 
-bool Hdf5Loader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex) {
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (!has_swizzled) {
+bool Hdf5Loader::UseRegionSpectralData(const casacore::IPosition& region_shape) {
+    if (!HasData(FileInfo::Data::SWIZZLED)) {
         return false;
     }
 
@@ -265,17 +259,14 @@ bool Hdf5Loader::UseRegionSpectralData(const casacore::IPosition& region_shape, 
 }
 
 bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_range, int stokes,
-    const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
+    const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
     std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
     // Return calculated stats if valid and complete,
     // or return accumulated stats for the next incomplete "x" slice of swizzled data (chan vs y).
     // Calling function should check for complete progress when x-range of region is complete
     // Mask is 2D mask for region only
 
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (!has_swizzled) {
+    if (!HasData(FileInfo::Data::SWIZZLED)) {
         return false;
     }
 
@@ -382,7 +373,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     std::vector<float> slice_data;
 
     for (size_t x = x_start; x < max_x; ++x) {
-        if (!GetCursorSpectralData(slice_data, stokes, x + x_min, 1, y_min, height, image_mutex)) {
+        if (!GetCursorSpectralData(slice_data, stokes, x + x_min, 1, y_min, height)) {
             return false;
         }
 
@@ -434,8 +425,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     return true;
 }
 
-bool Hdf5Loader::GetDownsampledRasterData(
-    std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex) {
+bool Hdf5Loader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
     if (!HasMip(mip)) {
         return false;
     }
@@ -464,7 +454,7 @@ bool Hdf5Loader::GetDownsampledRasterData(
     data.resize(w * h);
     casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
-    std::lock_guard<std::mutex> lguard(image_mutex);
+    std::lock_guard<std::mutex> lguard(_image_mutex);
     try {
         LoadMipMapData(mip)->doGetSlice(tmp, slicer);
         data_ok = true;
@@ -475,8 +465,7 @@ bool Hdf5Loader::GetDownsampledRasterData(
     return data_ok;
 }
 
-bool Hdf5Loader::GetChunk(
-    std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes, std::mutex& image_mutex) {
+bool Hdf5Loader::GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes) {
     bool data_ok(false);
 
     data_width = std::min(CHUNK_SIZE, (int)_dims.width - min_x);
@@ -502,7 +491,6 @@ bool Hdf5Loader::GetChunk(
     data.resize(data_width * data_height);
     casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
-    std::lock_guard<std::mutex> lguard(image_mutex);
     try {
         GetSlice(tmp, StokesSlicer(stokes_source, slicer));
         data_ok = true;

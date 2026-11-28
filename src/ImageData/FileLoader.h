@@ -84,6 +84,9 @@ public:
     std::shared_ptr<casacore::CoordinateSystem> GetCoordinateSystem(const StokesSource& stokes_source = StokesSource());
     bool FindCoordinateAxes(std::string& message);
 
+    // Public function to obtain an image lock (temporary workaround for external components that manipulate image objects directly)
+    std::unique_lock<std::mutex> GetImageLock();
+
     // Slicer for main image or computed stokes image (to be refactored)
     StokesSlicer GetImageSlicer(const AxisRange& z_range, int stokes);
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
@@ -103,17 +106,14 @@ public:
     virtual FileInfo::ImageStats& GetImageStats(int current_stokes, int channel);
 
     // Spectral profiles for cursor and region
-    virtual bool GetCursorSpectralData(
-        std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex);
+    virtual bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y);
     // Check if one can apply swizzled data under such image format and region condition
-    virtual bool UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex);
+    virtual bool UseRegionSpectralData(const casacore::IPosition& region_shape);
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
-        const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
+        const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
-    virtual bool GetDownsampledRasterData(
-        std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex);
-    virtual bool GetChunk(
-        std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes, std::mutex& image_mutex);
+    virtual bool GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip);
+    virtual bool GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes);
 
     virtual bool HasMip(int mip) const;
     virtual bool UseTileCache() const;
@@ -165,6 +165,7 @@ protected:
     casacore::GaussianBeam _history_beam; // for compressed fits file info
 
     std::shared_ptr<casacore::ImageInterface<casacore::Float>> _image;
+    mutable std::mutex _image_mutex; // Allow only one thread to read from the image (or some objects constructed from the image) at a time
 
     // Computed stokes image
     std::shared_ptr<casacore::ImageInterface<float>> _computed_stokes_image;
