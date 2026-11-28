@@ -1622,38 +1622,55 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
     return true;
 }
 
+bool Frame::GetSlicerDataFromCache(const StokesSlicer& stokes_slicer, float* data) {
+    if (!_image_cache_valid !! !IsCurrentZStokes(stokes_slicer.stokes_source)) {
+        return false;
+    }
+    
+    // Slice image cache
+    auto cache_shape = ImageShape();
+    auto slicer_start = stokes_slicer.slicer.start();
+    auto slicer_end = stokes_slicer.slicer.end();
+
+    // Adjust cache shape and slicer for single channel and stokes
+    if (_axes.z >= 0) {
+        cache_shape(_axes.z) = 1;
+        slicer_start(_axes.z) = 0;
+        slicer_end(_axes.z) = 0;
+    }
+    if (_axes.stokes >= 0) {
+        cache_shape(_axes.stokes) = 1;
+        slicer_start(_axes.stokes) = 0;
+        slicer_end(_axes.stokes) = 0;
+    }
+    casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
+    
+    casacore::Array<float> data_as_array(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+
+    queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false); // read lock
+    casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
+    data_as_array = image_cache_as_array(cache_slicer);
+    
+    return true;
+}
+
+bool Frame::GetSlicerDataFromLoader(const StokesSlicer& stokes_slicer, float* data) {
+    bool data_ok(false);
+    casacore::Array<float> data_as_array(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+
+    // Use loader to slice image
+    data_ok = _loader->GetSlice(data_as_array, stokes_slicer);
+    _loader->CloseImageIfUpdated();
+
+    return data_ok;
+}
+
 bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
     // Get image data with a slicer applied; data must be correctly resized
     bool data_ok(false);
-    casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
-
-    if (_image_cache_valid && IsCurrentZStokes(stokes_slicer.stokes_source)) {
-        // Slice image cache
-        auto cache_shape = ImageShape();
-        auto slicer_start = stokes_slicer.slicer.start();
-        auto slicer_end = stokes_slicer.slicer.end();
-
-        // Adjust cache shape and slicer for single channel and stokes
-        if (_axes.z >= 0) {
-            cache_shape(_axes.z) = 1;
-            slicer_start(_axes.z) = 0;
-            slicer_end(_axes.z) = 0;
-        }
-        if (_axes.stokes >= 0) {
-            cache_shape(_axes.stokes) = 1;
-            slicer_start(_axes.stokes) = 0;
-            slicer_end(_axes.stokes) = 0;
-        }
-        casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
-
-        queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false); // read lock
-        casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
-        tmp = image_cache_as_array(cache_slicer);
-        data_ok = true;
-    } else {
-        // Use loader to slice image
-        data_ok = _loader->GetSlice(tmp, stokes_slicer);
-        _loader->CloseImageIfUpdated();
+    data_ok = GetSlicerDataFromCache(stokes_slicer, data);
+    if (!data_ok) {
+        data_ok = GetSlicerDataFromLoader(stokes_slicer, data);
     }
     return data_ok;
 }

@@ -172,6 +172,9 @@ public:
 
     // Returns data vector
     bool GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance = true);
+    
+    bool GetSlicerDataFromCache(const StokesSlicer& stokes_slicer, float* data);
+    bool GetSlicerDataFromLoader(const StokesSlicer& stokes_slicer, float* data);
     bool GetSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
     // Returns stats_values map for spectral profiles and stats data
