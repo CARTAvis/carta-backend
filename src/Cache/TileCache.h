@@ -50,10 +50,9 @@ public:
     /** @brief Retrieve a tile from the cache
      *  @param key The tile key
      *  @param loader The file loader to pass to TileCache::GetChunk
-     *  @param image_mutex The image mutex to pass to TileCache::GetChunk
      *  @details This function locks the cache because it modifies the cache state.
      */
-    TilePtr Get(Key key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex);
+    TilePtr Get(Key key, std::shared_ptr<FileLoader> loader);
     /** @brief Reset the cache for a new Z coordinate and/or Stokes coordinate, clearing all tiles.
      *  @param z The new Z coordinate
      *  @param stokes The new Stokes coordinate
@@ -88,12 +87,11 @@ private:
     /** @brief Load a chunk from the file into the cache.
      *  @param chunk_key The key of the chunk.
      *  @param loader The file loader.
-     *  @param image_mutex The image mutex to pass to FileLoader::GetChunk.
      *  @details When a requested tile is not found in the cache, for efficiency we read the entire chunk of data which contains that tile,
      * and add all the tiles contained in the chunk into the cache at once.
      *  @see ChunkKey
      */
-    bool LoadChunk(Key chunk_key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex);
+    bool LoadChunk(Key chunk_key, std::shared_ptr<FileLoader> loader);
 
     /** @brief The current Z coordinate. */
     int32_t _z;

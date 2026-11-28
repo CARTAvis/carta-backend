@@ -319,6 +319,10 @@ bool FileLoader::FindCoordinateAxes(std::string& message) {
     return true;
 }
 
+std::unique_lock<std::mutex> FileLoader::GetImageLock() {
+    return std::unique_lock{_image_mutex};
+}
+
 StokesSlicer FileLoader::GetImageSlicer(const AxisRange& z_range, int stokes) {
     return GetImageSlicer(_dims.x_range, _dims.y_range, z_range, stokes);
 }
@@ -405,6 +409,9 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
         if (data.shape() != slicer.length()) {
             data.resize(slicer.length());
         }
+
+        // TODO for now we are conservatively locking for the rest of the function; it may be possible to make this more granular
+        std::lock_guard<std::mutex> lguard(_image_mutex);
 
         auto image_type = image->imageType();
         if (image_type == "CartaFitsImage") {
@@ -495,6 +502,8 @@ bool FileLoader::GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubIma
     }
 
     // Get SubImage from Slicer
+    // TODO: do we need to lock here to construct the subimage?
+    std::lock_guard<std::mutex> lguard(_image_mutex);
     sub_image = casacore::SubImage<float>(*(image.get()), slicer);
     return true;
 }
@@ -510,6 +519,8 @@ bool FileLoader::GetSubImage(const StokesRegion& stokes_region, casacore::SubIma
     }
 
     // Get SubImage from image region
+    // TODO: do we need to lock here to construct the subimage?
+    std::lock_guard<std::mutex> lguard(_image_mutex);
     sub_image = casacore::SubImage<float>(*(image.get()), region);
     return true;
 }
@@ -521,6 +532,8 @@ bool FileLoader::GetSubImage(
         return false;
     }
 
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    // TODO: do we need to lock here to construct the subimage?
     auto temp_image = casacore::SubImage<float>(*(image.get()), region);
     sub_image = casacore::SubImage<float>(temp_image, slicer);
     return true;
@@ -927,32 +940,29 @@ FileInfo::ImageStats& FileLoader::GetImageStats(int current_stokes, int z) {
     return _empty_stats;
 }
 
-bool FileLoader::GetCursorSpectralData(
-    std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex) {
+bool FileLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y) {
     // Must be implemented in subclasses
     return false;
 }
 
-bool FileLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex) {
+bool FileLoader::UseRegionSpectralData(const casacore::IPosition& region_shape) {
     // Must be implemented in subclasses; should call before GetRegionSpectralData
     return false;
 }
 
 bool FileLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
-    const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
+    const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
     std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
     // Must be implemented in subclasses
     return false;
 }
 
-bool FileLoader::GetDownsampledRasterData(
-    std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex) {
+bool FileLoader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
     // Must be implemented in subclasses
     return false;
 }
 
-bool FileLoader::GetChunk(
-    std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes, std::mutex& image_mutex) {
+bool FileLoader::GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes) {
     // Must be implemented in subclasses
     return false;
 }
@@ -1014,6 +1024,9 @@ typename FileLoader::ImageRef FileLoader::GetStokesImage(const StokesSource& sto
         carta::PolarizationCalculator polarization_calculator(
             GetImage(), _axes, _dims, AxisRange(stokes_source.z_range), AxisRange(stokes_source.x_range), AxisRange(stokes_source.y_range));
 
+        // TODO: in the refactored polarization calculator, the mutex should be passed in and used internally
+        // TODO: do we need to lock here to construct the subimage?
+        std::lock_guard<std::mutex> lguard(_image_mutex);
         if (stokes_source.stokes == CARTA::PolarizationType::Ptotal) {
             _computed_stokes_image = polarization_calculator.ComputeTotalPolarizedIntensity();
         } else if (stokes_source.stokes == CARTA::PolarizationType::PFtotal) {
