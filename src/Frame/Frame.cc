@@ -530,10 +530,10 @@ bool Frame::GetRasterTileData(
 
     if (mip > 1 && !Stokes::IsComputed(_stokes_index)) {
         // Try to load downsampled data from the image file
-        loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, _stokes_index, bounds, mip, _image_mutex);
+        loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, _stokes_index, bounds, mip);
     } else if (z == _z_index && !_image_cache_valid && _use_tile_cache) {
         // Load a tile from the tile cache if the full image cache isn't populated
-        auto cache_tile_ptr = _tile_cache.Get(TileCache::Key(bounds.x_min(), bounds.y_min()), _loader, _image_mutex);
+        auto cache_tile_ptr = _tile_cache.Get(TileCache::Key(bounds.x_min(), bounds.y_min()), _loader);
         if (cache_tile_ptr) {
             tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
             return true;
@@ -1052,7 +1052,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
     } else if (_use_tile_cache) {
         int tile_x = tile_index(x);
         int tile_y = tile_index(y);
-        auto tile = _tile_cache.Get(TileCache::Key(tile_x, tile_y), _loader, _image_mutex);
+        auto tile = _tile_cache.Get(TileCache::Key(tile_x, tile_y), _loader);
         auto tile_width = tile_size(tile_x, _dims.width);
         cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
     }
@@ -1143,7 +1143,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                     bounds.set_y_max(end);
                 }
 
-                have_profile = _loader->GetDownsampledRasterData(profile, CurrentZ(), stokes_index, bounds, mip, _image_mutex);
+                have_profile = _loader->GetDownsampledRasterData(profile, CurrentZ(), stokes_index, bounds, mip);
             } else {
                 if (downsample) { // Round the endpoints if we're going to decimate
                     // These values will be used to resize the decimated data
@@ -1171,7 +1171,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.y, CHUNK_SIZE) != TileCache::ChunkKey(key).y)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key, _loader, _image_mutex);
+                                auto tile = _tile_cache.Get(key, _loader);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1194,7 +1194,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.x, CHUNK_SIZE) != TileCache::ChunkKey(key).x)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key, _loader, _image_mutex);
+                                auto tile = _tile_cache.Get(key, _loader);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1383,8 +1383,8 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
             std::vector<float> spectral_data;
             int xy_count(1);
-            if (!Stokes::IsComputed(stokes) && _loader->GetCursorSpectralData(spectral_data, stokes, (start_cursor.x + 0.5), xy_count,
-                                                   (start_cursor.y + 0.5), xy_count, _image_mutex)) {
+            if (!Stokes::IsComputed(stokes) &&
+                _loader->GetCursorSpectralData(spectral_data, stokes, (start_cursor.x + 0.5), xy_count, (start_cursor.y + 0.5), xy_count)) {
                 // Send final profile message with loader data
                 auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
                 Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
@@ -1532,12 +1532,10 @@ casacore::IPosition Frame::GetRegionShape(const StokesRegion& stokes_region) {
 }
 
 bool Frame::GetRegionSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
-    std::lock_guard<std::mutex> ulock(_image_mutex);
     return _loader->GetSubImage(stokes_region, sub_image);
 }
 
 bool Frame::GetSlicerSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
-    std::lock_guard<std::mutex> ulock(_image_mutex);
     return _loader->GetSubImage(stokes_slicer, sub_image);
 }
 
@@ -1566,6 +1564,7 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
         }
     }
 
+    // TODO some or all of this should be moved into the loader
     if (data.empty()) {
         // Apply region to image to get SubImage data
         casacore::SubImage<float> sub_image;
@@ -1587,7 +1586,7 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             bool is_computed_stokes(!stokes_region.stokes_source.IsOriginalImage());
 
             // Get image data and mask, with image mutex locked
-            std::unique_lock<std::mutex> ulock(_image_mutex);
+            auto ulock = _loader->GetImageLock();
             if (_loader->IsGenerated() || is_computed_stokes) { // For the image in memory
                 casacore::Array<float> tmpdata;
                 sub_image.doGetSlice(tmpdata, slicer);
@@ -1653,10 +1652,8 @@ bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
         data_ok = true;
     } else {
         // Use loader to slice image
-        std::unique_lock<std::mutex> ulock(_image_mutex);
         data_ok = _loader->GetSlice(tmp, stokes_slicer);
         _loader->CloseImageIfUpdated();
-        ulock.unlock();
     }
     return data_ok;
 }
@@ -1669,8 +1666,10 @@ bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
+        // TODO in future we should refactor this component, and pass in the loader instead
+        auto ulock = _loader->GetImageLock();
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        ulock.unlock();
     }
 
     return subimage_ok;
@@ -1684,25 +1683,27 @@ bool Frame::GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA:
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
+        // TODO in future we should refactor this component, and pass in the loader instead
+        auto ulock = _loader->GetImageLock();
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        ulock.unlock();
     }
     return subimage_ok;
 }
 
 bool Frame::UseLoaderSpectralData(const casacore::IPosition& region_shape) {
     // Check if loader has swizzled data and more efficient than image data
-    return _loader->UseRegionSpectralData(region_shape, _image_mutex);
+    return _loader->UseRegionSpectralData(region_shape);
 }
 
 bool Frame::GetLoaderPointSpectralData(std::vector<float>& profile, int stokes, CARTA::Point& point) {
-    return _loader->GetCursorSpectralData(profile, stokes, point.x(), 1, point.y(), 1, _image_mutex);
+    return _loader->GetCursorSpectralData(profile, stokes, point.x(), 1, point.y(), 1);
 }
 
 bool Frame::GetLoaderSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
     const casacore::IPosition& origin, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
     // Get spectral data from loader (add image mutex for swizzled data)
-    return _loader->GetRegionSpectralData(region_id, z_range, stokes, mask, origin, _image_mutex, results, progress);
+    return _loader->GetRegionSpectralData(region_id, z_range, stokes, mask, origin, results, progress);
 }
 
 bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
@@ -1724,7 +1725,9 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
             name_index = ++_moment_name_index;
         }
 
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Must lock the image while doing moment calculations
+        // Must lock the image while doing moment calculations
+        // TODO in future we should refactor this component, and pass in the loader instead
+        auto ulock = _loader->GetImageLock();
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
             moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
         ulock.unlock();
@@ -1979,7 +1982,9 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     // Export image data to file
     bool success(false);
     try {
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Lock the image while saving the file
+        // Lock the image while saving the file
+        // TODO in future we should move saving functionality to a subcomponent, and pass in the loader instead
+        auto ulock = _loader->GetImageLock();
         {
             switch (output_file_type) {
                 case CARTA::FileType::CASA:
@@ -2366,7 +2371,7 @@ bool Frame::GetDownsampledRasterData(
     bool use_loader_downsampled_data(false);
 
     // Check does the (HDF5) loader has the right (mip) downsampled data
-    if (_loader->HasMip(mip) && _loader->GetDownsampledRasterData(data, z, stokes, bounds, mip, _image_mutex)) {
+    if (_loader->HasMip(mip) && _loader->GetDownsampledRasterData(data, z, stokes, bounds, mip)) {
         return true;
     }
 
@@ -2374,7 +2379,7 @@ bool Frame::GetDownsampledRasterData(
     for (int sub_mip = 2; sub_mip < mip; ++sub_mip) {
         if (mip % sub_mip == 0) {
             int loader_mip = mip / sub_mip;
-            if (_loader->HasMip(loader_mip) && _loader->GetDownsampledRasterData(tile_data, z, stokes, bounds, loader_mip, _image_mutex)) {
+            if (_loader->HasMip(loader_mip) && _loader->GetDownsampledRasterData(tile_data, z, stokes, bounds, loader_mip)) {
                 use_loader_downsampled_data = true;
                 // Reset mip
                 mip = sub_mip;
