@@ -12,7 +12,8 @@
 
 using namespace carta;
 
-TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader) : _capacity(capacity), _loader(loader), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
+TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader)
+    : _capacity(capacity), _loader(loader), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
     _pool->Grow(capacity);
 }
