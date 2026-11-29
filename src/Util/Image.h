@@ -39,9 +39,6 @@
 #define CURRENT_Z -1
 #define ALL_Z -2
 
-// stokes (computed stokes in Stokes.h)
-#define CURRENT_STOKES -1
-
 // raster image data
 #define TILE_SIZE 256
 #define CHUNK_SIZE 512
@@ -293,6 +290,13 @@ struct DimsInfo {
     size_t num_channels; ///< Number of spectral channels.
     size_t num_stokes;   ///< Number of Stokes parameters.
 
+    size_t xy_size;  ///< Size of one XY plane (width * height).
+    size_t xyz_size; ///< Size of one XYZ cube (width * height * depth).
+
+    AxisRange x_range; ///< Full X range
+    AxisRange y_range; ///< Full Y range
+    AxisRange z_range; ///< Full Z range
+
     /**
      * @brief Retrieves the size of a given axis from the shape.
      * @param axis The axis index.
@@ -309,9 +313,28 @@ struct DimsInfo {
     }
 
     /**
+     * @brief Constructs a range over the given dimension.
+     * @param dimension The dimension.
+     * @return The full axis range over the dimension.
+     */
+    static AxisRange Range(size_t dimension) {
+        return AxisRange(0, dimension - 1);
+    }
+
+    /**
      * @brief Default constructor initialising all dimensions to 1.
      */
-    DimsInfo() : width(1), height(1), depth(1), num_channels(1), num_stokes(1) {}
+    DimsInfo()
+        : width(1),
+          height(1),
+          depth(1),
+          num_channels(1),
+          num_stokes(1),
+          xy_size(1),
+          xyz_size(1),
+          x_range({0, 1}),
+          y_range({0, 1}),
+          z_range({0, 1}) {}
 
     /**
      * @brief Constructor that initialises dimensions based on given axes and shape.
@@ -323,7 +346,12 @@ struct DimsInfo {
           height(FromAxis(axes.y, shape)),
           depth(FromAxis(axes.z, shape)),
           num_channels(FromAxis(axes.spectral, shape)),
-          num_stokes(FromAxis(axes.stokes, shape)) {}
+          num_stokes(FromAxis(axes.stokes, shape)),
+          xy_size(width * height),
+          xyz_size(width * height * depth),
+          x_range(Range(width)),
+          y_range(Range(height)),
+          z_range(Range(depth)) {}
 };
 
 #endif // CARTA_SRC_UTIL_IMAGE_H_
