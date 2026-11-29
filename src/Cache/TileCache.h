@@ -38,6 +38,7 @@ public:
     TileCache() {}
     /** @brief Constructor used by Frame
      *  @param capacity The cache capacity
+     *  @param loader The image loader to use to load chunk data
      */
     TileCache(int capacity, std::shared_ptr<FileLoader> loader);
 
