@@ -34,7 +34,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
     : _session_id(session_id),
       _valid(true),
       _loader(loader),
-      _tile_cache(0),
+      _tile_cache({0, loader}),
       _z_index(0),
       _stokes_index(0),
       _image_cache_valid(false),
@@ -533,7 +533,7 @@ bool Frame::GetRasterTileData(
         loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, _z_index, _stokes_index, bounds, mip);
     } else if (z == _z_index && !_image_cache_valid && _use_tile_cache) {
         // Load a tile from the tile cache if the full image cache isn't populated
-        auto cache_tile_ptr = _tile_cache.Get(TileCache::Key(bounds.x_min(), bounds.y_min()), _loader);
+        auto cache_tile_ptr = _tile_cache.Get(TileCache::Key(bounds.x_min(), bounds.y_min()));
         if (cache_tile_ptr) {
             tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
             return true;
@@ -1052,7 +1052,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
     } else if (_use_tile_cache) {
         int tile_x = tile_index(x);
         int tile_y = tile_index(y);
-        auto tile = _tile_cache.Get(TileCache::Key(tile_x, tile_y), _loader);
+        auto tile = _tile_cache.Get(TileCache::Key(tile_x, tile_y));
         auto tile_width = tile_size(tile_x, _dims.width);
         cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
     }
@@ -1171,7 +1171,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.y, CHUNK_SIZE) != TileCache::ChunkKey(key).y)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key, _loader);
+                                auto tile = _tile_cache.Get(key);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1194,7 +1194,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.x, CHUNK_SIZE) != TileCache::ChunkKey(key).x)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key, _loader);
+                                auto tile = _tile_cache.Get(key);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
