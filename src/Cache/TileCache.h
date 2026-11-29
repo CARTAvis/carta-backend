@@ -38,8 +38,9 @@ public:
     TileCache() {}
     /** @brief Constructor used by Frame
      *  @param capacity The cache capacity
+     *  @param loader The image loader to use to load chunk data
      */
-    TileCache(int capacity);
+    TileCache(int capacity, std::shared_ptr<FileLoader> loader);
 
     /** @brief Retrieve a tile from the cache without modifying its access time
      *  @param key The tile key
@@ -49,11 +50,9 @@ public:
 
     /** @brief Retrieve a tile from the cache
      *  @param key The tile key
-     *  @param loader The file loader to pass to TileCache::GetChunk
-     *  @param image_mutex The image mutex to pass to TileCache::GetChunk
      *  @details This function locks the cache because it modifies the cache state.
      */
-    TilePtr Get(Key key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex);
+    TilePtr Get(Key key);
     /** @brief Reset the cache for a new Z coordinate and/or Stokes coordinate, clearing all tiles.
      *  @param z The new Z coordinate
      *  @param stokes The new Stokes coordinate
@@ -87,13 +86,11 @@ private:
     void Touch(Key key);
     /** @brief Load a chunk from the file into the cache.
      *  @param chunk_key The key of the chunk.
-     *  @param loader The file loader.
-     *  @param image_mutex The image mutex to pass to FileLoader::GetChunk.
      *  @details When a requested tile is not found in the cache, for efficiency we read the entire chunk of data which contains that tile,
      * and add all the tiles contained in the chunk into the cache at once.
      *  @see ChunkKey
      */
-    bool LoadChunk(Key chunk_key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex);
+    bool LoadChunk(Key chunk_key);
 
     /** @brief The current Z coordinate. */
     int32_t _z;
@@ -107,7 +104,8 @@ private:
     int _capacity;
     /** @brief The cache mutex. */
     std::mutex _tile_cache_mutex;
-
+    /** @brief A weak pointer to the file loader to use to load chunk data. */
+    std::weak_ptr<FileLoader> _loader;
     /** @brief The vector used to load chunk data. */
     std::vector<float> _chunk;
     /** @brief The pool used to store reusable tile objects. */
