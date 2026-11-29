@@ -12,7 +12,7 @@
 
 using namespace carta;
 
-TileCache::TileCache(int capacity) : _capacity(capacity), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
+TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader) : _capacity(capacity), _loader(loader), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
     _pool->Grow(capacity);
 }
@@ -26,7 +26,7 @@ TilePtr TileCache::Peek(Key key) {
     }
 }
 
-TilePtr TileCache::Get(Key key, std::shared_ptr<FileLoader> loader) {
+TilePtr TileCache::Get(Key key) {
     // Will be loaded or retrieved from cache
     bool valid(1);
 
@@ -34,7 +34,7 @@ TilePtr TileCache::Get(Key key, std::shared_ptr<FileLoader> loader) {
 
     if (_map.find(key) == _map.end()) { // Not in cache
         // Load 2x2 chunk of tiles from image
-        valid = LoadChunk(ChunkKey(key), loader);
+        valid = LoadChunk(ChunkKey(key));
     } else {
         Touch(key);
     }
@@ -76,12 +76,12 @@ TileCache::Key TileCache::ChunkKey(Key tile_key) {
     return Key((tile_key.x / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y / CHUNK_SIZE) * CHUNK_SIZE);
 }
 
-bool TileCache::LoadChunk(Key chunk_key, std::shared_ptr<FileLoader> loader) {
+bool TileCache::LoadChunk(Key chunk_key) {
     // load a chunk from the file
     int data_width;
     int data_height;
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
+    if (!_loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
         return false;
     };
 
