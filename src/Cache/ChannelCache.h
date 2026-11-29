@@ -26,8 +26,8 @@ protected:
 
 class ChannelCache {
 public:
-    ChannelCache() : _loader(nullptr), _size(0), _z_index(0), _stokes_index(0), _valid(false);
-    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(loader.GetDims().channel_size), _z_index(0), _stokes_index(0), _valid(false);
+    ChannelCache() : _loader(nullptr), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
+    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(loader.GetDims().xy_size), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache() = default;
     void Invalidate(int new_z_index, int new_stokes_index);
     std::shared_ptr<SharedChannelData> GetChannel();
@@ -36,13 +36,9 @@ protected:
 
     queuing_rw_mutex _mutex;
 
+    std::weak_ptr<FileLoader> _loader;
     size_t _size;
     SharedAlignedDataPtr<float> _image_data;
-    
-    // TODO; make this a weak ptr and refactor tile cache to match
-    std::shared_ptr<FileLoader> _loader
-    // TODO don't do that; put it on the loader
-//     std::mutex& image_mutex
 
     int _z_index;
     int _stokes_index;
