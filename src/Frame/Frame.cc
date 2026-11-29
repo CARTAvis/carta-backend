@@ -34,7 +34,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
     : _session_id(session_id),
       _valid(true),
       _loader(loader),
-      _tile_cache({0, loader}),
+      _tile_cache(0, loader),
       _z_index(0),
       _stokes_index(0),
       _image_cache_valid(false),
