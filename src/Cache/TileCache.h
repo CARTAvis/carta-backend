@@ -103,8 +103,8 @@ private:
     int _capacity;
     /** @brief The cache mutex. */
     std::mutex _tile_cache_mutex;
-    /** @brief The file loader to use to load chunk data. */
-    std::shared_ptr<FileLoader> _loader;
+    /** @brief A weak pointer to the file loader to use to load chunk data. */
+    std::weak_ptr<FileLoader> _loader;
     /** @brief The vector used to load chunk data. */
     std::vector<float> _chunk;
     /** @brief The pool used to store reusable tile objects. */
