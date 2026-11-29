@@ -78,11 +78,17 @@ TileCache::Key TileCache::ChunkKey(Key tile_key) {
 }
 
 bool TileCache::LoadChunk(Key chunk_key) {
+    // Acquire pointer to loader -- we're inside Get's mutex lock, so accessing the weak_ptr instance like this should be thread-safe.
+    std::shared_ptr<FileLoader> loader = _loader.lock();
+    if (!loader) {
+        return false;
+    }
+
     // load a chunk from the file
     int data_width;
     int data_height;
 
-    if (!_loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
+    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
         return false;
     };
 
