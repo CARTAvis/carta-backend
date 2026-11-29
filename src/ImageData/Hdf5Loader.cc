@@ -258,7 +258,7 @@ bool Hdf5Loader::UseRegionSpectralData(const casacore::IPosition& region_shape) 
     return true;
 }
 
-bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_range, int stokes,
+bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
     const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
     std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
     // Return calculated stats if valid and complete,
@@ -270,8 +270,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
         return false;
     }
 
-    bool all_z = spectral_range.from == 0 && spectral_range.to == _dims.depth - 1;
-    AxisRange z_range(spectral_range.from, spectral_range.to);
+    bool all_z = z_range == _dims.z_range;
 
     // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
