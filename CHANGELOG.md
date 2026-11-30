@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+* Fixed error importing incorrect region name from a CRTF region file ([#1626](https://github.com/CARTAvis/carta-backend/issues/1626)). 
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)). 
 * Normalize working directory before serving requests ([GHSA-wff5-p6gr-4hxg](https://github.com/advisories/GHSA-wff5-p6gr-4hxg)).
 * Restrict name format of local FITS images, beams tables and catalogs ([GHSA-4rwp-rm76-7q4x](https://github.com/advisories/GHSA-4rwp-rm76-7q4x)).
