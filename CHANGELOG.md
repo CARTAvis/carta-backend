@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+* Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)). 
 * Normalize working directory before serving requests ([GHSA-wff5-p6gr-4hxg](https://github.com/advisories/GHSA-wff5-p6gr-4hxg)).
 * Restrict name format of local FITS images, beams tables and catalogs ([GHSA-4rwp-rm76-7q4x](https://github.com/advisories/GHSA-4rwp-rm76-7q4x)).
 * Validate requested PV spectral range ([GHSA-75w3-hjvr-cm3w](https://github.com/advisories/GHSA-75w3-hjvr-cm3w)).
@@ -14,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Validate layout, snippet and workspace names ([GHSA-2q5w-89c2-9r6x](https://github.com/advisories/GHSA-2q5w-89c2-9r6x)).
 * Clean region names and other style strings before export ([GHSA-9h7p-x8x2-mq9p](https://github.com/advisories/GHSA-9h7p-x8x2-mq9p)).
 * Better validation of compressed fits header entries ([GHSA-rj63-8rfv-2526](https://github.com/advisories/GHSA-rj63-8rfv-2526)).
-
 
 ## [6.0.0]
 
