@@ -10,6 +10,9 @@
 #define CARTA_SRC_REGION_REGION_H_
 
 #include <atomic>
+#include <cstdint>
+#include <memory>
+#include <mutex>
 #include <shared_mutex>
 #include <string>
 #include <vector>
@@ -87,9 +90,10 @@ private:
     bool CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionType type);
     bool PointsFinite(const std::vector<CARTA::Point>& points);
 
-    // Cached LCRegion
+    // Cached LCRegion and region converter
     void ResetRegionCache();
     std::shared_ptr<casacore::LCRegion> GetCachedLCRegion(int file_id, const StokesSource& stokes_source);
+    std::shared_ptr<RegionConverter> GetRegionConverter();
 
     // Record in pixel coordinates from control points, for reference image
     casacore::TableRecord GetControlPointsRecord(const casacore::IPosition& shape);
@@ -109,7 +113,7 @@ private:
 
     // Incremented (under _region_state_mutex) when region state changes, before cache is reset.
     // Cache entries are only stored if generation is unchanged since before reading the state used to compute them.
-    std::atomic<uint64_t> _cache_generation{0};
+    std::atomic<std::uint64_t> _cache_generation{0};
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
@@ -118,7 +122,6 @@ private:
 
     // Access only via std::atomic_load/std::atomic_store (see GetRegionConverter) for thread safety.
     std::shared_ptr<RegionConverter> _region_converter;
-    std::shared_ptr<RegionConverter> GetRegionConverter();
 
     // Communication:
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
