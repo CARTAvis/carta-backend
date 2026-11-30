@@ -9,15 +9,17 @@
 namespace carta {
     
 float* SharedChannelData::GetData() {
-    return _image_data.get();
+    return _cache->_image_data.get();
 }
     
 size_t SharedChannelData::Size() {
-    return _size;
+    return _cache->_size;
 }
     
 void SharedChannelData::Unlock() {
-    _lock.release();
+    if (_lock) {
+        _lock->release();
+    }
 }
 
 bool ChannelCache::Load() {
@@ -38,6 +40,9 @@ bool ChannelCache::Load() {
     Timer t;
 
     if (_image_data == nullptr) {
+        // Set size
+        // TODO can't currently do this in the frame constructor initializer list because loader only calculates dims in the frame constructor body
+        _size = loader.GetDims().xy_size;
         // allocate memory for channel cache
         _image_data = MakeSharedAlignedDataPtr<float>(_size);
     }
@@ -54,6 +59,7 @@ bool ChannelCache::Load() {
     if (!data_ok) {
         // TODO how to cleanly include the session ID? Callback?
         // spdlog::error("Session {}: {}", _session_id, "Loading image cache failed.");
+        spdlog::error("Loading image cache failed.");
         return false;
     }
 
@@ -65,17 +71,29 @@ bool ChannelCache::Load() {
     return true;
 }
 
-void ChannelCache::Invalidate(int new_z_index, int new_stokes_index) {
+void ChannelCache::SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index) {
     bool write_lock(true);
     queuing_rw_mutex_scoped cache_lock(&_mutex, write_lock);
+
     _z_index = new_z_index;
     _stokes_index = new_stokes_index;
     _valid = false;
+
+    frame_z_index = new_z_index;
+    frame_stokes_index = frame_stokes_index;
 }
 
-std::shared_ptr<SharedChannelData> ChannelCache::GetChannel() {
-    if (_valid || Load()) {
-        return std::make_shared<SharedChannelData>(_image_data, _mutex);
+std::shared_ptr<SharedChannelData> ChannelCache::ChannelData(int z_index, int stokes_index, bool load) {
+    // Without locking, check if cache is valid or (optionally) try to load it (which needs a write lock)
+    if (_valid || load && Load()) {
+        // This wrapper acquires a read lock on creation
+        auto wrapper_ptr = std::make_shared<SharedChannelData>(this);
+        // Now we can check atomically if the required channel is loaded 
+        if (_valid && z_index == _z_index && stokes_index == _stokes_index) {
+            // If yes, we return the wrapper
+            return wrapper_ptr;
+        }
+        // Otherwise, if the channel changed between locks, the wrapper will be destroyed, and the lock will be released.
     }
     return nullptr;
 }

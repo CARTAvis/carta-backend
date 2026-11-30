@@ -10,30 +10,31 @@
 #include "Util/Memory.h"
 
 namespace carta {
+    
+class ChannelCache;
 
 struct SharedChannelData {
 public:
-    SharedChannelData(SharedAlignedDataPtr<float> image_data, queuing_rw_mutex& mutex, bool write_lock=false) : _image_data(image_data), _lock(std::make_unique<queuing_rw_mutex_scoped>(&mutex, write_lock));
+    SharedChannelData() {}
+    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(_cache->mutex, false));
     ~SharedChannelData() = default;
     float* Get();
     size_t Size();
     void Unlock();
 protected:
-    SharedAlignedDataPtr<float> _image_data;
-    size_t _size;
+    std::shared_ptr<ChannelCache> _cache;
     std::unique_ptr<queuing_rw_mutex_scoped> _lock;
 };
 
 class ChannelCache {
 public:
     ChannelCache() : _loader(nullptr), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
-    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(loader.GetDims().xy_size), _z_index(0), _stokes_index(0), _valid(false) {}
+    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache() = default;
-    void Invalidate(int new_z_index, int new_stokes_index);
-    std::shared_ptr<SharedChannelData> GetChannel();
-protected:
+    void SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
     bool Load();
-
+    std::shared_ptr<SharedChannelData> ChannelData(int z_index, int stokes_index, bool load=true);
+protected:
     queuing_rw_mutex _mutex;
 
     std::weak_ptr<FileLoader> _loader;
@@ -43,6 +44,8 @@ protected:
     int _z_index;
     int _stokes_index;
     bool _valid;
+    
+    friend class SharedChannelData;
 };
 
 } // namespace carta
