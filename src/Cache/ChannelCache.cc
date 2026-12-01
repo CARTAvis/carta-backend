@@ -6,9 +6,12 @@
 
 #include "ChannelCache.h"
 
+#include "Logger/Logger.h"
+#include "Timer/Timer.h"
+
 namespace carta {
     
-float* SharedChannelData::GetData() {
+float* SharedChannelData::Get() {
     return _cache->_image_data.get();
 }
     
@@ -25,7 +28,7 @@ void SharedChannelData::Unlock() {
 ChannelCache::~ChannelCache() {
     // Prevent further use of the weak loader pointer
     std::unique_lock<std::mutex> ulock(_loader_mutex);
-    _loader = nullptr;
+    _loader.reset();
     ulock.unlock();
     
     // Wait until all data reads are done
@@ -35,10 +38,8 @@ ChannelCache::~ChannelCache() {
 std::shared_ptr<FileLoader> ChannelCache::GetLoader() {
     std::lock_guard<std::mutex> guard(_loader_mutex);
     auto weak_loader = _loader;
-    if (weak_loader) {
-        return weak_loader.lock();
-    }
-    return nullptr;
+    auto loader = weak_loader.lock();
+    return loader;
 }
 
 bool ChannelCache::Load() {
@@ -55,12 +56,14 @@ bool ChannelCache::Load() {
         return true;
     }
 
+    auto dims = loader->GetDims();
+
     Timer t;
 
     if (_image_data == nullptr) {
         // Set size
         // TODO can't currently do this in the frame constructor initializer list because loader only calculates dims in the frame constructor body
-        _size = loader.GetDims().xy_size;
+        _size = dims.xy_size;
         // allocate memory for channel cache
         _image_data = MakeSharedAlignedDataPtr<float>(_size);
     }
@@ -79,7 +82,6 @@ bool ChannelCache::Load() {
     }
 
     auto dt = t.Elapsed();
-    auto& dims = loader->GetDims();
     spdlog::performance("Load {}x{} image Z {} pol. {} to cache in {:.3f} ms at {:.3f} MPix/s", dims.width, dims.height, _z_index, _stokes_index, dt.ms(), (float)(_size) / dt.us());
 
     _valid = true;
@@ -102,7 +104,7 @@ std::shared_ptr<SharedChannelData> ChannelCache::ChannelData(int z_index, int st
     // Without locking, check if cache is valid or (optionally) try to load it (which needs a write lock)
     if (_valid || load && Load()) {
         // This wrapper acquires a read lock on creation
-        auto wrapper_ptr = std::make_shared<SharedChannelData>(this);
+        auto wrapper_ptr = std::make_shared<SharedChannelData>(shared_from_this());
         // Now we can check atomically if the required channel is loaded 
         if (_valid && z_index == _z_index && stokes_index == _stokes_index) {
             // If yes, we return the wrapper
@@ -133,11 +135,11 @@ bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     }
     
     // Adjust cache shape and slicer for single channel and stokes
-    auto cache_shape = ImageShape();
+    auto cache_shape = loader->GetShape();
     auto slicer_start = stokes_slicer.slicer.start();
     auto slicer_end = stokes_slicer.slicer.end();
     
-    auto& axes = loader->GetAxes();
+    auto axes = loader->GetAxes();
 
     if (axes.z >= 0) {
         cache_shape(axes.z) = 1;

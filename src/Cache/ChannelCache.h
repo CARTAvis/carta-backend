@@ -7,28 +7,17 @@
 #ifndef CARTA_SRC_CACHE_CHANNELCACHE_H_
 #define CARTA_SRC_CACHE_CHANNELCACHE_H_
 
+#include "ImageData/FileLoader.h"
 #include "Util/Memory.h"
+#include "Util/Concurrency.h"
 
 namespace carta {
     
-class ChannelCache;
+struct SharedChannelData;
 
-struct SharedChannelData {
+class ChannelCache : public std::enable_shared_from_this<ChannelCache> {
 public:
-    SharedChannelData() {}
-    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(_cache->_data_mutex, false));
-    ~SharedChannelData() = default;
-    float* Get();
-    size_t Size();
-    void Unlock();
-protected:
-    std::shared_ptr<ChannelCache> _cache;
-    std::unique_ptr<queuing_rw_mutex_scoped> _lock;
-};
-
-class ChannelCache {
-public:
-    ChannelCache() : _loader(nullptr), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
+    ChannelCache() : _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache();
     void SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
@@ -49,6 +38,19 @@ protected:
     bool _valid;
     
     friend class SharedChannelData;
+};
+
+struct SharedChannelData {
+public:
+    SharedChannelData() {}
+    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(&(_cache->_data_mutex), false)) {}
+    ~SharedChannelData() = default;
+    float* Get();
+    size_t Size();
+    void Unlock();
+protected:
+    std::shared_ptr<ChannelCache> _cache;
+    std::unique_ptr<queuing_rw_mutex_scoped> _lock;
 };
 
 } // namespace carta
