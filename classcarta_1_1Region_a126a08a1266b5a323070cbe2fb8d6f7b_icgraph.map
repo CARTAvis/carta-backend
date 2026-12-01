@@ -1,0 +1,12 @@
+<map id="carta::Region::GetRegionConverter" name="carta::Region::GetRegionConverter">
+<area shape="rect" id="Node000001" title=" " alt="" coords="587,63,771,103"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#ad761974201dc977416905a55ed35fb86" title=" " alt="" coords="333,5,519,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="576,62,514,48,515,43,577,57"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Region.html#aeba57756538a53c49bde207d14008ac9" title=" " alt="" coords="35,66,235,91"/>
+<area shape="poly" id="edge5_Node000001_Node000004" title=" " alt="" coords="573,85,235,82,236,77,573,79"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Region.html#a64c23b1ecd08f94149ea575536e738f7" title=" " alt="" coords="313,120,539,160"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="577,108,515,123,514,117,576,103"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Region.html#a6ec0e6a0c65e9bc6ed3b9213831f053f" title=" " alt="" coords="5,13,265,38"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="319,28,266,28,266,23,319,23"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="320,48,206,69,205,63,319,42"/>
+</map>

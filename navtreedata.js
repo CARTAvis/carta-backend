@@ -91,16 +91,16 @@ var NAVTREEINDEX =
 "classcarta_1_1HttpServer.html#a4b2354257c27b9b6ac9f8c875ecbc8c3",
 "classcarta_1_1ImageMoments.html#a910aa7e6db6e75bfa5eb125f654601b3",
 "classcarta_1_1PolarizationCalculator.html#a43f010357e88c2e9676ad43032e88f51",
-"classcarta_1_1RegionConverter.html#a562d8682a1205d0d6625ec09d787ff40",
-"classcarta_1_1RegionHandler.html#ae0a961eac00f2fa71ffe76a7c4c19488",
-"classcarta_1_1Session.html#a637065bf5ce630efe24801304644e4bc",
-"classcarta_1_1SessionManager.html#a3c974f0bd6c2bf93b4fd71064124fb9e",
-"classcarta_1_1TableController.html#a25fa9a736bfe637e1eb3bdab1a4283ea",
-"classcarta_1_1concurrent__queue.html#a37f14bef2794637000c1653f5b8b0e15",
-"namespacecarta.html#a9a9fe0f86f7e331bd55b6875dd3ce036",
-"structcarta_1_1EventHeader.html",
-"structcarta_1_1PreviewCutParameters.html#a66745b629ef568c82af9948b4249b9c4",
-"structcarta_1_1StokesRegion.html#ae007eab69e961669adbd023cacfe12f6"
+"classcarta_1_1RegionConverter.html#a3cb57550a686487734aa79c4e88d89e2",
+"classcarta_1_1RegionHandler.html#adf0a26d068e926212c682fdf15d367fe",
+"classcarta_1_1Session.html#a5fd62896cf8474c7b37c27093a24459e",
+"classcarta_1_1SessionManager.html#a3703920a32dfd9602379759b23dd69c5",
+"classcarta_1_1TableController.html#a0247e026291c116084057fab005453ed",
+"classcarta_1_1concurrent__queue.html",
+"namespacecarta.html#a89ce55ad3ee994c42310eee6787f1a14",
+"structcarta_1_1EnumClassHash.html#ad3d70e8b43be01d6a19b1b5b551f46cf",
+"structcarta_1_1PreviewCutParameters.html#a359110c97997a541912b7c147774f0dc",
+"structcarta_1_1StokesRegion.html#a3df9e13aa136aac39f8e1b89a0205978"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';

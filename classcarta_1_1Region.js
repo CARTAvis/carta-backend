@@ -10,6 +10,7 @@ var classcarta_1_1Region =
     [ "GetImageRegionMask", "classcarta_1_1Region.html#a6ec0e6a0c65e9bc6ed3b9213831f053f", null ],
     [ "GetImageRegionRecord", "classcarta_1_1Region.html#a64c23b1ecd08f94149ea575536e738f7", null ],
     [ "GetLCRegion", "classcarta_1_1Region.html#aeba57756538a53c49bde207d14008ac9", null ],
+    [ "GetRegionConverter", "classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b", null ],
     [ "GetRegionState", "classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1", null ],
     [ "GetRotboxRecordForLCRegion", "classcarta_1_1Region.html#a6df7292ce53d0440835844bf74fee9ae", null ],
     [ "IsAnnotation", "classcarta_1_1Region.html#a9557b22b60d93d7d5933c08f3a2e19c2", null ],
@@ -30,7 +31,8 @@ var classcarta_1_1Region =
     [ "_lcregion_mutex", "classcarta_1_1Region.html#ae3f5e7cd24bb6ebb98d10c178c7869e3", null ],
     [ "_lcregion_set", "classcarta_1_1Region.html#abb8ce102f161f209064c9cf4240913f7", null ],
     [ "_region_changed", "classcarta_1_1Region.html#a7e1ffd38dc16261d5a6dac1b8f8b898d", null ],
-    [ "_region_converter", "classcarta_1_1Region.html#a3cf5bf2d80efbdbc4cd0de0e98e2f5cd", null ],
+    [ "_region_converter", "classcarta_1_1Region.html#a3a8ab1c3299f928806655940bc4259e2", null ],
+    [ "_region_converter_mutex", "classcarta_1_1Region.html#a024e20f3d3bcd41eca502f62ec8ed860", null ],
     [ "_region_state", "classcarta_1_1Region.html#a0689c50d4e815b8eb4de969a5cb3b39e", null ],
     [ "_region_state_mutex", "classcarta_1_1Region.html#a3d477e98453230e5ac8beb5cb25ea596", null ],
     [ "_valid", "classcarta_1_1Region.html#a8dcb8b6adee107dc3b3d117967f94f42", null ]

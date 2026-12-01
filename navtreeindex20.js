@@ -1,5 +1,9 @@
 var NAVTREEINDEX20 =
 {
+"structcarta_1_1StokesRegion.html#a3df9e13aa136aac39f8e1b89a0205978":[4,0,0,104,1],
+"structcarta_1_1StokesRegion.html#a3df9e13aa136aac39f8e1b89a0205978":[5,0,0,103,1],
+"structcarta_1_1StokesRegion.html#acd09c11a5cc8647876942a6481f79819":[4,0,0,104,3],
+"structcarta_1_1StokesRegion.html#acd09c11a5cc8647876942a6481f79819":[5,0,0,103,3],
 "structcarta_1_1StokesRegion.html#ae007eab69e961669adbd023cacfe12f6":[4,0,0,104,0],
 "structcarta_1_1StokesRegion.html#ae007eab69e961669adbd023cacfe12f6":[5,0,0,103,0],
 "structcarta_1_1StokesSlicer.html":[4,0,0,105],

@@ -161,6 +161,8 @@ Private Member Functions</h2></td></tr>
 <tr class="separator:a6df7292ce53d0440835844bf74fee9ae"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a77abe84c6c73dbad663e8255e362a86f" id="r_a77abe84c6c73dbad663e8255e362a86f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a77abe84c6c73dbad663e8255e362a86f">CompleteRegionRecord</a> (casacore::TableRecord &amp;record, const casacore::IPosition &amp;image_shape)</td></tr>
 <tr class="separator:a77abe84c6c73dbad663e8255e362a86f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a126a08a1266b5a323070cbe2fb8d6f7b" id="r_a126a08a1266b5a323070cbe2fb8d6f7b"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b">GetRegionConverter</a> ()</td></tr>
+<tr class="separator:a126a08a1266b5a323070cbe2fb8d6f7b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pri-attribs" name="pri-attribs"></a>
 Private Attributes</h2></td></tr>
@@ -180,8 +182,10 @@ Private Attributes</h2></td></tr>
 <tr class="separator:ae3f5e7cd24bb6ebb98d10c178c7869e3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abb8ce102f161f209064c9cf4240913f7" id="r_abb8ce102f161f209064c9cf4240913f7"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#abb8ce102f161f209064c9cf4240913f7">_lcregion_set</a></td></tr>
 <tr class="separator:abb8ce102f161f209064c9cf4240913f7"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a3cf5bf2d80efbdbc4cd0de0e98e2f5cd" id="r_a3cf5bf2d80efbdbc4cd0de0e98e2f5cd"><td class="memItemLeft" align="right" valign="top">std::unique_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a3cf5bf2d80efbdbc4cd0de0e98e2f5cd">_region_converter</a></td></tr>
-<tr class="separator:a3cf5bf2d80efbdbc4cd0de0e98e2f5cd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3a8ab1c3299f928806655940bc4259e2" id="r_a3a8ab1c3299f928806655940bc4259e2"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a3a8ab1c3299f928806655940bc4259e2">_region_converter</a></td></tr>
+<tr class="separator:a3a8ab1c3299f928806655940bc4259e2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a024e20f3d3bcd41eca502f62ec8ed860" id="r_a024e20f3d3bcd41eca502f62ec8ed860"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a024e20f3d3bcd41eca502f62ec8ed860">_region_converter_mutex</a></td></tr>
+<tr class="separator:a024e20f3d3bcd41eca502f62ec8ed860"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a908e71fa967c17a986c975b6dfa01324" id="r_a908e71fa967c17a986c975b6dfa01324"><td class="memItemLeft" align="right" valign="top">std::shared_mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a908e71fa967c17a986c975b6dfa01324">_active_task_mutex</a></td></tr>
 <tr class="separator:a908e71fa967c17a986c975b6dfa01324"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a13edb9e6b8731c8eca833d71fdfe1918" id="r_a13edb9e6b8731c8eca833d71fdfe1918"><td class="memItemLeft" align="right" valign="top">volatile bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a13edb9e6b8731c8eca833d71fdfe1918">_connected</a> = true</td></tr>
@@ -397,7 +401,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_ad761974201dc977416905a55ed35fb86_cgraph.svg" width="100%" height="407"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_ad761974201dc977416905a55ed35fb86_cgraph.svg" width="100%" height="434"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -461,7 +465,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a6ec0e6a0c65e9bc6ed3b9213831f053f_cgraph.svg" width="100%" height="407"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a6ec0e6a0c65e9bc6ed3b9213831f053f_cgraph.svg" width="100%" height="434"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -500,7 +504,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a64c23b1ecd08f94149ea575536e738f7_cgraph.svg" width="100%" height="470"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a64c23b1ecd08f94149ea575536e738f7_cgraph.svg" width="100%" height="480"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -552,6 +556,41 @@ Here is the call graph for this function:</div>
 Here is the call graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_aeba57756538a53c49bde207d14008ac9_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="a126a08a1266b5a323070cbe2fb8d6f7b" name="a126a08a1266b5a323070cbe2fb8d6f7b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a126a08a1266b5a323070cbe2fb8d6f7b">&#9670;&#160;</a></span>GetRegionConverter()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt; Region::GetRegionConverter </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a126a08a1266b5a323070cbe2fb8d6f7b_cgraph.svg" width="427" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a126a08a1266b5a323070cbe2fb8d6f7b_icgraph.svg" width="100%" height="424"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1086,8 +1125,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="a3cf5bf2d80efbdbc4cd0de0e98e2f5cd" name="a3cf5bf2d80efbdbc4cd0de0e98e2f5cd"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a3cf5bf2d80efbdbc4cd0de0e98e2f5cd">&#9670;&#160;</a></span>_region_converter</h2>
+<a id="a3a8ab1c3299f928806655940bc4259e2" name="a3a8ab1c3299f928806655940bc4259e2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3a8ab1c3299f928806655940bc4259e2">&#9670;&#160;</a></span>_region_converter</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1096,7 +1135,29 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::unique_ptr&lt;<a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a>&gt; carta::Region::_region_converter</td>
+          <td class="memname">std::shared_ptr&lt;<a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a>&gt; carta::Region::_region_converter</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a024e20f3d3bcd41eca502f62ec8ed860" name="a024e20f3d3bcd41eca502f62ec8ed860"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a024e20f3d3bcd41eca502f62ec8ed860">&#9670;&#160;</a></span>_region_converter_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::Region::_region_converter_mutex</td>
         </tr>
       </table>
   </td>

@@ -1,5 +1,9 @@
 var NAVTREEINDEX19 =
 {
+"structcarta_1_1PreviewCutParameters.html#a359110c97997a541912b7c147774f0dc":[5,0,0,68,1],
+"structcarta_1_1PreviewCutParameters.html#a359110c97997a541912b7c147774f0dc":[4,0,0,69,1],
+"structcarta_1_1PreviewCutParameters.html#a3b48ac71f8d73feeca7d96177ab7d2b6":[4,0,0,69,9],
+"structcarta_1_1PreviewCutParameters.html#a3b48ac71f8d73feeca7d96177ab7d2b6":[5,0,0,68,9],
 "structcarta_1_1PreviewCutParameters.html#a66745b629ef568c82af9948b4249b9c4":[4,0,0,69,4],
 "structcarta_1_1PreviewCutParameters.html#a66745b629ef568c82af9948b4249b9c4":[5,0,0,68,4],
 "structcarta_1_1PreviewCutParameters.html#aa4a54c3824767809268817a9c957c870":[4,0,0,69,0],
@@ -245,9 +249,5 @@ var NAVTREEINDEX19 =
 "structcarta_1_1StokesRegion.html":[4,0,0,104],
 "structcarta_1_1StokesRegion.html":[5,0,0,103],
 "structcarta_1_1StokesRegion.html#a0a9581202510f4feaf75d16aa06692b3":[4,0,0,104,2],
-"structcarta_1_1StokesRegion.html#a0a9581202510f4feaf75d16aa06692b3":[5,0,0,103,2],
-"structcarta_1_1StokesRegion.html#a3df9e13aa136aac39f8e1b89a0205978":[4,0,0,104,1],
-"structcarta_1_1StokesRegion.html#a3df9e13aa136aac39f8e1b89a0205978":[5,0,0,103,1],
-"structcarta_1_1StokesRegion.html#acd09c11a5cc8647876942a6481f79819":[4,0,0,104,3],
-"structcarta_1_1StokesRegion.html#acd09c11a5cc8647876942a6481f79819":[5,0,0,103,3]
+"structcarta_1_1StokesRegion.html#a0a9581202510f4feaf75d16aa06692b3":[5,0,0,103,2]
 };
