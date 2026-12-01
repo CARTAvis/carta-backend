@@ -22,15 +22,33 @@ void SharedChannelData::Unlock() {
     }
 }
 
-bool ChannelCache::Load() {
-    bool write_lock(true);
-    queuing_rw_mutex_scoped cache_lock(&_mutex, write_lock);
+ChannelCache::~ChannelCache() {
+    // Prevent further use of the weak loader pointer
+    std::unique_lock<std::mutex> ulock(_loader_mutex);
+    _loader = nullptr;
+    ulock.unlock();
     
-    // Acquire pointer to loader -- we're inside the cache write lock, so accessing the weak_ptr instance like this should be thread-safe.
-    std::shared_ptr<FileLoader> loader = _loader.lock();
+    // Wait until all data reads are done
+    queuing_rw_mutex_scoped cache_lock(&_data_mutex, true);
+}
+
+std::shared_ptr<FileLoader> ChannelCache::GetLoader() {
+    std::lock_guard<std::mutex> guard(_loader_mutex);
+    auto weak_loader = _loader;
+    if (weak_loader) {
+        return weak_loader.lock();
+    }
+    return nullptr;
+}
+
+bool ChannelCache::Load() {
+    auto loader = GetLoader();
     if (!loader) {
         return false;
     }
+
+    // Get write lock
+    queuing_rw_mutex_scoped cache_lock(&_data_mutex, true);
 
     // Exit early *after* acquiring lock if the cache has already been loaded by another thread
     if (_valid) {
@@ -50,10 +68,7 @@ bool ChannelCache::Load() {
     bool data_ok(false);
 
     StokesSlicer stokes_slicer = loader->GetImageSlicer(AxisRange(_z_index), _stokes_index);
-    
-    // TODO this will be less repetitive if we move more of this inside loader
-    casacore::Array<float> data_as_array(stokes_slicer.slicer.length(), _image_data.get(), casacore::StorageInitPolicy::SHARE);
-    data_ok = loader->GetSlice(data_as_array, stokes_slicer);
+    data_ok = loader->GetSlice(stokes_slicer, _image_data.get());
     loader->CloseImageIfUpdated();
 
     if (!data_ok) {
@@ -72,8 +87,8 @@ bool ChannelCache::Load() {
 }
 
 void ChannelCache::SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index) {
-    bool write_lock(true);
-    queuing_rw_mutex_scoped cache_lock(&_mutex, write_lock);
+    // Get write lock
+    queuing_rw_mutex_scoped cache_lock(&_data_mutex, true);
 
     _z_index = new_z_index;
     _stokes_index = new_stokes_index;
@@ -96,6 +111,59 @@ std::shared_ptr<SharedChannelData> ChannelCache::ChannelData(int z_index, int st
         // Otherwise, if the channel changed between locks, the wrapper will be destroyed, and the lock will be released.
     }
     return nullptr;
+}
+
+bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
+    auto& z_range = stokes_slicer.stokes_source.z_range;
+    if (z_range.from != z_range.to) {
+        // This cache only stores single channels
+        return false;
+    }
+
+    // Get shared pointer to loader
+    auto loader = GetLoader();
+    if (!loader) {
+        return false;
+    }
+    
+    // Get struct with channel data and read lock
+    auto channel_data = ChannelData(z_range.from, stokes_slicer.stokes_source.stokes);
+    if (!channel_data) {
+        return false;
+    }
+    
+    // Adjust cache shape and slicer for single channel and stokes
+    auto cache_shape = ImageShape();
+    auto slicer_start = stokes_slicer.slicer.start();
+    auto slicer_end = stokes_slicer.slicer.end();
+    
+    auto& axes = loader->GetAxes();
+
+    if (axes.z >= 0) {
+        cache_shape(axes.z) = 1;
+        slicer_start(axes.z) = 0;
+        slicer_end(axes.z) = 0;
+    }
+    if (axes.stokes >= 0) {
+        cache_shape(axes.stokes) = 1;
+        slicer_start(axes.stokes) = 0;
+        slicer_end(axes.stokes) = 0;
+    }
+
+    casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
+    
+    // TODO make a function for this in Util
+    
+    // Wrap slice data destination in an array
+    casacore::Array<float> data_as_array(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+    
+    // Wrap cache data in an array
+    casacore::Array<float> image_cache_as_array(cache_shape, channel_data->Get(), casacore::StorageInitPolicy::SHARE);
+
+    // Fill the slice data
+    data_as_array = image_cache_as_array(cache_slicer);
+    
+    return true;
 }
 
 } // namespace carta
