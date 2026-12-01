@@ -79,7 +79,8 @@ static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileTy
 
     
 struct Channel {
-    Channel(std::vector<float>&& sliced_channel) : _sliced_channel(std::move(sliced_channel)), data(_sliced_channel.data()), data_size(_sliced_channel.size()) {}
+    Channel() : data(nullptr), data_size(0), _cached_channel(nullptr) {}
+    Channel(std::vector<float>&& sliced_channel) : _sliced_channel(std::move(sliced_channel)), _cached_channel(nullptr), data(_sliced_channel.data()), data_size(_sliced_channel.size()) {}
     Channel(std::shared_ptr<SharedChannelData> cached_channel) : data(cached_channel->Get()), data_size(cached_channel->Size()), _cached_channel(cached_channel) {}
     ~Channel() = default;
     void TryUnlock() {

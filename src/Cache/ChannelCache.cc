@@ -97,7 +97,7 @@ void ChannelCache::SetChannel(int new_z_index, int new_stokes_index, int& frame_
     _valid = false;
 
     frame_z_index = new_z_index;
-    frame_stokes_index = frame_stokes_index;
+    frame_stokes_index = new_stokes_index;
 }
 
 std::shared_ptr<SharedChannelData> ChannelCache::ChannelData(int z_index, int stokes_index, bool load) {

@@ -292,16 +292,18 @@ bool Frame::SetCursor(float x, float y) {
 }
 
 Channel Frame::GetChannel(size_t z_index, size_t stokes_index) {
-    auto cached_channel = _channel_cache->ChannelData(z_index, stokes_index);
-    
-    if (cached_channel) {
+    // TODO probably a more elegant way to structure this
+    // TODO create a loader GetChannel, rename cache ChannelData to GetChannel, make a struct for the loader with the same API
+    if (auto cached_channel = _channel_cache->ChannelData(z_index, stokes_index)) {
         return Channel(cached_channel);
     } else {
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z_index), stokes_index);
         std::vector<float> sliced_channel(stokes_slicer.slicer.length().product());
-        GetSlicerDataFromLoader(stokes_slicer, sliced_channel.data());
-        return Channel(std::move(sliced_channel));
+        if (GetSlicerDataFromLoader(stokes_slicer, sliced_channel.data())) {
+            return Channel(std::move(sliced_channel));
+        }
     }
+    return Channel();
 }
 
 // ****************************************************
@@ -340,7 +342,10 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
     Timer t;
     
     auto channel = GetChannel(z, _stokes_index);
-
+    if (!channel.data) {
+        return false;
+    }
+    
     if (mean_filter && mip > 1) {
         // Perform down-sampling by calculating the mean for each MIPxMIP block
         BlockSmooth(channel.data, image_data.data(), num_image_columns, num_image_rows, row_length_region, num_rows_region, x, y, mip);
@@ -380,9 +385,10 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     tile_ptr->set_x(tile.x);
     tile_ptr->set_y(tile.y);
 
-    std::shared_ptr<std::vector<float>> tile_data_ptr;
+    auto tile_data_ptr = _tile_pool->Pull();
     int tile_width;
     int tile_height;
+
     if (GetRasterTileData(z, tile_data_ptr, tile, tile_width, tile_height, error)) {
         size_t tile_image_data_size = sizeof(float) * tile_data_ptr->size(); // tile image data size in bytes
 
@@ -481,13 +487,12 @@ bool Frame::GetRasterTileData(
     width = std::ceil((float)req_width / mip);
     height = std::ceil((float)req_height / mip);
 
-    tile_data_ptr = _tile_pool->Pull();
     bool loaded_data(0);
 
     if (mip > 1 && !Stokes::IsComputed(_stokes_index)) {
         // Try to load downsampled data from the image file
         loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, _stokes_index, bounds, mip);
-    } else if (!_channel_cache->ChannelData(_z_index, _stokes_index, false) && _use_tile_cache) {
+    } else if (_use_tile_cache && !_channel_cache->ChannelData(_z_index, _stokes_index, false)) {
         // Load a tile from the tile cache if the full image cache isn't populated
         // TODO refactor this so that we can reuse the cached wrapper
         auto cache_tile_ptr = _tile_cache->Get(TileCache::Key(bounds.x_min(), bounds.y_min()));
