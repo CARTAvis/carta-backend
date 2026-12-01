@@ -262,7 +262,7 @@ protected:
 
     // For convenience, create int map key for storing cache by z and stokes
     inline int CacheKey(int z, int stokes) {
-        return (z * 10) + stokes;
+        return (z * 37) + stokes;
     }
 
     // For vector field calculation
