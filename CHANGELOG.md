@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Validate layout, snippet and workspace names ([GHSA-2q5w-89c2-9r6x](https://github.com/advisories/GHSA-2q5w-89c2-9r6x)).
 * Clean region names and other style strings before export ([GHSA-9h7p-x8x2-mq9p](https://github.com/advisories/GHSA-9h7p-x8x2-mq9p)).
 * Better validation of compressed fits header entries ([GHSA-rj63-8rfv-2526](https://github.com/advisories/GHSA-rj63-8rfv-2526)).
+* Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
 
 ## [6.0.0]
 
