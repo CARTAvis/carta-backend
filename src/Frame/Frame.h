@@ -81,7 +81,7 @@ static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileTy
     
 struct Channel {
     Channel(std::vector<float>&& sliced_channel) : _sliced_channel(std::move(sliced_channel)), data(_sliced_channel.data()), data_size(_sliced_channel.size()) {}
-    Channel(std::shared_ptr<SharedChannelData> cached_channel) : data(cached_channel.Get()), data_size(cached_channel.Size()), _cached_channel(cached_channel) {}
+    Channel(std::shared_ptr<SharedChannelData> cached_channel) : data(cached_channel->Get()), data_size(cached_channel->Size()), _cached_channel(cached_channel) {}
     ~Channel() = default;
     void TryUnlock() {
         if (_cached_channel) {
@@ -253,9 +253,6 @@ protected:
     bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
         int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
-
-    // Fill vector for given z and stokes
-    void GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes);
     
     // Get channel data from the cache or the loader
     Channel GetChannel(size_t z_index, size_t stokes_index);

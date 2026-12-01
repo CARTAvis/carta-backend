@@ -16,7 +16,7 @@ class ChannelCache;
 struct SharedChannelData {
 public:
     SharedChannelData() {}
-    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(_cache->mutex, false));
+    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(_cache->_data_mutex, false));
     ~SharedChannelData() = default;
     float* Get();
     size_t Size();
@@ -30,16 +30,19 @@ class ChannelCache {
 public:
     ChannelCache() : _loader(nullptr), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
-    ~ChannelCache() = default;
+    ~ChannelCache();
     void SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
     bool Load();
     std::shared_ptr<SharedChannelData> ChannelData(int z_index, int stokes_index, bool load=true);
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 protected:
-    queuing_rw_mutex _mutex;
-
+    std::shared_ptr<FileLoader> GetLoader();
     std::weak_ptr<FileLoader> _loader;
+    std::mutex _loader_mutex;
+
     size_t _size;
     SharedAlignedDataPtr<float> _image_data;
+    queuing_rw_mutex _data_mutex;
 
     int _z_index;
     int _stokes_index;
