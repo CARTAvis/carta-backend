@@ -300,7 +300,7 @@ Channel Frame::GetChannel(size_t z_index, size_t stokes_index) {
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z_index), stokes_index);
         std::vector<float> sliced_channel(stokes_slicer.slicer.length().product());
         GetSlicerDataFromLoader(stokes_slicer, sliced_channel.data());
-        return Channel(sliced_channel);
+        return Channel(std::move(sliced_channel));
     }
 }
 
@@ -757,7 +757,7 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
         auto channel = GetChannel(z, stokes);
 
         // calculate stats
-        CalcBasicStats(stats, channel.data, channel.size);
+        CalcBasicStats(stats, channel.data, channel.data_size);
 
         // cache results
         _image_basic_stats[cache_key] = stats;
@@ -813,7 +813,7 @@ bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, c
     
     auto channel = GetChannel(z, stokes);
     
-    hist = CalcHistogram(num_bins, bounds, channel.data, channel.size);
+    hist = CalcHistogram(num_bins, bounds, channel.data, channel.data_size);
 
     // cache image histogram
     if ((region_id == IMAGE_REGION_ID) || (Depth() == 1)) {

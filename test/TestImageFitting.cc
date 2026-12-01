@@ -21,8 +21,8 @@
 class TestFrame : public Frame {
 public:
     TestFrame(uint32_t session_id, std::shared_ptr<carta::FileLoader> loader, const std::string& hdu) : Frame(session_id, loader, hdu) {}
-    float* GetImageCacheData() {
-        return _image_cache.get();
+    std::shared_ptr<SharedChannelData> GetImageCacheData() {
+        return _channel_cache->ChannelData(_z_index, _stokes_index);
     };
     FRIEND_TEST(ImageFittingTest, OneComponentFitting);
     FRIEND_TEST(ImageFittingTest, ThreeComponentFitting);
@@ -62,7 +62,10 @@ public:
         CARTA::FittingResponse fitting_response;
         std::unique_ptr<carta::ImageFitter> image_fitter(new carta::ImageFitter());
         auto progress_callback = [&](float progress) {};
-        bool success = image_fitter->FitImage(frame->Width(), frame->Height(), frame->GetImageCacheData(), 0.0, "", _initial_values,
+        
+        auto cached_channel_data = frame->GetImageCacheData();
+        
+        bool success = image_fitter->FitImage(frame->Width(), frame->Height(), cached_channel_data->Get(), 0.0, "", _initial_values,
             _fixed_params, 0.0, CARTA::FittingSolverType::Cholesky, true, true, fitting_response, progress_callback);
 
         CompareResults(fitting_response, success, failed_message);
@@ -78,7 +81,7 @@ public:
                 image, output_stokes_region.image_region, frame->GetFileName(), model_image, residual_image, fitting_response);
 
             EXPECT_TRUE(success);
-            CompareImageResults(model_image, residual_image, fitting_response, frame->GetFileName(), frame->GetImageCacheData());
+            CompareImageResults(model_image, residual_image, fitting_response, frame->GetFileName(), cached_channel_data->Get());
         }
     }
 

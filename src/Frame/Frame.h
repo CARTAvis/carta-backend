@@ -30,7 +30,6 @@
 #include "ImageStats/BasicStatsCalculator.h"
 #include "ImageStats/Histogram.h"
 #include "Region/Region.h"
-#include "Util/Concurrency.h"
 #include "Util/FileSystem.h"
 #include "Util/Image.h"
 #include "Util/Key.h"
@@ -85,7 +84,7 @@ struct Channel {
     ~Channel() = default;
     void TryUnlock() {
         if (_cached_channel) {
-            _cached_channel.Unlock();
+            _cached_channel->Unlock();
         }
     }
     float* data;
