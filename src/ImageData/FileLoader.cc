@@ -396,9 +396,12 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
     return StokesSlicer(stokes_source, section);
 }
 
-bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer) {
+bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
     casacore::Slicer slicer = stokes_slicer.slicer;
+    
+    casacore::Array<float> data_as_array(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+    
     try {
         auto image = GetStokesImage(stokes_source); // Get the opened image or computed stokes image from the original one
 
@@ -406,8 +409,8 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
             return false;
         }
 
-        if (data.shape() != slicer.length()) {
-            data.resize(slicer.length());
+        if (data_as_array.shape() != slicer.length()) {
+            data_as_array.resize(slicer.length());
         }
 
         // TODO for now we are conservatively locking for the rest of the function; it may be possible to make this more granular
@@ -416,7 +419,7 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
         auto image_type = image->imageType();
         if (image_type == "CartaFitsImage") {
             // Use cfitsio for slice
-            return image->doGetSlice(data, slicer);
+            return image->doGetSlice(data_as_array, slicer);
         } else if (image_type == "ImageExpr") {
             // Use ImageExpr for slice
             casacore::Array<float> slice_data;
@@ -439,7 +442,7 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
                 }
             }
 
-            data = slice_data; // copy from reference
+            data_as_array = slice_data; // copy from reference
             return true;
         } else if (image_type == "RebinImage") {
             // For PV preview, image coordinate system and headers only.
@@ -481,7 +484,7 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
             casacore::IPosition cursor_shape(lattice_iter.cursorShape());
             casacore::IPosition cursor_position(lattice_iter.position());
             casacore::Slicer cursor_slicer(cursor_position, cursor_shape); // where to put the data
-            data(cursor_slicer) = cursor_data;
+            data_as_array(cursor_slicer) = cursor_data;
         }
 
         return true;

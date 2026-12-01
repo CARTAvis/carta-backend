@@ -92,7 +92,7 @@ public:
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
 
     // Slice image data (with mask applied)
-    bool GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer);
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
     // SubImage
     bool GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
