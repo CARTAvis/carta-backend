@@ -53,13 +53,6 @@ public:
     std::vector<int> GetConfigFileIds(int file_id);
 
     /**
-     * @brief Get cache generation, which changes when the cache is cleared.
-     * @details Must be read before getting the region to pass to GetRegionHistogramData.
-     * @return Cache generation
-     */
-    std::uint64_t GetCacheGeneration();
-
-    /**
      * @brief Add cached or calculated histogram to message.
      * @param[in] file_id File id for image frame
      * @param[in] frame Image frame
