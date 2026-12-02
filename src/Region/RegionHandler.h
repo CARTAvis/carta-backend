@@ -154,11 +154,17 @@ private:
 
     // Frames: key is file_id
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
+    std::mutex _frames_mutex; // guards _frames: requirements for different files arrive in parallel threads
+    void SetFrame(int file_id, std::shared_ptr<Frame> frame);
+    std::shared_ptr<Frame> GetFrame(int file_id); // nullptr if not set
+    bool HasFrame(int file_id);
+    void EraseFrame(int file_id);
 
     // Region analysis
     std::unordered_map<int, std::unique_ptr<RegionHistogram>> _region_histograms;
     std::unordered_map<int, std::shared_ptr<RegionSpatialProfile>> _region_spatial_profiles;
-    std::unordered_map<int, std::unique_ptr<RegionStatistics>> _region_statistics;
+    std::unordered_map<int, std::shared_ptr<RegionStatistics>> _region_statistics;
+    std::mutex _stats_mutex; // guards _region_statistics: stats requirements for several files arrive in parallel threads
     std::mutex _spatial_mutex;
 
     // Spectral profile requirements, cache, and list of supported stats

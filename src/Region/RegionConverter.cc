@@ -253,6 +253,15 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
     }
 
     if (!lc_region) {
+        std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
+        if (stokes_source.IsOriginalImage()) {
+            // Another thread may have converted it while this one waited
+            lc_region = GetCachedLCRegion(file_id);
+            if (lc_region) {
+                return lc_region;
+            }
+        }
+
         // Create converted LCRegion and cache it
         bool cache_polygon(false);
         bool use_polygon = UseApproximatePolygon(output_csys);
@@ -662,6 +671,7 @@ bool RegionConverter::ValuesNear(float val1, float val2) {
 casacore::TableRecord RegionConverter::GetImageRegionRecord(
     int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
     // Return Record describing Region applied to output image in pixel coordinates
+    std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
     casacore::TableRecord record;
 
     // No LCRegion for lines. LCRegion for rotbox is a polygon; Record should be for unrotated box with rotation field.

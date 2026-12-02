@@ -94,6 +94,9 @@ private:
     // or as polygon approximation applied to image.
     // Map key is file_id
     std::mutex _region_mutex;
+    // Held while converting: conversions set the reference region and wcs control points on first use and convert through the
+    // reference coordinate system, which are not safe for threads converting the region to several images at once.
+    std::mutex _conversion_mutex;
     std::unordered_map<int, std::shared_ptr<casacore::LCRegion>> _converted_regions;
     std::unordered_map<int, std::shared_ptr<casacore::LCRegion>> _polygon_regions;
 };

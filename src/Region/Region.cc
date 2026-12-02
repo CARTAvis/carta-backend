@@ -161,36 +161,41 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
 
     if (!lcregion) {
         if (IsInReferenceImage(file_id)) {
-            if (!_lcregion_set || Stokes::IsComputed(stokes_source.stokes)) {
-                // Create LCRegion from TableRecord
-                casacore::TableRecord region_record;
-                if (GetRegionState().IsRotbox()) {
-                    // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
-                    region_record = GetRotboxRecordForLCRegion(image_shape);
-                } else {
-                    region_record = GetControlPointsRecord(image_shape);
-                }
-
-                try {
-                    lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
-                } catch (const casacore::AipsError& err) {
-                    // Region is outside image
-                }
-
-                // Cache LCRegion and set flag
-                if (stokes_source.IsOriginalImage()) {
-                    if (lcregion) {
-                        std::lock_guard<std::mutex> guard(_lcregion_mutex);
-                        _lcregion = lcregion;
-                    }
+            if (stokes_source.IsOriginalImage()) {
+                // Check and fill the cache under one lock, so a thread cannot see the flag set before the region is cached.
+                std::lock_guard<std::mutex> guard(_lcregion_mutex);
+                if (!_lcregion_set) {
+                    _lcregion = CreateReferenceLCRegion(image_shape);
                     _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
                 }
+                lcregion = _lcregion;
+            } else {
+                lcregion = CreateReferenceLCRegion(image_shape);
             }
         } else {
             return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
         }
     }
 
+    return lcregion;
+}
+
+std::shared_ptr<casacore::LCRegion> Region::CreateReferenceLCRegion(const casacore::IPosition& image_shape) {
+    // Create LCRegion in the reference image from TableRecord; nullptr if outside image
+    std::shared_ptr<casacore::LCRegion> lcregion;
+    casacore::TableRecord region_record;
+    if (GetRegionState().IsRotbox()) {
+        // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
+        region_record = GetRotboxRecordForLCRegion(image_shape);
+    } else {
+        region_record = GetControlPointsRecord(image_shape);
+    }
+
+    try {
+        lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
+    } catch (const casacore::AipsError& err) {
+        // Region is outside image
+    }
     return lcregion;
 }
 

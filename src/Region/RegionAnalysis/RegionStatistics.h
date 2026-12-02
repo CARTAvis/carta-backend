@@ -9,6 +9,7 @@
 #ifndef CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 #define CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 
+#include <mutex>
 #include <vector>
 
 #include "Cache/RequirementsCache.h"
@@ -88,6 +89,9 @@ private:
 
     /** @brief Cache to hold calculations. */
     std::unordered_map<CacheId, StatsCache> _cache;
+
+    /** @brief Guards _configs and _cache: requirements for several files of one region arrive in parallel threads. */
+    std::mutex _mutex;
 };
 
 } // namespace carta

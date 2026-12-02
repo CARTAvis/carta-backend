@@ -90,6 +90,7 @@ private:
     // Cached LCRegion
     void ResetRegionCache();
     std::shared_ptr<casacore::LCRegion> GetCachedLCRegion(int file_id, const StokesSource& stokes_source);
+    std::shared_ptr<casacore::LCRegion> CreateReferenceLCRegion(const casacore::IPosition& image_shape);
 
     // Record in pixel coordinates from control points, for reference image
     casacore::TableRecord GetControlPointsRecord(const casacore::IPosition& shape);

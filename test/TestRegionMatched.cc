@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
@@ -63,6 +65,152 @@ TEST_F(RegionMatchedTest, TestMatchedImageRectangleLCRegion) {
     ASSERT_EQ(lc_region->ndim(), image_shape.size());
     ASSERT_EQ(lc_region->latticeShape(), image_shape);
     ASSERT_EQ(lc_region->shape(), casacore::IPosition(2, 5, 3));
+}
+
+TEST_F(RegionMatchedTest, TestConcurrentMatchedImageRectangleLCRegions) {
+    // A light curve asks for one region's statistics in several matched images at once, so the backend converts the same
+    // region to each image in parallel threads. Every conversion must give the mask of a single-threaded conversion.
+    auto image_path0 = FitsImages() / "noise_10px_10px.fits";
+    std::shared_ptr<Frame> frame0(new Frame(0, carta::FileLoader::GetLoader(image_path0), "0"));
+    auto image_path1 = Hdf5Images() / "noise_10px_10px.hdf5";
+    const int num_images(8);
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (int i = 0; i < num_images; ++i) {
+        frames.emplace_back(new Frame(i + 1, carta::FileLoader::GetLoader(image_path1), "0"));
+    }
+    auto image_shape = frames[0]->ImageShape();
+    std::vector<float> points = {5.0, 5.0, 4.0, 3.0};
+
+    // Expected mask from one conversion
+    carta::RegionHandler expected_handler;
+    int expected_id(-1);
+    ASSERT_TRUE(SetRegion(expected_handler, 0, expected_id, CARTA::RegionType::RECTANGLE, points, 0.0, frame0->CoordinateSystem()));
+    auto expected_region = expected_handler.GetRegion(expected_id)->GetLCRegion(1, frames[0]->CoordinateSystem(), image_shape);
+    ASSERT_TRUE(expected_region);
+    auto expected_mask = expected_region->get();
+    auto expected_box = expected_region->boundingBox();
+
+    // New regions start with an empty converter, so each round races on its first conversion.
+    for (int round = 0; round < 50; ++round) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::RegionType::RECTANGLE, points, 0.0, frame0->CoordinateSystem()));
+        auto region = region_handler.GetRegion(region_id);
+        ASSERT_TRUE(region);
+
+        std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(num_images);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < num_images; ++i) {
+            threads.emplace_back([&, i]() { lc_regions[i] = region->GetLCRegion(i + 1, frames[i]->CoordinateSystem(), image_shape); });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        for (int i = 0; i < num_images; ++i) {
+            ASSERT_TRUE(lc_regions[i]) << "round " << round << " image " << i + 1;
+            ASSERT_EQ(lc_regions[i]->boundingBox().start(), expected_box.start()) << "round " << round << " image " << i + 1;
+            ASSERT_EQ(lc_regions[i]->shape(), expected_region->shape()) << "round " << round << " image " << i + 1;
+            ASSERT_TRUE(casacore::allEQ(lc_regions[i]->get(), expected_mask)) << "round " << round << " image " << i + 1;
+        }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestConcurrentReferenceImageRectangleLCRegions) {
+    // The region's own image can be asked for its LCRegion by several threads at once, such as a stats request arriving while
+    // stats are sent for a region change. Each thread must get the region, none an empty result.
+    auto image_path0 = FitsImages() / "noise_10px_10px.fits";
+    std::shared_ptr<Frame> frame0(new Frame(0, carta::FileLoader::GetLoader(image_path0), "0"));
+    auto csys = frame0->CoordinateSystem();
+    auto image_shape = frame0->ImageShape();
+    std::vector<float> points = {5.0, 5.0, 4.0, 3.0};
+    const int num_threads(8);
+
+    for (int round = 0; round < 3000; ++round) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::RegionType::RECTANGLE, points, 0.0, csys));
+        auto region = region_handler.GetRegion(region_id);
+        ASSERT_TRUE(region);
+
+        std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(num_threads);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < num_threads; ++i) {
+            threads.emplace_back([&, i]() { lc_regions[i] = region->GetLCRegion(0, csys, image_shape); });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        for (int i = 0; i < num_threads; ++i) {
+            ASSERT_TRUE(lc_regions[i]) << "round " << round << " thread " << i;
+            ASSERT_EQ(lc_regions[i]->shape(), casacore::IPosition(2, 5, 3)) << "round " << round << " thread " << i;
+        }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestConcurrentMatchedImageRegionStats) {
+    // A light curve sets stats requirements for one region in several matched images at once, each in its own thread, and
+    // each thread then sends the statistics. Every image must get the statistics of a single-threaded request.
+    auto image_path0 = FitsImages() / "noise_10px_10px.fits";
+    std::shared_ptr<Frame> frame0(new Frame(0, carta::FileLoader::GetLoader(image_path0), "0"));
+    // FITS, not HDF5: the HDF5 library may not be built thread-safe.
+    auto image_path1 = FitsImages() / "noise_10px_10px.fits";
+    const int num_images(8);
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (int i = 0; i < num_images; ++i) {
+        frames.emplace_back(new Frame(i + 1, carta::FileLoader::GetLoader(image_path1), "0"));
+    }
+    std::vector<float> points = {5.0, 5.0, 4.0, 3.0};
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.set_coordinate("z");
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+    stats_config.add_stats_types(CARTA::StatsType::Sum);
+    std::vector<CARTA::SetStatsRequirements_StatsConfig> stats_configs = {stats_config};
+
+    auto get_stats = [&](carta::RegionHandler& handler, int region_id, int image_index) {
+        std::vector<double> values;
+        int file_id(image_index + 1);
+        if (handler.SetStatsRequirements(region_id, file_id, frames[image_index], stats_configs)) {
+            handler.FillRegionStatsData(
+                [&](CARTA::RegionStatsData data) {
+                    for (const auto& statistic : data.statistics()) {
+                        values.push_back(statistic.value());
+                    }
+                },
+                region_id, file_id);
+        }
+        return values;
+    };
+
+    // Expected statistics from one request
+    carta::RegionHandler expected_handler;
+    int expected_id(-1);
+    ASSERT_TRUE(SetRegion(expected_handler, 0, expected_id, CARTA::RegionType::RECTANGLE, points, 0.0, frame0->CoordinateSystem()));
+    auto expected_values = get_stats(expected_handler, expected_id, 0);
+    ASSERT_EQ(expected_values.size(), 2);
+
+    for (int round = 0; round < 50; ++round) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::RegionType::RECTANGLE, points, 0.0, frame0->CoordinateSystem()));
+
+        std::vector<std::vector<double>> values(num_images);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < num_images; ++i) {
+            threads.emplace_back([&, i]() { values[i] = get_stats(region_handler, region_id, i); });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        for (int i = 0; i < num_images; ++i) {
+            ASSERT_FALSE(values[i].empty()) << "round " << round << " image " << i + 1;
+            for (int j = 0; j < expected_values.size(); ++j) {
+                ASSERT_DOUBLE_EQ(values[i][j], expected_values[j]) << "round " << round << " image " << i + 1;
+            }
+        }
+    }
 }
 
 TEST_F(RegionMatchedTest, TestMatchedImageRotboxLCRegion) {
