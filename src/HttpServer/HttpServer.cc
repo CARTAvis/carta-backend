@@ -111,8 +111,9 @@ void HttpServer::RegisterRoutes() {
 }
 
 json HttpServer::GetRuntimeConfig() {
-    // The frontend keeps user data in the browser when hasDatabase is false
-    return {{"apiAddress", fmt::format("{}/api", _url_prefix)}, {"hasDatabase", _enable_database}};
+    // With "none", the frontend keeps user data in the browser. With "readOnly", it does not offer to save user data.
+    std::string database = !_enable_database ? "none" : _read_only_mode ? "readOnly" : "readWrite";
+    return {{"apiAddress", fmt::format("{}/api", _url_prefix)}, {"database", database}};
 }
 
 void HttpServer::HandleGetConfig(Res* res, Req* req) {

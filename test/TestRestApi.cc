@@ -26,6 +26,7 @@ public:
         bool enable_database = true)
         : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database) {}
     FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigReadOnly);
     FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
 
     FRIEND_TEST(RestApiTest, MissingStartingPrefs);
@@ -255,13 +256,21 @@ private:
 
 TEST_F(RestApiTest, RuntimeConfigWithDatabase) {
     auto runtime_config = _frontend_server->GetRuntimeConfig();
-    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"hasDatabase", true}}));
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readWrite"}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigReadOnly) {
+    auto runtime_config = _frontend_server_read_only_mode->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readOnly"}}));
 }
 
 TEST_F(RestApiTest, RuntimeConfigWithoutDatabase) {
-    TestHttpServer server(nullptr, "/", "my_test_key", false, false);
-    auto runtime_config = server.GetRuntimeConfig();
-    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"hasDatabase", false}}));
+    // Without a database, read-only mode does not matter
+    for (bool read_only_mode : {false, true}) {
+        TestHttpServer server(nullptr, "/", "my_test_key", read_only_mode, false);
+        auto runtime_config = server.GetRuntimeConfig();
+        EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "none"}}));
+    }
 }
 
 TEST_F(RestApiTest, MissingStartingPrefs) {
