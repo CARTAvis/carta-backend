@@ -65,12 +65,10 @@ public:
      * @param[in] frame Image frame
      * @param[in] config Histogram configuration struct
      * @param[in] stokes_region Struct describing region, stokes, and z range
-     * @param[in] cache_generation Cache generation before stokes_region was created; results are not cached if it has changed
      * @param[out] histogram_data_message Region histogram data message
      * @return Whether histogram was added
      */
-    bool GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config, StokesRegion& stokes_region,
-        std::uint64_t cache_generation, CARTA::RegionHistogramData& histogram_data_message);
+    bool GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config, StokesRegion& stokes_region, CARTA::RegionHistogramData& histogram_data_message);
 
     /** @brief Clear cache when region changes. */
     void ClearCache();
@@ -116,14 +114,11 @@ private:
     /** @brief Lock for _configs. Never held together with _cache_mutex. */
     std::mutex _config_mutex;
 
-    /** @brief Lock for _cache and _cache_generation; never held during histogram calculation. */
+    /** @brief Lock for _cache; never held during histogram calculation. */
     std::mutex _cache_mutex;
 
     /** @brief Cache to hold calculated histograms. */
     std::unordered_map<CacheId, HistogramCache> _cache;
-
-    /** @brief Detect cache invalidation after getting the region for a histogram calculation. */
-    std::uint64_t _cache_generation = 0;
 };
 
 } // namespace carta

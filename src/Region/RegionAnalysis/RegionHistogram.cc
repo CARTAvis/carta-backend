@@ -65,13 +65,8 @@ void RegionHistogram::AddDefaultHistogram(CARTA::RegionHistogramData& histogram_
     FillHistogram(histogram, 1, 0.0, 0.0, histogram_bins, DOUBLE_NAN, DOUBLE_NAN); // Message helper
 }
 
-std::uint64_t RegionHistogram::GetCacheGeneration() {
-    std::lock_guard<std::mutex> cache_guard(_cache_mutex);
-    return _cache_generation;
-}
-
 bool RegionHistogram::GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config,
-    StokesRegion& stokes_region, std::uint64_t cache_generation, CARTA::RegionHistogramData& histogram_data_message) {
+    StokesRegion& stokes_region, CARTA::RegionHistogramData& histogram_data_message) {
     auto image_region = stokes_region.image_region;
     auto stokes_source = stokes_region.stokes_source;
 
@@ -123,11 +118,9 @@ bool RegionHistogram::GetRegionHistogramData(int file_id, std::shared_ptr<Frame>
     // Cache results, unless cache was cleared since region was obtained (may be old region)
     {
         std::lock_guard<std::mutex> cache_guard(_cache_mutex);
-        if (cache_generation == _cache_generation) {
-            auto& cache = _cache[cache_id];
-            cache.SetBasicStats(stats);
-            cache.SetHistogram(num_bins, calculated_histogram);
-        }
+        auto& cache = _cache[cache_id];
+        cache.SetBasicStats(stats);
+        cache.SetHistogram(num_bins, calculated_histogram);
     }
     return true;
 }
@@ -143,7 +136,6 @@ int RegionHistogram::GetNumBins(const HistogramConfig& config, std::shared_ptr<F
 
 void RegionHistogram::ClearCache() {
     std::lock_guard<std::mutex> cache_guard(_cache_mutex);
-    ++_cache_generation;
     for (auto& cache : _cache) {
         cache.second.ClearHistograms();
     }
@@ -164,7 +156,6 @@ void RegionHistogram::ClearFileConfigsCache(int file_id) {
 
     {
         std::lock_guard<std::mutex> cache_guard(_cache_mutex);
-        ++_cache_generation;
         for (auto it = _cache.begin(); it != _cache.end();) {
             if ((*it).first.file_id == file_id) {
                 it = _cache.erase(it);
