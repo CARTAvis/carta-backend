@@ -9,6 +9,9 @@
 #ifndef CARTA_SRC_REGION_REGIONANALYSIS_REGIONHISTOGRAM_H_
 #define CARTA_SRC_REGION_REGIONANALYSIS_REGIONHISTOGRAM_H_
 
+#include <cstdint>
+#include <mutex>
+
 #include "Cache/RequirementsCache.h"
 #include "Frame/Frame.h"
 
@@ -58,8 +61,7 @@ public:
      * @param[out] histogram_data_message Region histogram data message
      * @return Whether histogram was added
      */
-    bool GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config, StokesRegion& stokes_region,
-        CARTA::RegionHistogramData& histogram_data_message);
+    bool GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config, StokesRegion& stokes_region, CARTA::RegionHistogramData& histogram_data_message);
 
     /** @brief Clear cache when region changes. */
     void ClearCache();
@@ -91,17 +93,6 @@ private:
     int GetNumBins(const HistogramConfig& config, std::shared_ptr<Frame> frame, casacore::ImageRegion& image_region);
 
     /**
-     * @brief Add Histogram from cache if it exists.
-     * @param[in] cache_id CacheId struct
-     * @param[in] config Histogram configuration
-     * @param[in] num_bins Number of histogram bins
-     * @param[in, out] histogram_data_message Region histogram data message
-     * @return Whether cached histogram was added
-     */
-    bool AddCachedHistogram(
-        CacheId& cache_id, const HistogramConfig& config, int num_bins, CARTA::RegionHistogramData& histogram_data_message);
-
-    /**
      * @brief Add default histogram to message.
      * @param[in, out] histogram_data Histogram data message
      */
@@ -112,6 +103,12 @@ private:
 
     /** @brief Histogram configurations stored as vector of HistogramConfig structs. */
     std::unordered_map<ConfigId, RegionHistogramConfig> _configs;
+
+    /** @brief Lock for _configs. Never held together with _cache_mutex. */
+    std::mutex _config_mutex;
+
+    /** @brief Lock for _cache; never held during histogram calculation. */
+    std::mutex _cache_mutex;
 
     /** @brief Cache to hold calculated histograms. */
     std::unordered_map<CacheId, HistogramCache> _cache;

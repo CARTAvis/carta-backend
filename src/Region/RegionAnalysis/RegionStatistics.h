@@ -9,6 +9,7 @@
 #ifndef CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 #define CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 
+#include <mutex>
 #include <vector>
 
 #include "Cache/RequirementsCache.h"
@@ -85,6 +86,12 @@ private:
 
     /** @brief Requirements map. */
     std::unordered_map<ConfigId, RegionStatsConfig> _configs;
+
+    /** @brief Lock for _configs. Never held together with _cache_mutex. */
+    std::mutex _config_mutex;
+
+    /** @brief Lock for _cache; never held during statistics calculation. */
+    std::mutex _cache_mutex;
 
     /** @brief Cache to hold calculations. */
     std::unordered_map<CacheId, StatsCache> _cache;
