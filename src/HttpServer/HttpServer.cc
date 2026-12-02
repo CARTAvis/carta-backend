@@ -110,11 +110,15 @@ void HttpServer::RegisterRoutes() {
     });
 }
 
+json HttpServer::GetRuntimeConfig() {
+    // The frontend keeps user data in the browser when hasDatabase is false
+    return {{"apiAddress", fmt::format("{}/api", _url_prefix)}, {"hasDatabase", _enable_database}};
+}
+
 void HttpServer::HandleGetConfig(Res* res, Req* req) {
-    json runtime_config = {{"apiAddress", fmt::format("{}/api", _url_prefix)}};
     res->writeStatus(HTTP_200);
     res->writeHeader("Content-Type", "application/json");
-    res->end(runtime_config.dump());
+    res->end(GetRuntimeConfig().dump());
 }
 
 void HttpServer::HandleStaticRequest(Res* res, Req* req) {

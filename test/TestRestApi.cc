@@ -22,8 +22,12 @@ using json = nlohmann::json;
 // Allows testing of protected methods in HttpServer without polluting the original class
 class TestHttpServer : public carta::HttpServer {
 public:
-    TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode)
-        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode) {}
+    TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode,
+        bool enable_database = true)
+        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database) {}
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
+
     FRIEND_TEST(RestApiTest, MissingStartingPrefs);
     FRIEND_TEST(RestApiTest, EmptyStartingPrefs);
     FRIEND_TEST(RestApiTest, MalformedStartingPrefs);
@@ -248,6 +252,17 @@ public:
 private:
     fs::path working_directory;
 };
+
+TEST_F(RestApiTest, RuntimeConfigWithDatabase) {
+    auto runtime_config = _frontend_server->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"hasDatabase", true}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithoutDatabase) {
+    TestHttpServer server(nullptr, "/", "my_test_key", false, false);
+    auto runtime_config = server.GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"hasDatabase", false}}));
+}
 
 TEST_F(RestApiTest, MissingStartingPrefs) {
     auto existing_preferences = _frontend_server->GetExistingPreferences();
