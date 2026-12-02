@@ -30,11 +30,11 @@ public:
     Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys);
 
     inline bool IsValid() {
-        return _valid;
+        return _valid.load();
     };
 
     inline bool RegionChanged() {
-        return _region_changed;
+        return _region_changed.load();
     }
 
     // Set new region parameters
@@ -104,8 +104,8 @@ private:
     std::mutex _region_state_mutex;
 
     // Region flags
-    bool _valid;          // RegionState set properly
-    bool _region_changed; // control points or rotation changed
+    std::atomic<bool> _valid;          // RegionState set properly
+    std::atomic<bool> _region_changed; // control points or rotation changed
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
