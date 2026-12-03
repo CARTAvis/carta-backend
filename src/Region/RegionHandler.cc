@@ -1591,17 +1591,52 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     }
     float progress(0.0);
 
-    // Check cache
+    // Get or create cache entry, then use this pointer (not the cache map)
     CacheId cache_id(file_id, region_id, stokes_index);
-    if (_spectral_cache.count(cache_id) && !_spectral_cache[cache_id].profiles.empty()) {
-        // Copy profiles to results map
+    std::shared_ptr<SpectralCache> spectral_cache;
+    {
+        std::lock_guard<std::mutex> spectral_cache_lock(_spectral_cache_mutex);
+        auto& cache_entry = _spectral_cache[cache_id];
+        if (!cache_entry) {
+            cache_entry = std::make_shared<SpectralCache>();
+        }
+        spectral_cache = cache_entry;
+    }
+
+    // Copy cached profiles to results if valid; caller must hold a lock on the entry
+    auto copy_cached_profiles = [&]() {
+        if (!spectral_cache->valid) {
+            return false;
+        }
         for (auto& result : results) {
-            auto stats_type = result.first;
             std::vector<double> profile;
-            if (_spectral_cache[cache_id].GetProfile(stats_type, profile)) {
-                results[stats_type] = profile;
+            if (spectral_cache->GetProfile(result.first, profile)) {
+                result.second = profile;
             }
         }
+        return true;
+    };
+
+    // Use cached profiles if valid (shared lock allows concurrent readers)
+    bool cached(false);
+    {
+        std::shared_lock read_lock(spectral_cache->mutex);
+        cached = copy_cached_profiles();
+    } // release read lock before requesting write lock
+
+    // Otherwise hold write lock for the rest of the function (whole calculation), so other threads wait for the result
+    // instead of reading partial data. Callbacks under this lock must not call back into RegionHandler.
+    std::unique_lock write_lock(spectral_cache->mutex, std::defer_lock);
+    if (!cached) {
+        write_lock.lock();
+        // Check again: another thread may have calculated it while this one waited
+        cached = copy_cached_profiles();
+        if (cached) {
+            write_lock.unlock();
+        }
+    }
+
+    if (cached) {
         progress = 1.0;
         partial_results_callback(results, progress);
         return true;
@@ -1835,12 +1870,13 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // send partial result by the callback function
         if (dt_partial_profile > TARGET_PARTIAL_REGION_TIME || progress >= 1.0) {
             t_partial_profile_start = std::chrono::high_resolution_clock::now();
-            partial_results_callback(results, progress);
             if (progress >= 1.0) {
-                // cache results for all stats types
+                // cache results for all stats types; on failure or cancel the entry stays invalid
                 // TODO: cache and load partial profiles
-                _spectral_cache[cache_id] = SpectralCache(cache_results);
+                spectral_cache->profiles = cache_results;
+                spectral_cache->valid = true;
             }
+            partial_results_callback(results, progress);
         }
     }
 
