@@ -149,12 +149,13 @@ int RegionHistogram::GetNumBins(const HistogramConfig& config, std::shared_ptr<F
 }
 
 void RegionHistogram::ClearCache() {
-    for (auto& cache : _cache) {
-        cache.second.ClearHistograms();
-    }
+    // Entries still in use by other threads stay valid until released
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    _cache.clear();
 }
 
 void RegionHistogram::ClearFileConfigsCache(int file_id) {
+    std::scoped_lock lock(_config_mutex, _cache_mutex);
     for (auto it = _configs.begin(); it != _configs.end();) {
         if ((*it).first.file_id == file_id) {
             it = _configs.erase(it);
