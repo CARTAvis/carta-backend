@@ -27,11 +27,13 @@ void RegionHistogram::SetConfigurations(int file_id, const std::vector<CARTA::Hi
     }
 
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     _configs[config_id].configs = input_configs;
 }
 
 bool RegionHistogram::GetConfigurations(int file_id, std::vector<HistogramConfig>& configs) {
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     if (_configs.find(config_id) != _configs.end()) {
         configs = _configs.at(config_id).configs;
         return true;
@@ -41,6 +43,7 @@ bool RegionHistogram::GetConfigurations(int file_id, std::vector<HistogramConfig
 
 std::vector<int> RegionHistogram::GetConfigFileIds(int file_id) {
     std::vector<int> file_ids;
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     for (const auto& [config_id, _] : _configs) {
         if ((file_id == ALL_FILES) || (config_id.file_id == file_id)) {
             file_ids.push_back(config_id.file_id);
