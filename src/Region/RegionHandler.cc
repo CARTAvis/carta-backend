@@ -537,10 +537,11 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
         _region_spatial_profiles.clear();
         spatial_lock.unlock();
 
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        _spectral_req.clear();
-        _spectral_cache.clear();
-        spectral_lock.unlock();
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            _spectral_req.clear();
+            _spectral_cache.clear();
+        }
 
         std::unique_lock pv_cut_lock(_pv_cut_mutex);
         _pv_preview_cuts.clear();
@@ -563,23 +564,24 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
         spatial_lock.unlock();
 
         // Remove spectral requirements and cache for region_id
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-            if ((*it).first.region_id == region_id) {
-                it = _spectral_req.erase(it);
-            } else {
-                ++it;
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+                if ((*it).first.region_id == region_id) {
+                    it = _spectral_req.erase(it);
+                } else {
+                    ++it;
+                }
             }
-        }
 
-        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-            if ((*it).first.region_id == region_id) {
-                it = _spectral_cache.erase(it);
-            } else {
-                ++it;
+            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+                if ((*it).first.region_id == region_id) {
+                    it = _spectral_cache.erase(it);
+                } else {
+                    ++it;
+                }
             }
         }
-        spectral_lock.unlock();
 
         // Remove PV preview cuts for region_id
         if (region_id > 0) {
@@ -606,10 +608,11 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         _region_histograms.clear();
         _region_statistics.clear();
 
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        _spectral_req.clear();
-        _spectral_cache.clear();
-        spectral_lock.unlock();
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            _spectral_req.clear();
+            _spectral_cache.clear();
+        }
 
         std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
         _pv_preview_cuts.clear();
@@ -632,23 +635,24 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         spatial_lock.unlock();
 
         // Remove spectral requirements and cache for file_id
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-            if ((*it).first.file_id == file_id) {
-                it = _spectral_req.erase(it);
-            } else {
-                ++it;
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+                if ((*it).first.file_id == file_id) {
+                    it = _spectral_req.erase(it);
+                } else {
+                    ++it;
+                }
             }
-        }
 
-        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-            if ((*it).first.file_id == file_id) {
-                it = _spectral_cache.erase(it);
-            } else {
-                ++it;
+            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+                if ((*it).first.file_id == file_id) {
+                    it = _spectral_cache.erase(it);
+                } else {
+                    ++it;
+                }
             }
         }
-        spectral_lock.unlock();
 
         // Remove PV preview cuts and cubes for file_id
         std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
@@ -678,9 +682,15 @@ void RegionHandler::ClearRegionCache(int region_id) {
     if (_region_histograms.find(region_id) != _region_histograms.end()) {
         _region_histograms[region_id]->ClearCache();
     }
-    for (auto& spcache : _spectral_cache) {
-        if (spcache.first.region_id == region_id) {
-            spcache.second.ClearProfiles();
+    {
+        // Erase entries; entries still in use by other threads stay valid until released
+        std::lock_guard<std::mutex> spectral_cache_lock(_spectral_cache_mutex);
+        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_cache.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 
