@@ -7,6 +7,11 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
@@ -121,4 +126,63 @@ TEST_F(RegionStatsTest, TestFitsAnnotationRegionStats) {
     CARTA::RegionStatsData stats_data;
     bool ok = RegionStats(image_path, endpoints, stats_data, true);
     ASSERT_FALSE(ok);
+}
+
+TEST_F(RegionStatsTest, Issue1641ConcurrentSameCacheEntry) {
+    auto image_path = FitsImages() / "500x500.fits";
+    std::vector<float> points = {25.0, 25.0, 25.0, 475.0, 475.0, 475.0, 475.0, 25.0}; // large region for longer calculation
+
+    // Reference result calculated by a single thread
+    CARTA::RegionStatsData reference;
+    ASSERT_TRUE(RegionStats(image_path, points, reference));
+
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, frame->CoordinateSystem(), false));
+    auto stats_req_message = SetStatsRequirements(file_id, region_id);
+    std::vector<CARTA::SetStatsRequirements_StatsConfig> stats_configs = {
+        stats_req_message.stats_configs().begin(), stats_req_message.stats_configs().end()};
+    ASSERT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, stats_configs));
+
+    constexpr int num_threads = 8;
+    std::vector<CARTA::RegionStatsData> results(num_threads);
+    std::vector<int> succeeded(num_threads, 0);
+    std::atomic<bool> start(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < num_threads; ++i) {
+        threads.emplace_back([&, i]() {
+            while (!start.load()) {
+                std::this_thread::yield();
+            }
+            succeeded[i] =
+                region_handler.FillRegionStatsData([&](CARTA::RegionStatsData stats_data) { results[i] = stats_data; }, region_id, file_id);
+        });
+    }
+    start = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    // All threads share one cache entry, so results must be identical.
+    for (int i = 0; i < num_threads; ++i) {
+        ASSERT_TRUE(succeeded[i]);
+        ASSERT_GT(results[i].statistics_size(), 0);
+        ASSERT_EQ(results[i].SerializeAsString(), results[0].SerializeAsString());
+    }
+
+    // Compare with the separately calculated reference. Sums may be calculated in parallel,
+    // so values can differ from an independent calculation in the last bits.
+    ASSERT_EQ(results[0].statistics_size(), reference.statistics_size());
+    for (int i = 0; i < reference.statistics_size(); ++i) {
+        const auto& statistic = results[0].statistics(i);
+        const auto& expected = reference.statistics(i);
+        ASSERT_EQ(statistic.stats_type(), expected.stats_type());
+        if (std::isnan(expected.value())) {
+            ASSERT_TRUE(std::isnan(statistic.value()));
+        } else {
+            ASSERT_NEAR(statistic.value(), expected.value(), 1e-9 * std::max(1.0, std::abs(expected.value())));
+        }
+    }
 }

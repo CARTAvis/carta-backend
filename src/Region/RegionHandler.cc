@@ -537,10 +537,11 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
         _region_spatial_profiles.clear();
         spatial_lock.unlock();
 
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        _spectral_req.clear();
-        _spectral_cache.clear();
-        spectral_lock.unlock();
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            _spectral_req.clear();
+            _spectral_cache.clear();
+        }
 
         std::unique_lock pv_cut_lock(_pv_cut_mutex);
         _pv_preview_cuts.clear();
@@ -563,23 +564,24 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
         spatial_lock.unlock();
 
         // Remove spectral requirements and cache for region_id
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-            if ((*it).first.region_id == region_id) {
-                it = _spectral_req.erase(it);
-            } else {
-                ++it;
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+                if ((*it).first.region_id == region_id) {
+                    it = _spectral_req.erase(it);
+                } else {
+                    ++it;
+                }
             }
-        }
 
-        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-            if ((*it).first.region_id == region_id) {
-                it = _spectral_cache.erase(it);
-            } else {
-                ++it;
+            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+                if ((*it).first.region_id == region_id) {
+                    it = _spectral_cache.erase(it);
+                } else {
+                    ++it;
+                }
             }
         }
-        spectral_lock.unlock();
 
         // Remove PV preview cuts for region_id
         if (region_id > 0) {
@@ -606,10 +608,11 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         _region_histograms.clear();
         _region_statistics.clear();
 
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        _spectral_req.clear();
-        _spectral_cache.clear();
-        spectral_lock.unlock();
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            _spectral_req.clear();
+            _spectral_cache.clear();
+        }
 
         std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
         _pv_preview_cuts.clear();
@@ -632,23 +635,24 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         spatial_lock.unlock();
 
         // Remove spectral requirements and cache for file_id
-        std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
-        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-            if ((*it).first.file_id == file_id) {
-                it = _spectral_req.erase(it);
-            } else {
-                ++it;
+        {
+            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+                if ((*it).first.file_id == file_id) {
+                    it = _spectral_req.erase(it);
+                } else {
+                    ++it;
+                }
             }
-        }
 
-        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-            if ((*it).first.file_id == file_id) {
-                it = _spectral_cache.erase(it);
-            } else {
-                ++it;
+            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+                if ((*it).first.file_id == file_id) {
+                    it = _spectral_cache.erase(it);
+                } else {
+                    ++it;
+                }
             }
         }
-        spectral_lock.unlock();
 
         // Remove PV preview cuts and cubes for file_id
         std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
@@ -678,9 +682,15 @@ void RegionHandler::ClearRegionCache(int region_id) {
     if (_region_histograms.find(region_id) != _region_histograms.end()) {
         _region_histograms[region_id]->ClearCache();
     }
-    for (auto& spcache : _spectral_cache) {
-        if (spcache.first.region_id == region_id) {
-            spcache.second.ClearProfiles();
+    {
+        // Erase entries; entries still in use by other threads stay valid until released
+        std::lock_guard<std::mutex> spectral_cache_lock(_spectral_cache_mutex);
+        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_cache.erase(it);
+            } else {
+                ++it;
+            }
         }
     }
 
@@ -1581,17 +1591,52 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     }
     float progress(0.0);
 
-    // Check cache
+    // Get or create cache entry, then use this pointer (not the cache map)
     CacheId cache_id(file_id, region_id, stokes_index);
-    if (_spectral_cache.count(cache_id) && !_spectral_cache[cache_id].profiles.empty()) {
-        // Copy profiles to results map
+    std::shared_ptr<SpectralCache> spectral_cache;
+    {
+        std::lock_guard<std::mutex> spectral_cache_lock(_spectral_cache_mutex);
+        auto& cache_entry = _spectral_cache[cache_id];
+        if (!cache_entry) {
+            cache_entry = std::make_shared<SpectralCache>();
+        }
+        spectral_cache = cache_entry;
+    }
+
+    // Copy cached profiles to results if valid; caller must hold a lock on the entry
+    auto copy_cached_profiles = [&]() {
+        if (!spectral_cache->valid) {
+            return false;
+        }
         for (auto& result : results) {
-            auto stats_type = result.first;
             std::vector<double> profile;
-            if (_spectral_cache[cache_id].GetProfile(stats_type, profile)) {
-                results[stats_type] = profile;
+            if (spectral_cache->GetProfile(result.first, profile)) {
+                result.second = profile;
             }
         }
+        return true;
+    };
+
+    // Use cached profiles if valid (shared lock allows concurrent readers)
+    bool cached(false);
+    {
+        std::shared_lock read_lock(spectral_cache->mutex);
+        cached = copy_cached_profiles();
+    } // release read lock before requesting write lock
+
+    // Otherwise hold write lock for the rest of the function (whole calculation), so other threads wait for the result
+    // instead of reading partial data. Callbacks under this lock must not call back into RegionHandler.
+    std::unique_lock write_lock(spectral_cache->mutex, std::defer_lock);
+    if (!cached) {
+        write_lock.lock();
+        // Check again: another thread may have calculated it while this one waited
+        cached = copy_cached_profiles();
+        if (cached) {
+            write_lock.unlock();
+        }
+    }
+
+    if (cached) {
         progress = 1.0;
         partial_results_callback(results, progress);
         return true;
@@ -1825,12 +1870,13 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // send partial result by the callback function
         if (dt_partial_profile > TARGET_PARTIAL_REGION_TIME || progress >= 1.0) {
             t_partial_profile_start = std::chrono::high_resolution_clock::now();
-            partial_results_callback(results, progress);
             if (progress >= 1.0) {
-                // cache results for all stats types
+                // cache results for all stats types; on failure or cancel the entry stays invalid
                 // TODO: cache and load partial profiles
-                _spectral_cache[cache_id] = SpectralCache(cache_results);
+                spectral_cache->profiles = cache_results;
+                spectral_cache->valid = true;
             }
+            partial_results_callback(results, progress);
         }
     }
 

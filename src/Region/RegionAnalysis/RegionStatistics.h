@@ -9,6 +9,8 @@
 #ifndef CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 #define CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 
+#include <memory>
+#include <mutex>
 #include <vector>
 
 #include "Cache/RequirementsCache.h"
@@ -70,24 +72,16 @@ public:
     void ClearFileConfigsCache(int file_id);
 
 private:
-    /**
-     * @brief Add statistics from cache if it exists.
-     * @param[in] cache_id CacheId struct
-     * @param[in] config Stats configuration
-     * @param[in, out] stats_data_message Region stats data message
-     * @return Whether cached stats was added
-     */
-    bool AddCachedStatistics(
-        CacheId& cache_id, const CARTA::SetStatsRequirements_StatsConfig& config, CARTA::RegionStatsData& stats_data_message);
-
     /** @brief Region id for this object, for config and cache ids. */
     int _region_id;
 
     /** @brief Requirements map. */
     std::unordered_map<ConfigId, RegionStatsConfig> _configs;
+    std::mutex _config_mutex;
 
-    /** @brief Cache to hold calculations. */
-    std::unordered_map<CacheId, StatsCache> _cache;
+    /** @brief Cache to hold calculations. Entries are shared so they stay valid while in use after the cache is cleared. */
+    std::unordered_map<CacheId, std::shared_ptr<StatsCache>> _cache;
+    std::mutex _cache_mutex; // protects the map only; entries have their own mutex
 };
 
 } // namespace carta

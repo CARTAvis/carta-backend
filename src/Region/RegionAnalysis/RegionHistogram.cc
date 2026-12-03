@@ -27,11 +27,13 @@ void RegionHistogram::SetConfigurations(int file_id, const std::vector<CARTA::Hi
     }
 
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     _configs[config_id].configs = input_configs;
 }
 
 bool RegionHistogram::GetConfigurations(int file_id, std::vector<HistogramConfig>& configs) {
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     if (_configs.find(config_id) != _configs.end()) {
         configs = _configs.at(config_id).configs;
         return true;
@@ -41,6 +43,7 @@ bool RegionHistogram::GetConfigurations(int file_id, std::vector<HistogramConfig
 
 std::vector<int> RegionHistogram::GetConfigFileIds(int file_id) {
     std::vector<int> file_ids;
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     for (const auto& [config_id, _] : _configs) {
         if ((file_id == ALL_FILES) || (config_id.file_id == file_id)) {
             file_ids.push_back(config_id.file_id);
@@ -76,32 +79,63 @@ bool RegionHistogram::GetRegionHistogramData(int file_id, std::shared_ptr<Frame>
 
     int num_bins = GetNumBins(config, frame, image_region); // config setting, or calculated from region shape
 
-    // Check cache
+    // Get or create cache entry, then use this pointer (not the cache map)
     int stokes_index = stokes_source.stokes;
     int z = stokes_source.z_range.from;
     CacheId cache_id(file_id, _region_id, stokes_index, z);
-    if (AddCachedHistogram(cache_id, config, num_bins, histogram_data_message)) {
-        return true;
-    }
-
-    // Calculate stats and histogram
-    std::vector<float> region_data;
-    if (!frame->GetRegionData(stokes_region, region_data, false)) {
-        return false;
+    std::shared_ptr<HistogramCache> cache;
+    {
+        std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+        auto& cache_entry = _cache[cache_id];
+        if (!cache_entry) {
+            cache_entry = std::make_shared<HistogramCache>();
+        }
+        cache = cache_entry;
     }
 
     BasicStats<float> stats;
-    if (!_cache[cache_id].GetBasicStats(stats)) {
-        CalcBasicStats(stats, region_data.data(), region_data.size());
-        _cache[cache_id].SetBasicStats(stats);
+    Histogram histogram;
+
+    // Use cached histogram if valid (shared lock allows concurrent readers)
+    {
+        std::shared_lock read_lock(cache->mutex);
+        if (cache->valid) {
+            stats = cache->stats;
+            if (cache->GetHistogram(num_bins, config.GetBounds(stats), histogram)) {
+                FillHistogram(histogram_data_message.mutable_histograms(), stats, histogram); // Message helper
+                return true;
+            }
+        }
+    } // release read lock before requesting write lock
+
+    // Hold write lock for the whole calculation, so other threads wait for the result instead of reading partial data
+    std::unique_lock write_lock(cache->mutex);
+
+    // Check again: another thread may have calculated it while this one waited
+    bool cached(false);
+    if (cache->valid) {
+        stats = cache->stats;
+        cached = cache->GetHistogram(num_bins, config.GetBounds(stats), histogram);
     }
-    auto bounds = config.GetBounds(stats);
-    Histogram calculated_histogram = CalcHistogram(num_bins, bounds, region_data.data(), region_data.size());
-    _cache[cache_id].SetHistogram(num_bins, calculated_histogram);
+
+    if (!cached) {
+        // Calculate stats and histogram. On failure the entry stays invalid and the next thread recalculates.
+        std::vector<float> region_data;
+        if (!frame->GetRegionData(stokes_region, region_data, false)) {
+            return false;
+        }
+
+        if (!cache->valid) {
+            CalcBasicStats(stats, region_data.data(), region_data.size());
+            cache->SetBasicStats(stats);
+            cache->valid = true;
+        }
+        histogram = CalcHistogram(num_bins, config.GetBounds(stats), region_data.data(), region_data.size());
+        cache->SetHistogram(num_bins, histogram);
+    }
 
     // Add histogram to histogram data message
-    auto* histogram_submessage = histogram_data_message.mutable_histograms();
-    FillHistogram(histogram_submessage, stats, calculated_histogram); // Message helper
+    FillHistogram(histogram_data_message.mutable_histograms(), stats, histogram); // Message helper
     return true;
 }
 
@@ -114,32 +148,14 @@ int RegionHistogram::GetNumBins(const HistogramConfig& config, std::shared_ptr<F
     return num_bins;
 }
 
-bool RegionHistogram::AddCachedHistogram(
-    CacheId& cache_id, const HistogramConfig& config, int num_bins, CARTA::RegionHistogramData& histogram_data) {
-    bool success(false);
-    // check cache
-    if (_cache.find(cache_id) != _cache.end()) {
-        BasicStats<float> stats;
-        if (_cache[cache_id].GetBasicStats(stats)) {
-            auto bounds = config.GetBounds(stats);
-            Histogram cached_histogram;
-            if (_cache[cache_id].GetHistogram(num_bins, bounds, cached_histogram)) {
-                auto* histogram_submessage = histogram_data.mutable_histograms();
-                FillHistogram(histogram_submessage, stats, cached_histogram); // Message helper
-                success = true;
-            }
-        }
-    }
-    return success;
-}
-
 void RegionHistogram::ClearCache() {
-    for (auto& cache : _cache) {
-        cache.second.ClearHistograms();
-    }
+    // Entries still in use by other threads stay valid until released
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    _cache.clear();
 }
 
 void RegionHistogram::ClearFileConfigsCache(int file_id) {
+    std::scoped_lock lock(_config_mutex, _cache_mutex);
     for (auto it = _configs.begin(); it != _configs.end();) {
         if ((*it).first.file_id == file_id) {
             it = _configs.erase(it);
