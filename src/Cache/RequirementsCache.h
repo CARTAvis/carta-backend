@@ -7,6 +7,8 @@
 #ifndef CARTA_SRC_CACHE_REQUIREMENTSCACHE_H_
 #define CARTA_SRC_CACHE_REQUIREMENTSCACHE_H_
 
+#include <shared_mutex>
+
 #include "ImageStats/BasicStatsCalculator.h"
 #include "ImageStats/Histogram.h"
 #include "Util/Key.h"
@@ -56,6 +58,8 @@ struct RegionHistogramConfig {
 };
 
 struct HistogramCache {
+    std::shared_mutex mutex;                       // shared lock to read, unique lock to calculate and fill
+    bool valid = false;                            // basic stats calculated
     BasicStats<float> stats;                       // Statistics data without fixed bounds
     std::unordered_map<int, Histogram> histograms; // key is num_bins
 
@@ -86,11 +90,6 @@ struct HistogramCache {
 
     void SetHistogram(int num_bins_, Histogram& histogram_) {
         histograms[num_bins_] = histogram_;
-    }
-
-    void ClearHistograms() {
-        stats = BasicStats<float>();
-        histograms.clear();
     }
 };
 
@@ -134,6 +133,8 @@ struct RegionSpectralConfig {
 };
 
 struct SpectralCache {
+    std::shared_mutex mutex; // shared lock to read, unique lock to calculate and fill
+    bool valid = false;      // complete profiles calculated
     std::map<CARTA::StatsType, std::vector<double>> profiles;
 
     SpectralCache() {}
@@ -146,11 +147,6 @@ struct SpectralCache {
         }
         return false;
     }
-
-    void ClearProfiles() {
-        // when region changes
-        profiles.clear();
-    }
 };
 
 // -------------------------------
@@ -160,6 +156,8 @@ struct RegionStatsConfig {
 };
 
 struct StatsCache {
+    std::shared_mutex mutex; // shared lock to read, unique lock to calculate and fill
+    bool valid = false;      // stats calculated
     std::map<CARTA::StatsType, double> stats;
 
     StatsCache() {}
@@ -173,11 +171,6 @@ struct StatsCache {
             return true;
         }
         return false;
-    }
-
-    void ClearStats() {
-        // When region changes
-        stats.clear();
     }
 };
 
