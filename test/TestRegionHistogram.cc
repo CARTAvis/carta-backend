@@ -7,6 +7,11 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
@@ -177,4 +182,63 @@ TEST_F(RegionHistogramTest, TestMatchedRegionHistogram) {
     ASSERT_TRUE(histogram_data.has_config());
     int expected_num_bins = sqrt(4 * 4); // region bounding box is 4x4
     ASSERT_EQ(histogram_data.histograms().num_bins(), expected_num_bins);
+}
+
+TEST_F(RegionHistogramTest, Issue1641ConcurrentSameCacheEntry) {
+    auto image_path = FitsImages() / "500x500.fits";
+    std::vector<float> points = {25.0, 25.0, 25.0, 475.0, 475.0, 475.0, 475.0, 25.0}; // large region for longer calculation
+
+    // Reference result calculated by a single thread
+    CARTA::RegionHistogramData reference;
+    ASSERT_TRUE(RegionHistogram(image_path, points, reference));
+
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, frame->CoordinateSystem(), false));
+    auto histogram_req_message = SetHistogramRequirements(file_id, region_id);
+    std::vector<CARTA::HistogramConfig> histogram_configs = {
+        histogram_req_message.histograms().begin(), histogram_req_message.histograms().end()};
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, frame, histogram_configs));
+
+    constexpr int num_threads = 8;
+    std::vector<CARTA::RegionHistogramData> results(num_threads);
+    std::vector<int> succeeded(num_threads, 0);
+    std::atomic<bool> start(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < num_threads; ++i) {
+        threads.emplace_back([&, i]() {
+            while (!start.load()) {
+                std::this_thread::yield();
+            }
+            succeeded[i] = region_handler.FillRegionHistogramData(
+                [&](CARTA::RegionHistogramData histogram_data) { results[i] = histogram_data; }, region_id, file_id);
+        });
+    }
+    start = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    // All threads share one cache entry, so results must be identical.
+    for (int i = 0; i < num_threads; ++i) {
+        ASSERT_TRUE(succeeded[i]);
+        ASSERT_TRUE(results[i].has_histograms());
+        ASSERT_EQ(results[i].SerializeAsString(), results[0].SerializeAsString());
+    }
+
+    // Compare with the separately calculated reference. Mean and standard deviation use a parallel (OpenMP) sum,
+    // so they can differ from an independent calculation in the last bits.
+    const auto& histogram = results[0].histograms();
+    const auto& expected = reference.histograms();
+    ASSERT_EQ(histogram.num_bins(), expected.num_bins());
+    ASSERT_DOUBLE_EQ(histogram.bin_width(), expected.bin_width());
+    ASSERT_DOUBLE_EQ(histogram.first_bin_center(), expected.first_bin_center());
+    ASSERT_EQ(histogram.bins_size(), expected.bins_size());
+    for (int i = 0; i < histogram.bins_size(); ++i) {
+        ASSERT_EQ(histogram.bins(i), expected.bins(i));
+    }
+    ASSERT_NEAR(histogram.mean(), expected.mean(), 1e-9 * std::max(1.0, std::abs(expected.mean())));
+    ASSERT_NEAR(histogram.std_dev(), expected.std_dev(), 1e-9 * std::max(1.0, std::abs(expected.std_dev())));
 }
