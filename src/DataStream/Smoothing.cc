@@ -353,4 +353,12 @@ void NearestNeighbor(const float* src_data, float* dest_data, int64_t src_width,
     }
 }
 
+void ParallelCopy(const float* src_data, float* dest_data, int64_t size) {
+    ThreadManager::ApplyThreadLimit();
+#pragma omp parallel for
+    for (size_t i = 0; i < size; ++i) {
+        dest_data[i] = src_data[i];
+    }
+}
+
 } // namespace carta

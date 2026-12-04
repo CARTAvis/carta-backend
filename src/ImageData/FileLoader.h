@@ -91,8 +91,11 @@ public:
     StokesSlicer GetImageSlicer(const AxisRange& z_range, int stokes);
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
 
-    // Slice image data (with mask applied)
-    bool GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer);
+    // Create a slicer for a single channel for this z and Stokes; assume data is allocated; forward to GetSlice
+    bool GetChannel(const int z_index, const int stokes_index, float* data);
+
+    // Slice image data (with mask applied); assume data is allocated
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
     // SubImage
     bool GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);

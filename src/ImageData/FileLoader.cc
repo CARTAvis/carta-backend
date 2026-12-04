@@ -396,18 +396,22 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
     return StokesSlicer(stokes_source, section);
 }
 
-bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer) {
+bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* data) {
+    StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z_index), stokes_index);
+    return GetSlice(stokes_slicer, data);
+}
+
+bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
     casacore::Slicer slicer = stokes_slicer.slicer;
+
+    casacore::Array<float> data_as_array(slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+
     try {
         auto image = GetStokesImage(stokes_source); // Get the opened image or computed stokes image from the original one
 
         if (!image) {
             return false;
-        }
-
-        if (data.shape() != slicer.length()) {
-            data.resize(slicer.length());
         }
 
         // TODO for now we are conservatively locking for the rest of the function; it may be possible to make this more granular
@@ -416,7 +420,9 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
         auto image_type = image->imageType();
         if (image_type == "CartaFitsImage") {
             // Use cfitsio for slice
-            return image->doGetSlice(data, slicer);
+            bool data_ok = image->doGetSlice(data_as_array, slicer);
+            CloseImageIfUpdated();
+            return data_ok;
         } else if (image_type == "ImageExpr") {
             // Use ImageExpr for slice
             casacore::Array<float> slice_data;
@@ -439,7 +445,7 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
                 }
             }
 
-            data = slice_data; // copy from reference
+            data_as_array = slice_data; // copy from reference
             return true;
         } else if (image_type == "RebinImage") {
             // For PV preview, image coordinate system and headers only.
@@ -481,9 +487,9 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
             casacore::IPosition cursor_shape(lattice_iter.cursorShape());
             casacore::IPosition cursor_position(lattice_iter.position());
             casacore::Slicer cursor_slicer(cursor_position, cursor_shape); // where to put the data
-            data(cursor_slicer) = cursor_data;
+            data_as_array(cursor_slicer) = cursor_data;
         }
-
+        CloseImageIfUpdated();
         return true;
     } catch (casacore::AipsError& err) {
         spdlog::error("Error loading image data: {}", err.getMesg());

@@ -150,6 +150,7 @@ TEST_F(ContourTest, GaussianBlurFitsFile) {
 }
 TEST_F(ContourTest, GaussianBlurFitsFileNaN) {
     GenerateContour(FitsImages() / "500x500_nans.fits", CARTA::SmoothingMode::GaussianBlur);
+    spdlog::debug("AFTER TEST");
 }
 
 TEST_F(ContourTest, BlockAverageFitsFile) {
