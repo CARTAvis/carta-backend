@@ -219,9 +219,11 @@ set(SOURCE_FILES
         ${SOURCE_FILES}
         third-party/pugixml/src/pugixml.cpp
         src/Cache/LoaderCache.cc
-        src/Cache/ChannelCache.cc
-        src/Cache/TileCache.cc
-        src/Cache/TilePool.cc
+        src/Cache/ImageCache/ChannelCache.cc
+        src/Cache/ImageCache/ChannelCacheGroup.cc
+        src/Cache/ImageCache/ImageCacheGroup.cc
+        src/Cache/ImageCache/TileCache.cc
+        src/Cache/ImageCache/TileCacheGroup.cc
         src/DataStream/Compression.cc
         src/DataStream/Contouring.cc
         src/DataStream/Smoothing.cc
@@ -294,6 +296,7 @@ set(SOURCE_FILES
         src/Util/RemoteFiles.cc
         src/Util/Stokes.cc
         src/Util/String.cc
+        src/Util/TilePool.cc
         src/Util/Token.cc)
 
 add_definitions(-DHAVE_HDF5 -DPUGIXML_COMPACT)

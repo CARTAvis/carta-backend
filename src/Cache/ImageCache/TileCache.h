@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_TILECACHE_H_
-#define CARTA_SRC_CACHE_TILECACHE_H_
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
+#define CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
 
 #include <cstdint>
 #include <functional>
@@ -13,9 +13,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Cache/TilePool.h"
 #include "ImageData/FileLoader.h"
 #include "Util/Key.h"
+#include "Util/TilePool.h"
 
 #define MAX_TILE_CACHE_CAPACITY 4096
 
@@ -114,4 +114,4 @@ private:
 
 } // namespace carta
 
-#endif // CARTA_SRC_CACHE_TILECACHE_H_
+#endif // CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_

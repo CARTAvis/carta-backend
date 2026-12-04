@@ -17,9 +17,9 @@
 #include <shared_mutex>
 #include <unordered_map>
 
-#include "Cache/ChannelCache.h"
+#include "Cache/ImageCache/ChannelCache.h"
+#include "Cache/ImageCache/TileCache.h"
 #include "Cache/RequirementsCache.h"
-#include "Cache/TileCache.h"
 #include "DataStream/Contouring.h"
 #include "DataStream/Tile.h"
 #include "DataStream/VectorField.h"

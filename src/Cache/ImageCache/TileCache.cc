@@ -4,10 +4,9 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "TileCache.h"
-
 #include <functional>
 
+#include "TileCache.h"
 #include "Util/Image.h"
 
 using namespace carta;

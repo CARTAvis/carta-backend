@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_TILEPOOL_H_
-#define CARTA_SRC_CACHE_TILEPOOL_H_
+#ifndef CARTA_SRC_UTIL_TILEPOOL_H_
+#define CARTA_SRC_UTIL_TILEPOOL_H_
 
 #include <memory>
 #include <mutex>
@@ -80,4 +80,4 @@ private:
 
 } // namespace carta
 
-#endif // CARTA_SRC_CACHE_TILEPOOL_H_
+#endif // CARTA_SRC_UTIL_TILEPOOL_H_

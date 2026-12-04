@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_CHANNELCACHE_H_
-#define CARTA_SRC_CACHE_CHANNELCACHE_H_
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_CHANNELCACHE_H_
+#define CARTA_SRC_CACHE_IMAGECACHE_CHANNELCACHE_H_
 
 #include "ImageData/FileLoader.h"
 #include "Util/Concurrency.h"
@@ -18,7 +18,6 @@ struct LockWrapper {
     LockWrapper(queuing_rw_mutex* mutex) : _lock(std::make_unique<queuing_rw_mutex_scoped>(mutex, false)) {}
     ~LockWrapper() = default;
     void Unlock();
-
 protected:
     std::unique_ptr<queuing_rw_mutex_scoped> _lock;
     casacore::Array<float> _array;
@@ -32,7 +31,7 @@ public:
     ~ChannelCache();
     void Invalidate(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
     bool Load();
-    bool HasChannel(int z_index, int stokes_index);
+    std::unique_ptr<LockWrapper> HasChannel(int z_index, int stokes_index, bool load = true);
     std::unique_ptr<LockWrapper> GetChannel(int z_index, int stokes_index, float*& data, bool load = true);
     std::unique_ptr<LockWrapper> GetSlice(const StokesSlicer& stokes_slicer, float*& data, bool load = true);
 
@@ -45,6 +44,8 @@ protected:
     SharedAlignedDataPtr<float> _image_data;
     queuing_rw_mutex _data_mutex;
 
+    casacore::Array<float> _image_cache_as_array;
+
     int _z_index;
     int _stokes_index;
     bool _valid;
@@ -52,4 +53,4 @@ protected:
 
 } // namespace carta
 
-#endif // CARTA_SRC_CACHE_CHANNELCACHE_H_
+#endif // CARTA_SRC_CACHE_IMAGECACHE_CHANNELCACHE_H_

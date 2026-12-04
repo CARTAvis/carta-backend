@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#include "Cache/TilePool.h"
+#include "Util/TilePool.h"
 #include "Util/Image.h"
 #include "Util/Nan.h"
 
