@@ -17,9 +17,9 @@
 #include <shared_mutex>
 #include <unordered_map>
 
+#include "Cache/ChannelCache.h"
 #include "Cache/RequirementsCache.h"
 #include "Cache/TileCache.h"
-#include "Cache/ChannelCache.h"
 #include "DataStream/Contouring.h"
 #include "DataStream/Tile.h"
 #include "DataStream/VectorField.h"
@@ -77,23 +77,40 @@ static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileTy
     {CARTA::FileType::DS9_REG, "DS9"}, {CARTA::FileType::FITS, "FITS"}, {CARTA::FileType::HDF5, "HDF5"},
     {CARTA::FileType::MIRIAD, "MIRIAD"}, {CARTA::FileType::UNKNOWN, "Unknown"}};
 
-    
-struct Channel {
-    Channel() : data(nullptr), data_size(0), _cached_channel(nullptr) {}
-    Channel(std::vector<float>&& sliced_channel) : _sliced_channel(std::move(sliced_channel)), _cached_channel(nullptr), data(_sliced_channel.data()), data_size(_sliced_channel.size()) {}
-    Channel(std::shared_ptr<SharedChannelData> cached_channel) : data(cached_channel->Get()), data_size(cached_channel->Size()), _cached_channel(cached_channel) {}
-    ~Channel() = default;
-    void TryUnlock() {
-        if (_cached_channel) {
-            _cached_channel->Unlock();
+struct DataWrapper {
+    DataWrapper() {}
+    virtual ~DataWrapper() = default;
+    virtual float* data() {
+        return nullptr;
+    }
+    virtual void TryUnlock() {}
+};
+
+struct CachePointerWrapper : public DataWrapper {
+    CachePointerWrapper(float* data, std::unique_ptr<LockWrapper>&& lock_wrapper) : _data(data), _lock_wrapper(std::move(lock_wrapper)) {}
+    float* data() override {
+        return _data;
+    };
+    void TryUnlock() override {
+        if (_lock_wrapper) {
+            _lock_wrapper->Unlock();
         }
     }
-    float* data;
-    size_t data_size;
+
 protected:
-    std::vector<float> _sliced_channel;
-    std::shared_ptr<SharedChannelData> _cached_channel;
-};    
+    float* _data;
+    std::unique_ptr<LockWrapper> _lock_wrapper;
+};
+
+struct VectorWrapper : public DataWrapper {
+    VectorWrapper(std::vector<float>&& data_vector) : _data_vector(std::move(data_vector)) {}
+    float* data() override {
+        return _data_vector.data();
+    };
+
+protected:
+    std::vector<float> _data_vector;
+};
 
 class Frame {
 public:
@@ -190,10 +207,6 @@ public:
 
     // Returns data vector
     bool GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance = true);
-    
-    bool GetSlicerDataFromCache(const StokesSlicer& stokes_slicer, float* data);
-    bool GetSlicerDataFromLoader(const StokesSlicer& stokes_slicer, float* data);
-    bool GetSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
     // Returns stats_values map for spectral profiles and stats data
     bool GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
@@ -249,13 +262,14 @@ protected:
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
 
+    std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
+    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
+    bool CopySlice(const StokesSlicer& stokes_slicer, std::vector<float>& data_vector);
+
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
         int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
-    
-    // Get channel data from the cache or the loader
-    Channel GetChannel(size_t z_index, size_t stokes_index);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
