@@ -8,22 +8,34 @@
 #define CARTA_SRC_CACHE_CHANNELCACHE_H_
 
 #include "ImageData/FileLoader.h"
-#include "Util/Memory.h"
 #include "Util/Concurrency.h"
+#include "Util/Memory.h"
 
 namespace carta {
-    
-struct SharedChannelData;
 
-class ChannelCache : public std::enable_shared_from_this<ChannelCache> {
+struct LockWrapper {
+    LockWrapper() {}
+    LockWrapper(queuing_rw_mutex* mutex) : _lock(std::make_unique<queuing_rw_mutex_scoped>(mutex, false)) {}
+    ~LockWrapper() = default;
+    void Unlock();
+
+protected:
+    std::unique_ptr<queuing_rw_mutex_scoped> _lock;
+    casacore::Array<float> _array;
+    friend class ChannelCache;
+};
+
+class ChannelCache {
 public:
     ChannelCache() : _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache();
-    void SetChannel(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
+    void Invalidate(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
     bool Load();
-    std::shared_ptr<SharedChannelData> ChannelData(int z_index, int stokes_index, bool load=true);
-    bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
+    bool HasChannel(int z_index, int stokes_index);
+    std::unique_ptr<LockWrapper> GetChannel(int z_index, int stokes_index, float*& data, bool load = true);
+    std::unique_ptr<LockWrapper> GetSlice(const StokesSlicer& stokes_slicer, float*& data, bool load = true);
+
 protected:
     std::shared_ptr<FileLoader> GetLoader();
     std::weak_ptr<FileLoader> _loader;
@@ -36,21 +48,6 @@ protected:
     int _z_index;
     int _stokes_index;
     bool _valid;
-    
-    friend class SharedChannelData;
-};
-
-struct SharedChannelData {
-public:
-    SharedChannelData() {}
-    SharedChannelData(std::shared_ptr<ChannelCache> cache) : _cache(cache), _lock(std::make_unique<queuing_rw_mutex_scoped>(&(_cache->_data_mutex), false)) {}
-    ~SharedChannelData() = default;
-    float* Get();
-    size_t Size();
-    void Unlock();
-protected:
-    std::shared_ptr<ChannelCache> _cache;
-    std::unique_ptr<queuing_rw_mutex_scoped> _lock;
 };
 
 } // namespace carta
