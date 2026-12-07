@@ -62,6 +62,7 @@ set(TEST_SOURCES
         TestRegionSpectralProfiles.cc
         TestRegionStats.cc
         TestRestApi.cc
+        TestRuntimeFile.cc
         TestTileEncoding.cc
         TestVoTable.cc
         Util/TestUtilCasacore.cc

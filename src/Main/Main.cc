@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "Logger/CartaLogSink.h"
 #include "Logger/Logger.h"
 #include "ProgramSettings.h"
+#include "RuntimeFile.h"
 #include "Session/OnMessageTask.h"
 #include "Session/SessionManager.h"
 #include "ThreadManager/ThreadManager.h"
@@ -31,6 +33,7 @@ int main(int argc, char* argv[]) {
     std::shared_ptr<FileListHandler> file_list_handler;
     std::unique_ptr<HttpServer> http_server;
     std::shared_ptr<SessionManager> session_manager;
+    std::shared_ptr<carta::RuntimeFile> runtime_file;
 
     try {
         carta::InstallExitHandlers();
@@ -163,9 +166,39 @@ int main(int argc, char* argv[]) {
         }
 
         int port(-1);
-        session_manager->Listen(settings.host, settings.port, DEFAULT_SOCKET_PORT, port);
+        if (session_manager->Listen(settings.host, settings.port, DEFAULT_SOCKET_PORT, port)) {
+            // Scripts on this computer find the backend in the runtime file. A controller has its own scripting interface.
+            if (settings.enable_scripting && !settings.controller_deployment && !settings.read_only_mode) {
+                try {
+                    carta::RuntimeFile::Contents contents;
+                    contents.pid = getpid();
+                    contents.hostname = carta::RuntimeFile::Hostname();
+                    contents.started_at = carta::RuntimeFile::UtcTimestamp(std::chrono::system_clock::now());
+                    contents.url = carta::RuntimeFile::LocalUrl(settings.host, port, url_prefix);
+                    contents.port = port;
+                    contents.url_prefix = url_prefix;
+                    contents.token = auth_token;
+                    contents.version = VERSION_ID;
+                    contents.backend_platform = carta::RuntimeFile::BackendPlatform();
+                    contents.wsl_distribution = carta::RuntimeFile::WslDistribution();
+                    contents.top_level_folder = fs::absolute(settings.top_level_folder).lexically_normal().string();
+                    contents.starting_folder = fs::absolute(settings.starting_folder).lexically_normal().string();
+                    contents.boot_id = carta::RuntimeFile::BootId();
 
-        if (port > -1) {
+                    auto runtime_directory = settings.user_directory / "runtime";
+                    carta::RuntimeFile::RemoveStaleFiles(runtime_directory, contents.hostname, contents.boot_id);
+                    // Never deleted, because a signal handler can remove the file until the process ends
+                    runtime_file = std::shared_ptr<carta::RuntimeFile>(
+                        new carta::RuntimeFile(runtime_directory, contents), [](carta::RuntimeFile*) {});
+                    carta::RuntimeFile::SetCurrent(runtime_file.get());
+                    if (runtime_file->Write()) {
+                        session_manager->SetRuntimeFile(runtime_file);
+                    }
+                } catch (const std::exception& e) {
+                    spdlog::warn("Could not write the runtime file: {}", e.what());
+                }
+            }
+
             string start_info = fmt::format("Listening on port {} with top level folder {}, starting folder {}", port,
                 settings.top_level_folder, settings.starting_folder);
             if (settings.omp_thread_count > 0) {
@@ -231,15 +264,18 @@ int main(int argc, char* argv[]) {
             session_manager->RunApp();
         }
     } catch (exception& e) {
+        carta::RuntimeFile::RemoveCurrent();
         spdlog::critical("{}", e.what());
         carta::logger::FlushLogFile();
         return 1;
     } catch (...) {
+        carta::RuntimeFile::RemoveCurrent();
         spdlog::critical("Unknown error");
         carta::logger::FlushLogFile();
         return 1;
     }
 
+    carta::RuntimeFile::RemoveCurrent();
     carta::logger::FlushLogFile();
     return 0;
 }
