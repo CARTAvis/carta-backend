@@ -25,6 +25,8 @@
 #include <wcslib/wcshdr.h>
 #include <wcslib/wcsmath.h>
 
+#include "Util/Casacore.h"
+
 using namespace carta;
 
 CartaFitsImage::CartaFitsImage(const std::string& filename, unsigned int hdu, bool is_http)
@@ -1096,17 +1098,8 @@ casacore::MFrequency::Types CartaFitsImage::GetFrequencyType(const ::wcsprm& wcs
     casacore::String specsys(wcs_spectral.specsys);
     specsys.upcase();
 
-    std::unordered_map<std::string, casacore::MFrequency::Types> specsys_freq_types = {{"TOPOCENT", casacore::MFrequency::TOPO},
-        {"GEOCENTR", casacore::MFrequency::GEO}, {"BARYCENT", casacore::MFrequency::BARY}, {"HELIOCEN", casacore::MFrequency::BARY},
-        {"LSRK", casacore::MFrequency::LSRK}, {"LSRD", casacore::MFrequency::LSRD}, {"GALACTOC", casacore::MFrequency::GALACTO},
-        {"LOCALGRP", casacore::MFrequency::LGROUP}, {"CMBDIPOL", casacore::MFrequency::CMB}, {"SOURCE", casacore::MFrequency::REST}};
-
-    if (specsys_freq_types.count(specsys)) {
-        freq_type = specsys_freq_types[specsys];
-
-        if (specsys[0] == 'H') {
-            spdlog::debug("HELIOCEN reference frame unsupported, using BARYCENT instead.");
-        }
+    if (ParseSpectralSystem(specsys, freq_type) && specsys == "HELIOCEN") {
+        spdlog::debug("HELIOCEN reference frame unsupported, using BARYCENT instead.");
     }
 
     return freq_type;
