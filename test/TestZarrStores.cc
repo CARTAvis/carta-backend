@@ -201,7 +201,7 @@ TEST_F(ZarrStoresTest, AStoreNamingNoSchemaVersionIsAnImageThatSaysWhyItWillNotO
     const auto probe = ZarrStores::Instance().Probe(store);
     EXPECT_TRUE(probe->is_zarr);
     EXPECT_FALSE(probe->dataset.has_value());
-    EXPECT_NE(probe->why_not_openable.find("0.0.2"), std::string::npos) << probe->why_not_openable;
+    EXPECT_NE(probe->why_not_openable.find("names no XRADIO image schema version"), std::string::npos) << probe->why_not_openable;
     EXPECT_NE(probe->why_not_openable.find("XRADIO 1.2.5"), std::string::npos) << probe->why_not_openable;
 
     std::string message;
@@ -258,6 +258,28 @@ TEST_F(ZarrStoresTest, AStoreOfAnUntestedSchemaVersionWithNoImageItRecognizesSay
     EXPECT_EQ(FolderImageType(store, message), CARTA::FileType::ZARR);
 }
 
+// A store of complex images is not an image CARTA opens. At a tested version it is a plain folder. At an untested
+// version it is listed, because carta-zarr's reason then also names the version.
+TEST_F(ZarrStoresTest, AStoreOfComplexImagesIsListedOnlyAtAnUntestedVersion) {
+    for (const std::string version : {"0.0.3", "0.0.99"}) {
+        SCOPED_TRACE(version);
+        const auto store =
+            AStoreEdited("complex" + version + ".zarr", {{R"("schema_version": "0.0.2")", R"("schema_version": ")" + version + "\""},
+                                                            {R"("data_type": "float32")", R"("data_type": "complex64")"}})
+                .string();
+        const auto probe = ZarrStores::Instance().Probe(store);
+        EXPECT_FALSE(probe->dataset.has_value());
+        if (version == "0.0.3") {
+            EXPECT_FALSE(probe->is_zarr) << probe->why_not_openable;
+        } else {
+            EXPECT_TRUE(probe->is_zarr);
+            EXPECT_NE(probe->why_not_openable.find("Complex"), std::string::npos) << probe->why_not_openable;
+            EXPECT_NE(probe->why_not_openable.find(version), std::string::npos) << probe->why_not_openable;
+        }
+    }
+}
+
+// Zarr that is not an image dataset is a plain folder, whatever schema version it names
 TEST_F(ZarrStoresTest, AZarrStoreOfSomethingElseIsNotAnImage) {
     const auto store = AZarrOfSomethingElse().string();
     const auto probe = ZarrStores::Instance().Probe(store);
@@ -266,6 +288,14 @@ TEST_F(ZarrStoresTest, AZarrStoreOfSomethingElseIsNotAnImage) {
 
     std::string message;
     EXPECT_NE(FolderImageType(store, message), CARTA::FileType::ZARR);
+
+    const auto versioned = _scratch / "other-versioned.zarr";
+    fs::create_directories(versioned);
+    WriteText(versioned / "zarr.json",
+        R"({"zarr_format": 3, "node_type": "group", "attributes": {"type": "visibilities", "schema_version": "4.0.0"}})");
+    const auto versioned_probe = ZarrStores::Instance().Probe(versioned.string());
+    EXPECT_FALSE(versioned_probe->is_zarr) << versioned_probe->why_not_openable;
+    EXPECT_NE(FolderImageType(versioned.string(), message), CARTA::FileType::ZARR);
 }
 
 // Root metadata that does not parse is not recognized as an image

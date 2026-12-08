@@ -273,7 +273,7 @@ CARTA::FileType FolderImageType(const std::string& folder_path, std::string& mes
         return carta_type;
     }
 
-    // A malformed Zarr image is still listed as one, so that opening it says why it will not open
+    // A Zarr image that will not open is still listed as one, so that opening it says why
     if (carta::ZarrStores::Instance().Probe(folder_path)->is_zarr) {
         return CARTA::FileType::ZARR;
     }
