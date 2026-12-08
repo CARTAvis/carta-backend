@@ -4,11 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+* Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
+* Fixed error importing incorrect region name from a CRTF region file ([#1626](https://github.com/CARTAvis/carta-backend/issues/1626)).
+* Fixed regression that prevented calculation of image stats for computed Stokes ([#1652](https://github.com/CARTAvis/carta-backend/issues/1652)).
+* Fixed key clash affecting some cached channel histograms and stats ([#1651](https://github.com/CARTAvis/carta-backend/issues/1651)).
+* Fixed region spectral profiles for computed Stokes ([#1684](https://github.com/CARTAvis/carta-backend/issues/1684)).
+* Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
+* Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
+
 ## [6.0.0]
 
 ### Fixed
 * Fixed error opening HDF5 image with degenerate undefined Stokes axis ([#1594](https://github.com/CARTAvis/carta-backend/issues/1594)).
-* Fixed duplicate data appearing in wide field polyline spatial profiles ([#1604](https://github.com/CARTAvis/carta-backend/issues/1604)). 
+* Fixed duplicate data appearing in wide field polyline spatial profiles ([#1604](https://github.com/CARTAvis/carta-backend/issues/1604)).
 
 ### Changed
 * Refactored loader factory to return smart pointers to loaders ([#1597](https://github.com/CARTAvis/carta-backend/pull/1597)).
