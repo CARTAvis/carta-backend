@@ -77,8 +77,9 @@ struct ZarrOpenedImage {
 // What the backend knows about a path when it checks the path for a Zarr store
 struct ZarrStoreProbe {
     // True for a Zarr image store. A store that carta-zarr opens is always an image store.
-    // A store that does not open counts only if the XRADIO image schema recognizes it as a malformed image.
-    // The file list still lists such a store, so that opening it shows the reason.
+    // A store that does not open counts if the XRADIO image schema recognizes it as a malformed image, or if it names
+    // a schema version carta-zarr is not tested with. The file list still lists such a store, so that opening it shows
+    // the reason.
     // False for a plain folder, a file, or a Zarr store that does not hold images.
     bool is_zarr = false;
     // Set when the store opened. It is opened with the probe context, so it keeps no chunks.
