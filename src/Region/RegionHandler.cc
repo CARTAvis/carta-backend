@@ -201,6 +201,25 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
     import_ack.set_success(success);
 }
 
+// Style strings go into region file lines, where a control character starts a new line and a ; starts a new DS9 region
+static void CleanStyleText(CARTA::RegionStyle& region_style) {
+    auto clean = [](std::string text) {
+        std::replace_if(
+            text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
+        return text;
+    };
+    region_style.set_name(clean(region_style.name()));
+    region_style.set_color(clean(region_style.color()));
+    if (region_style.has_annotation_style()) {
+        auto* annotation_style = region_style.mutable_annotation_style();
+        annotation_style->set_text_label0(clean(annotation_style->text_label0()));
+        annotation_style->set_text_label1(clean(annotation_style->text_label1()));
+        annotation_style->set_coordinate_system(clean(annotation_style->coordinate_system()));
+        annotation_style->set_font_style(clean(annotation_style->font_style()));
+        annotation_style->set_font(clean(annotation_style->font()));
+    }
+}
+
 void RegionHandler::ExportRegion(int file_id, std::shared_ptr<Frame> frame, CARTA::FileType region_file_type,
     CARTA::CoordinateType coord_type, std::map<int, CARTA::RegionStyle>& region_styles, std::string& filename, bool overwrite,
     CARTA::ExportRegionAck& export_ack) {
@@ -235,6 +254,7 @@ void RegionHandler::ExportRegion(int file_id, std::shared_ptr<Frame> frame, CART
         if (RegionSet(region_id)) {
             auto region = GetRegion(region_id);
             auto region_style = region_id_style.second;
+            CleanStyleText(region_style);
             if (!exporter->AddRegion(file_id, region, region_style, export_pixel_coords)) {
                 std::string region_error = fmt::format("Export region {} in image {} failed.\n", region_id, file_id);
                 export_errors.append(region_error);
@@ -777,6 +797,12 @@ bool RegionHandler::CalculatePvImage(const CARTA::PvRequest& pv_request, std::sh
         return false;
     }
 
+    // 5. Valid spectral range
+    if (spectral_range.from < 0 || spectral_range.from > spectral_range.to || spectral_range.to >= frame->Depth()) {
+        pv_response.set_message("Invalid spectral range.");
+        return false;
+    }
+
     // Set frame
     if (!FrameSet(file_id)) {
         _frames[file_id] = frame;
@@ -1152,9 +1178,6 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
     casacore::Quantity offset_increment;
     casacore::Matrix<float> pv_data;
     std::string message;
-    if (spectral_range.to == ALL_Z) {
-        spectral_range.to = frame->Depth() - 1;
-    }
 
     if (GetLineProfiles(file_id, region_id, width, spectral_range, stokes_index, "", progress_callback, pv_data, offset_increment,
             cancelled, message, reverse)) {
@@ -1455,7 +1478,7 @@ bool RegionHandler::FillSpectralProfileData(
     }
 
     std::unique_lock<std::mutex> ulock(_spectral_mutex);
-    std::unordered_map<ConfigId, RegionSpectralConfig, ConfigIdHash> region_configs;
+    std::unordered_map<ConfigId, RegionSpectralConfig> region_configs;
     region_configs.insert(_spectral_req.begin(), _spectral_req.end());
     ulock.unlock();
 
@@ -1590,9 +1613,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         }
     }
 
-    // Get 2D region with original image coordinate to check if inside image and whether to use loader
-    StokesSource stokes_source(stokes_index, z_range);
-    auto lc_region = region->GetLCRegion(file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+    // Get 2D region with original image coordinate to check if inside image and whether to use loader.
+    // A computed stokes is calculated from the image's own stokes, so it uses the LCRegion of the image too.
+    // Only that LCRegion is cached, and the loader takes its mask from the cache.
+    auto lc_region = region->GetLCRegion(file_id, frame->CoordinateSystem(), frame->ImageShape());
 
     if (!lc_region) {
         // region outside image, send NaNs
@@ -1762,11 +1786,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         auto get_stokes_profiles_data = [&](ProfilesMap& tmp_partial_profiles, int tmp_stokes_index) {
             casacore::ImageRegion image_region;
             bool per_z(true); // Get per-z stats data for region for all stats (for cache)
-            StokesSource component_source(tmp_stokes_index, partial_z_range);
-            auto component_lc_region = region->GetLCRegion(
-                file_id, frame->CoordinateSystem(component_source), frame->ImageShape(component_source), component_source);
-            if (GetImageRegion(region, frame, partial_z_range, tmp_stokes_index, component_lc_region, image_region)) {
-                StokesRegion stokes_region(component_source, image_region);
+            // The image's own LCRegion serves every image Stokes, and getting it caches it for the loader mask (#1685).
+            if (GetImageRegion(region, frame, partial_z_range, tmp_stokes_index, lc_region, image_region)) {
+                StokesSource stokes_source(tmp_stokes_index, partial_z_range);
+                StokesRegion stokes_region(stokes_source, image_region);
                 return frame->GetRegionStats(stokes_region, stats_to_calculate, per_z, tmp_partial_profiles);
             }
             return false;
@@ -1813,6 +1836,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         for (const auto& profile : partial_profiles) {
             auto stats_type = profile.first;
             const std::vector<double>& stats_data = profile.second;
+            if (profile_start + stats_data.size() > profile_size) {
+                spdlog::error("Spectral profile has more channels than the range {} to {}", z_range.from, z_range.to);
+                return false;
+            }
             if (results.count(stats_type)) {
                 memcpy(&results[stats_type][profile_start], &stats_data[0], stats_data.size() * sizeof(double));
             }
