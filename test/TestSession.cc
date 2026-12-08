@@ -11,9 +11,36 @@
 #include "CommonTestUtilities.h"
 #include "DataStream/Tile.h"
 #include "ImageData/FileLoader.h"
+#include "ImageData/Hdf5Loader.h"
 #include "Session/Session.h"
 
 using namespace carta;
+
+class TrackingHdf5Loader : public Hdf5Loader {
+public:
+    explicit TrackingHdf5Loader(const std::string& filename) : Hdf5Loader(filename) {}
+
+    bool GetDownsampledRasterData(
+        std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex) override {
+        bool loaded = Hdf5Loader::GetDownsampledRasterData(data, z, stokes, bounds, mip, image_mutex);
+        if (loaded) {
+            ++downsampled_raster_loads;
+        }
+        return loaded;
+    }
+
+    bool GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes,
+        std::mutex& image_mutex) override {
+        bool loaded = Hdf5Loader::GetChunk(data, data_width, data_height, min_x, min_y, z, stokes, image_mutex);
+        if (loaded) {
+            ++chunk_loads;
+        }
+        return loaded;
+    }
+
+    int downsampled_raster_loads = 0;
+    int chunk_loads = 0;
+};
 
 class ChannelMapTestSession : public Session {
 public:
@@ -24,6 +51,10 @@ public:
 
     ChannelMapTestSession(fs::path image = FitsImages() / "10x10x10.fits") : Session(nullptr, nullptr, 0, "", nullptr) {
         auto loader = FileLoader::GetLoader(image);
+        _frames.emplace(FILE_ID, std::make_shared<Frame>(0, loader, "0"));
+    }
+
+    explicit ChannelMapTestSession(const std::shared_ptr<FileLoader>& loader) : Session(nullptr, nullptr, 0, "", nullptr) {
         _frames.emplace(FILE_ID, std::make_shared<Frame>(0, loader, "0"));
     }
 
@@ -217,6 +248,21 @@ TEST_F(SessionChannelMapTest, KeepsCurrentChannelWhileSendingChannelData) {
     EXPECT_EQ(events.front().second.status(), CARTA::ChannelMapFlowControl::COMPLETED);
 }
 
+TEST_F(SessionChannelMapTest, UsesRequestIdForRasterTileSync) {
+    ChannelMapTestSession session;
+    constexpr uint32_t request_id = 42;
+
+    session.OnSetImageChannels(ChannelRequest(1, true), request_id);
+
+    auto headers = session.TakeOutgoingEventHeaders();
+    std::vector<EventHeader> sync_headers;
+    std::copy_if(headers.begin(), headers.end(), std::back_inserter(sync_headers),
+        [](const auto& header) { return header.GetType() == CARTA::EventType::RASTER_TILE_SYNC; });
+    ASSERT_EQ(sync_headers.size(), 2);
+    EXPECT_TRUE(std::all_of(
+        sync_headers.begin(), sync_headers.end(), [request_id](const auto& header) { return header.request_id == request_id; }));
+}
+
 TEST_F(SessionChannelMapTest, RejectsInvalidChannelMapRequests) {
     ChannelMapTestSession session;
 
@@ -254,6 +300,44 @@ TEST_F(SessionChannelMapTest, CompletesIncompleteTileGenerationWithSuccessfulCou
     EXPECT_EQ(sync_messages.front().tile_count(), 2);
     EXPECT_EQ(sync_messages.back().tile_count(), 1);
     EXPECT_TRUE(sync_messages.back().end_sync());
+}
+
+TEST_F(SessionChannelMapTest, GeneratesTilesFromMultipleLayers) {
+    ChannelMapTestSession session(FitsImages() / "500x500.fits");
+    auto request = ChannelRequest(0, true);
+    request.mutable_required_tiles()->add_tiles(Tile::Encode(0, 0, 1));
+
+    auto result = session.OnSetImageChannels(request);
+
+    EXPECT_EQ(result.status, CARTA::ChannelMapFlowControl::COMPLETED);
+    auto raster_tiles = session.TakeRasterTileData();
+    ASSERT_EQ(raster_tiles.size(), 2);
+    EXPECT_TRUE(std::any_of(raster_tiles.begin(), raster_tiles.end(), [](const auto& data) { return data.tiles(0).layer() == 0; }));
+    EXPECT_TRUE(std::any_of(raster_tiles.begin(), raster_tiles.end(), [](const auto& data) { return data.tiles(0).layer() == 1; }));
+}
+
+TEST_F(SessionChannelMapTest, UsesHdf5MipmapsForAdditionalChannels) {
+    auto loader = std::make_shared<TrackingHdf5Loader>((Hdf5Images() / "1000x1000x2_nans.hdf5").string());
+    ChannelMapTestSession session(loader);
+    ASSERT_TRUE(loader->HasMip(4));
+
+    auto result = session.OnSetImageChannels(ChannelRequest(1, true));
+
+    EXPECT_EQ(result.status, CARTA::ChannelMapFlowControl::COMPLETED);
+    EXPECT_EQ(loader->downsampled_raster_loads, 1);
+}
+
+TEST_F(SessionChannelMapTest, UsesHdf5TileCacheForCurrentChannelAtFullResolution) {
+    auto loader = std::make_shared<TrackingHdf5Loader>((Hdf5Images() / "1000x1000x2_nans.hdf5").string());
+    ChannelMapTestSession session(loader);
+    auto request = ChannelRequest(0, true);
+    request.mutable_required_tiles()->set_tiles(0, Tile::Encode(0, 0, 2));
+
+    auto result = session.OnSetImageChannels(request);
+
+    EXPECT_EQ(result.status, CARTA::ChannelMapFlowControl::COMPLETED);
+    EXPECT_EQ(loader->chunk_loads, 1);
+    EXPECT_EQ(loader->downsampled_raster_loads, 0);
 }
 
 TEST_F(SessionChannelMapTest, ChannelDataRequestsDoNotGenerateOverlays) {

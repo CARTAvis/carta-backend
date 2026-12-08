@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <map>
 #include <memory>
 #include <thread>
 #include <tuple>
@@ -480,8 +481,9 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
 
     if (lel_expr) {
         // filename field is LEL expression
-        auto dir_path = GetResolvedFilename(_top_level_folder, directory, "", err_message);
-        if (!dir_path.empty()) {
+        // Names in the expression are checked from the directory as the client gave it, not from where its symlinks lead
+        std::string dir_path;
+        if (!GetResolvedFilename(_top_level_folder, directory, "", err_message, &dir_path).empty()) {
             auto loader = _loaders.Get(filename, dir_path);
             try {
                 loader->OpenFile(hdu);
@@ -668,16 +670,18 @@ void Session::DeleteFrame(int file_id) {
     }
 }
 
-bool Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data, int stokes) {
+bool Session::OnAddRequiredTiles(
+    const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data, int stokes, uint32_t request_id) {
     auto file_id = message.file_id();
 
     if (!_frames.count(file_id)) {
         return false;
     }
+    auto frame = _frames.at(file_id);
 
     if (skip_data) {
         // Update view settings and skip sending data
-        _frames.at(file_id)->SetAnimationViewSettings(message);
+        frame->SetAnimationViewSettings(message);
         return true;
     }
 
@@ -689,26 +693,115 @@ bool Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return false;
     }
 
+    Timer t;
     int requested_z(z);
     bool is_current_z(z == CURRENT_Z);
     if (is_current_z) {
-        requested_z = _frames.at(file_id)->CurrentZ();
+        requested_z = frame->CurrentZ();
     }
     int requested_stokes(stokes);
     if (requested_stokes == CURRENT_STOKES) {
-        requested_stokes = _frames.at(file_id)->CurrentStokes();
+        requested_stokes = frame->CurrentStokes();
     }
-    auto sync_id = ++_sync_id;
+
+    struct RequiredTileData {
+        Tile tile;
+        CARTA::ImageBounds bounds;
+        int mip;
+        int width;
+        int height;
+        TilePtr data;
+        bool loaded;
+        bool valid;
+    };
+
+    struct DownsampledTileData {
+        CARTA::ImageBounds bounds;
+        int width;
+        int height;
+        std::vector<float> data;
+    };
 
     int num_tiles = message.tiles_size();
+    frame->ReserveTilePool(num_tiles);
+    int image_width = frame->Width();
+    int image_height = frame->Height();
+    std::map<int, DownsampledTileData> downsampled_tiles;
+    std::vector<RequiredTileData> required_tiles;
+    required_tiles.reserve(num_tiles);
+
+    for (const auto& encoded_coordinate : message.tiles()) {
+        auto tile = Tile::Decode(encoded_coordinate);
+        int tile_mip = Tile::LayerToMip(tile.layer, image_width, image_height, TILE_SIZE, TILE_SIZE);
+        if (tile_mip < 1) {
+            required_tiles.push_back({tile, {}, tile_mip, 0, 0, nullptr, false, false});
+            continue;
+        }
+
+        auto bounds = GetImageBounds(tile, image_width, image_height, tile_mip);
+        int original_width = bounds.x_max() - bounds.x_min();
+        int original_height = bounds.y_max() - bounds.y_min();
+        if (original_width <= 0 || original_height <= 0) {
+            required_tiles.push_back({tile, bounds, tile_mip, 0, 0, nullptr, false, false});
+            continue;
+        }
+
+        bool loaded(false);
+        auto tile_data = frame->GetRasterTileData(bounds, requested_z, requested_stokes, tile_mip, loaded);
+
+        if (!loaded) {
+            auto [mip_data_iterator, inserted] = downsampled_tiles.try_emplace(tile_mip);
+            auto& mip_data = mip_data_iterator->second;
+            if (inserted) {
+                mip_data.bounds = bounds;
+            } else {
+                mip_data.bounds.set_x_min(std::min(mip_data.bounds.x_min(), bounds.x_min()));
+                mip_data.bounds.set_x_max(std::max(mip_data.bounds.x_max(), bounds.x_max()));
+                mip_data.bounds.set_y_min(std::min(mip_data.bounds.y_min(), bounds.y_min()));
+                mip_data.bounds.set_y_max(std::max(mip_data.bounds.y_max(), bounds.y_max()));
+            }
+        }
+
+        required_tiles.push_back({tile, bounds, tile_mip, (original_width + tile_mip - 1) / tile_mip,
+            (original_height + tile_mip - 1) / tile_mip, tile_data, loaded, true});
+    }
+
+    for (auto& [mip, mip_data] : downsampled_tiles) {
+        if (!frame->GetDownsampledRasterData(
+                mip_data.data, mip_data.width, mip_data.height, requested_z, requested_stokes, mip_data.bounds, mip)) {
+            return false;
+        }
+    }
+
+    for (auto& required_tile : required_tiles) {
+        if (!required_tile.valid || required_tile.loaded) {
+            continue;
+        }
+        const auto& mip_data = downsampled_tiles.at(required_tile.mip);
+        int source_x = (required_tile.bounds.x_min() - mip_data.bounds.x_min()) / required_tile.mip;
+        int source_y = (required_tile.bounds.y_min() - mip_data.bounds.y_min()) / required_tile.mip;
+        if (source_x < 0 || source_y < 0 || source_x + required_tile.width > mip_data.width ||
+            source_y + required_tile.height > mip_data.height) {
+            return false;
+        }
+
+        required_tile.data->resize(required_tile.width * required_tile.height);
+        for (int row = 0; row < required_tile.height; ++row) {
+            auto source = mip_data.data.begin() + (source_y + row) * mip_data.width + source_x;
+            auto destination = required_tile.data->begin() + row * required_tile.width;
+            std::copy_n(source, required_tile.width, destination);
+        }
+    }
+
+    auto sync_id = ++_sync_id;
+
     auto start_message = Message::RasterTileSync(file_id, requested_z, requested_stokes, sync_id, animation_id, num_tiles, false);
-    SendFileEvent(file_id, CARTA::EventType::RASTER_TILE_SYNC, 0, start_message);
+    SendFileEvent(file_id, CARTA::EventType::RASTER_TILE_SYNC, request_id, start_message);
 
     CARTA::CompressionType compression_type = message.compression_type();
     float compression_quality = message.compression_quality();
     std::atomic_int successful_tiles(0);
 
-    Timer t;
     ThreadManager::ApplyThreadLimit();
 #pragma omp parallel
     {
@@ -717,12 +810,13 @@ bool Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
 #pragma omp for
         for (int j = 0; j < stride; j++) {
             for (int i = j; i < num_tiles; i += stride) {
-                const auto& encoded_coordinate = message.tiles(i);
-                auto tile = Tile::Decode(encoded_coordinate);
+                auto& required_tile = required_tiles[i];
+                const auto& tile = required_tile.tile;
                 auto raster_tile_data = Message::RasterTileData(file_id, sync_id, animation_id);
-                bool tile_error(false);
-                if (_frames.count(file_id) && _frames.at(file_id)->FillRasterTileData(raster_tile_data, tile, requested_z, requested_stokes,
-                                                  compression_type, compression_quality, is_current_z, tile_error)) {
+                bool tile_error(!required_tile.valid);
+                if (required_tile.valid &&
+                    frame->FillRasterTileData(raster_tile_data, tile, requested_z, requested_stokes, compression_type, compression_quality,
+                        is_current_z, tile_error, required_tile.width, required_tile.height, required_tile.data)) {
                     // Only use deflate on outgoing message if the raster image compression type is NONE
                     SendFileEvent(
                         file_id, CARTA::EventType::RASTER_TILE_DATA, 0, raster_tile_data, compression_type == CARTA::CompressionType::NONE);
@@ -747,11 +841,11 @@ bool Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
     // Send final message with no tiles to signify end of the tile stream, for synchronisation purposes
     auto final_message =
         Message::RasterTileSync(file_id, requested_z, requested_stokes, sync_id, animation_id, successful_tiles.load(), true);
-    SendFileEvent(file_id, CARTA::EventType::RASTER_TILE_SYNC, 0, final_message);
+    SendFileEvent(file_id, CARTA::EventType::RASTER_TILE_SYNC, request_id, final_message);
     return true;
 }
 
-SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
+SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels& message, uint32_t request_id) {
     auto file_id(message.file_id());
     std::unique_lock<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
@@ -770,7 +864,7 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
                 SendLogEvent(error, {"channels"}, CARTA::ErrorSeverity::ERROR);
                 return {CARTA::ChannelMapFlowControl::REJECTED, error};
             }
-            if (!OnAddRequiredTiles(message.required_tiles(), z_target, 0, false, stokes_target)) {
+            if (!OnAddRequiredTiles(message.required_tiles(), z_target, 0, false, stokes_target, request_id)) {
                 auto error = fmt::format("Failed to generate all requested tiles for channel {} and Stokes {}", z_target, stokes_target);
                 return {CARTA::ChannelMapFlowControl::REJECTED, error};
             }
@@ -794,7 +888,7 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
 
         // Send any required tiles if they have been requested
         if (message.has_required_tiles()) {
-            OnAddRequiredTiles(message.required_tiles());
+            OnAddRequiredTiles(message.required_tiles(), CURRENT_Z, 0, false, CURRENT_STOKES, request_id);
         }
         return {CARTA::ChannelMapFlowControl::COMPLETED, ""};
     } else {
@@ -968,13 +1062,18 @@ void Session::OnExportRegion(const CARTA::ExportRegion& message, uint32_t reques
                 casacore::Path top_level_path(_top_level_folder);
                 top_level_path.append(directory);
                 top_level_path.append(filename);
-                abs_filename = top_level_path.absoluteName();
+                abs_filename = GetPathInFolder(top_level_path.originalName(), _top_level_folder);
             }
 
-            std::map<int, CARTA::RegionStyle> region_styles = {message.region_styles().begin(), message.region_styles().end()};
+            if (!filename.empty() && abs_filename.empty()) {
+                export_ack.set_success(false);
+                export_ack.set_message("Export region failed: forbidden path.");
+            } else {
+                std::map<int, CARTA::RegionStyle> region_styles = {message.region_styles().begin(), message.region_styles().end()};
 
-            _region_handler->ExportRegion(file_id, _frames.at(file_id), message.type(), message.coord_type(), region_styles, abs_filename,
-                message.overwrite(), export_ack);
+                _region_handler->ExportRegion(file_id, _frames.at(file_id), message.type(), message.coord_type(), region_styles,
+                    abs_filename, message.overwrite(), export_ack);
+            }
         }
         SendFileEvent(file_id, CARTA::EventType::EXPORT_REGION_ACK, request_id, export_ack);
     } else {
