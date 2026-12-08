@@ -24,6 +24,11 @@ namespace carta {
 
 namespace {
 
+bool NamesAnUntestedVersion(const carta::zarr::SchemaProbeResult& probed) {
+    return std::any_of(probed.diagnostics.begin(), probed.diagnostics.end(),
+        [](const carta::zarr::Diagnostic& diagnostic) { return diagnostic.code == carta::zarr::DiagnosticCode::untested_schema_version; });
+}
+
 // CARTA's axes, which must also be the first axes of the image's logical order
 constexpr std::array<carta::zarr::AxisRole, 4> CARTA_AXIS_ROLES{carta::zarr::AxisRole::spatial_x, carta::zarr::AxisRole::spatial_y,
     carta::zarr::AxisRole::spectral, carta::zarr::AxisRole::polarization};
@@ -199,14 +204,15 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
     auto dataset = carta::zarr::Dataset::Open(GetZarrProbeContext(), path);
     if (!dataset) {
         const auto code = dataset.error().code;
-        // Nothing there, not Zarr, or not an image store
-        if (code == carta::zarr::ErrorCode::not_found || code == carta::zarr::ErrorCode::not_zarr ||
-            code == carta::zarr::ErrorCode::unsupported_schema) {
+        // Nothing there, or not Zarr
+        if (code == carta::zarr::ErrorCode::not_found || code == carta::zarr::ErrorCode::not_zarr) {
             return probe;
         }
-        // A store that would not open is a malformed image only if the XRADIO profile recognizes it
+        // A store that would not open is listed as an image if the XRADIO profile recognizes it as a malformed one. It is
+        // also listed if it names a schema version carta-zarr is not tested with, because that schema may name its images
+        // differently. Anything else is not an image store.
         const auto probed = carta::zarr::ProbeSchema(path, carta::zarr::kXradioImageSchema);
-        if (probed && probed.value().kind == carta::zarr::SchemaMatchKind::invalid) {
+        if (probed && (probed.value().kind == carta::zarr::SchemaMatchKind::invalid || NamesAnUntestedVersion(probed.value()))) {
             probe->is_zarr = true;
             probe->why_not_openable = dataset.error().message;
         }
