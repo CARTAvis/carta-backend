@@ -257,6 +257,7 @@ set(SOURCE_FILES
         src/Main/Exit.cc
         src/Main/Main.cc
         src/Main/ProgramSettings.cc
+        src/Main/RuntimeFile.cc
         src/Main/WebBrowser.cc
         src/Region/ImageRegion.cc
         src/Region/Region.cc

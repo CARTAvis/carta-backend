@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+* When scripting is enabled, the backend writes a runtime file with its URL, token and sessions to the runtime folder in the user folder, so that scripts on the same computer can connect to it. It is not written with --controller_deployment or --read_only_mode ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
+
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
 * Fixed error importing incorrect region name from a CRTF region file ([#1626](https://github.com/CARTAvis/carta-backend/issues/1626)).
@@ -15,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
 * The backend exits normally on SIGTERM, and no longer ends on a write to a closed output pipe ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
+* The backend no longer reports that it listens on a port which it could not use ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
 
 ## [6.0.0]
 

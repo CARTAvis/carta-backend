@@ -16,11 +16,13 @@
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
 #include "Util/FileSystem.h"
 
@@ -67,12 +69,13 @@ public:
     }
 
     // Starts the backend and waits until it listens. Its output goes to _stdout_fd.
-    void StartBackend() {
+    void StartBackend(const std::vector<std::string>& extra_args = {}) {
         // Configuration files could change the options. The initial timeout ends the backend if the test is killed.
         int port = FreePort();
         std::vector<std::string> args = {CARTA_BACKEND_EXECUTABLE, "--no_log", "--no_browser", "--no_frontend", "--no_database",
             "--no_system_config", "--no_user_config", "--initial_timeout", "120", "--host", "127.0.0.1", "--port",
             std::to_string(port) + "," + std::to_string(port + 100), "--top_level_folder", _home.string(), _home.string()};
+        args.insert(args.end(), extra_args.begin(), extra_args.end());
         std::vector<char*> argv;
         for (auto& arg : args) {
             argv.push_back(arg.data());
@@ -133,6 +136,17 @@ public:
         return -1;
     }
 
+    // The runtime file of the backend in the user folder, which has a different name in some builds
+    fs::path FindRuntimeFile() {
+        auto name = std::to_string(_pid) + ".json";
+        for (auto& entry : fs::recursive_directory_iterator(_home)) {
+            if (entry.path().filename() == name && entry.path().parent_path().filename() == "runtime") {
+                return entry.path();
+            }
+        }
+        return {};
+    }
+
 protected:
     fs::path _home;
     pid_t _pid = -1;
@@ -156,4 +170,33 @@ TEST_F(ExitTest, SigintExitsNormallyAfterOutputIsClosed) {
     int status = WaitForExit();
     ASSERT_TRUE(WIFEXITED(status)) << "Ended by signal " << (WIFSIGNALED(status) ? WTERMSIG(status) : 0);
     EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST_F(ExitTest, SigtermRemovesRuntimeFile) {
+    ASSERT_NO_FATAL_FAILURE(StartBackend({"--enable_scripting"}));
+    auto path = FindRuntimeFile();
+    ASSERT_FALSE(path.empty()) << "No runtime file";
+    std::ifstream file(path);
+    auto contents = nlohmann::json::parse(file);
+    EXPECT_EQ(contents["pid"], _pid);
+    EXPECT_EQ(contents["url"], "http://127.0.0.1:" + std::to_string(contents["port"].get<int>()));
+    kill(_pid, SIGTERM);
+    int status = WaitForExit();
+    EXPECT_TRUE(WIFEXITED(status));
+    EXPECT_FALSE(fs::exists(path));
+}
+
+TEST_F(ExitTest, NoRuntimeFileWithoutScripting) {
+    ASSERT_NO_FATAL_FAILURE(StartBackend());
+    EXPECT_TRUE(FindRuntimeFile().empty());
+}
+
+TEST_F(ExitTest, NoRuntimeFileInControllerDeployment) {
+    ASSERT_NO_FATAL_FAILURE(StartBackend({"--enable_scripting", "--controller_deployment"}));
+    EXPECT_TRUE(FindRuntimeFile().empty());
+}
+
+TEST_F(ExitTest, NoRuntimeFileInReadOnlyMode) {
+    ASSERT_NO_FATAL_FAILURE(StartBackend({"--enable_scripting", "--read_only_mode"}));
+    EXPECT_TRUE(FindRuntimeFile().empty());
 }
