@@ -88,6 +88,30 @@ public:
         return AStoreWithout("malformed.zarr", "coordinate_system_info");
     }
 
+    // A copy of the pixel fixture with each `from` in the root's or SKY's metadata replaced by `to`
+    fs::path AStoreEdited(const std::string& name, const std::vector<std::pair<std::string, std::string>>& edits) {
+        const auto store = AStore(name);
+        for (const auto& [from, to] : edits) {
+            bool found = false;
+            for (const auto& file : {store / "zarr.json", store / "SKY" / "zarr.json"}) {
+                auto text = ReadText(file);
+                const auto at = text.find(from);
+                if (at != std::string::npos) {
+                    text.replace(at, from.size(), to);
+                    WriteText(file, text);
+                    found = true;
+                }
+            }
+            EXPECT_TRUE(found) << from;
+        }
+        return store;
+    }
+
+    // An XRADIO image store naming the schema version `version`
+    fs::path AStoreNaming(const std::string& version) {
+        return AStoreEdited("v" + version + ".zarr", {{R"("schema_version": "0.0.2")", R"("schema_version": ")" + version + "\""}});
+    }
+
     // An XRADIO image store naming no schema version, as XRADIO 1.2.4 and earlier wrote
     fs::path AnUnversionedStore() {
         return AStoreWithout("unversioned.zarr", "schema_version");
@@ -169,8 +193,8 @@ TEST_F(ZarrStoresTest, AMalformedStoreIsAnImageThatSaysWhyItWillNotOpen) {
     }
 }
 
-// carta-zarr reads XRADIO image schema 0.0.2 only. An older store is listed as an image, and selecting or opening
-// it says what carta-zarr said: which version it reads, and how to write the store again
+// carta-zarr reads a store that names its XRADIO image schema version. A store naming none is listed as an image, and
+// selecting or opening it says what carta-zarr said: which versions it is tested with, and how to write the store again
 TEST_F(ZarrStoresTest, AStoreNamingNoSchemaVersionIsAnImageThatSaysWhyItWillNotOpen) {
     const auto store = AnUnversionedStore().string();
 
@@ -194,6 +218,44 @@ TEST_F(ZarrStoresTest, AStoreNamingNoSchemaVersionIsAnImageThatSaysWhyItWillNotO
     } catch (const casacore::AipsError& error) {
         EXPECT_NE(std::string(error.getMesg()).find(probe->why_not_openable), std::string::npos) << error.getMesg();
     }
+}
+
+// A store naming a schema version carta-zarr is not tested with opens, and its image has a note that says so
+TEST_F(ZarrStoresTest, AStoreNamingAnUntestedSchemaVersionOpensWithANote) {
+    for (const std::string version : {"0.0.3", "0.0.99", "0.1"}) {
+        SCOPED_TRACE(version);
+        const auto store = AStoreNaming(version).string();
+        const auto probe = ZarrStores::Instance().Probe(store);
+        EXPECT_TRUE(probe->is_zarr);
+        ASSERT_TRUE(probe->dataset.has_value()) << probe->why_not_openable;
+
+        CartaZarrImage image(store);
+        const auto& notes = image.Notes();
+        if (version == "0.0.3") {
+            EXPECT_TRUE(notes.empty()) << notes.front().brief;
+        } else {
+            ASSERT_EQ(notes.size(), 1u);
+            EXPECT_EQ(notes.front().brief, "untested_schema_version");
+            EXPECT_NE(notes.front().detail.find(version), std::string::npos) << notes.front().detail;
+        }
+    }
+}
+
+// A store naming an untested schema version, in which carta-zarr recognizes no image, may name its images as a later
+// schema does. It is listed as an image, and selecting it says why it will not open.
+TEST_F(ZarrStoresTest, AStoreOfAnUntestedSchemaVersionWithNoImageItRecognizesSaysWhy) {
+    const auto store =
+        AStoreEdited("renamed.zarr", {{R"("schema_version": "0.0.2")", R"("schema_version": "0.0.99")"},
+                                         {R"("sky": "SKY")", R"("sky_image": "SKY")"}, {R"("type": "sky")", R"("type": "sky_image")"}})
+            .string();
+
+    const auto probe = ZarrStores::Instance().Probe(store);
+    EXPECT_TRUE(probe->is_zarr);
+    EXPECT_FALSE(probe->dataset.has_value());
+    EXPECT_NE(probe->why_not_openable.find("0.0.99"), std::string::npos) << probe->why_not_openable;
+
+    std::string message;
+    EXPECT_EQ(FolderImageType(store, message), CARTA::FileType::ZARR);
 }
 
 TEST_F(ZarrStoresTest, AZarrStoreOfSomethingElseIsNotAnImage) {
