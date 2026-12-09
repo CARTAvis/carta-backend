@@ -417,8 +417,6 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     // Early exit if z or stokes has changed and using current z
     if (is_current_z && ZStokesChanged(z, stokes)) {
         return false;
-    } else if (!is_current_z && stokes != RequestedChannel().stokes) {
-        return false;
     }
 
     raster_tile_data.set_channel(z);
@@ -443,8 +441,6 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
 
         if (is_current_z && ZStokesChanged(z, stokes)) {
             return false;
-        } else if (!is_current_z && stokes != RequestedChannel().stokes) {
-            return false;
         }
         tile_ptr->set_width(tile_width);
         tile_ptr->set_height(tile_height);
@@ -456,8 +452,6 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
             tile_ptr->set_nan_encodings(nan_encodings.data(), sizeof(int32_t) * nan_encodings.size());
 
             if (is_current_z && ZStokesChanged(z, stokes)) {
-                return false;
-            } else if (!is_current_z && stokes != RequestedChannel().stokes) {
                 return false;
             }
 
@@ -503,11 +497,8 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
             spdlog::performance("Compress {}x{} tile data in {:.3f} ms at {:.3f} MPix/s", tile_width, tile_height, dt.ms(),
                 (float)(tile_width * tile_height) / dt.us());
 
-            if (is_current_z) {
-                return !(ZStokesChanged(z, stokes));
-            } else {
-                return stokes == RequestedChannel().stokes;
-            }
+            // A channel map tile may be of any plane, but a tile of the current plane must still be current
+            return !is_current_z || !ZStokesChanged(z, stokes);
         }
     }
 
@@ -564,6 +555,11 @@ bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<flo
             AxisRange(bounds.x_min(), bounds.x_max() - 1), AxisRange(bounds.y_min(), bounds.y_max() - 1), AxisRange(z), stokes);
         tile_data_ptr->resize(width * height);
         return _loader->GetSlice(slicer, tile_data_ptr->data());
+    }
+
+    // A channel map tile of a channel that is not cached reads only its own region, not the whole channel
+    if (!loaded_data && !is_current_z && !_image_cache->HasChannel(z, stokes)) {
+        return GetDownsampledRasterData(*tile_data_ptr, width, height, z, stokes, bounds, mip);
     }
 
     // Fall back to using the full image cache.
@@ -2437,8 +2433,9 @@ bool Frame::GetDownsampledRasterData(
     downsampled_width = std::ceil((float)tile_original_width / mip);
     downsampled_height = std::ceil((float)tile_original_height / mip);
 
-    // Check does the (HDF5) loader has the right (mip) downsampled data
-    if (_loader->HasMip(mip) && _loader->GetDownsampledRasterData(data, z, stokes, bounds, mip)) {
+    // The file's mipmaps are for the original Stokes planes.
+    const bool use_mipmaps = !Stokes::IsComputed(stokes);
+    if (use_mipmaps && _loader->HasMip(mip) && _loader->GetDownsampledRasterData(data, z, stokes, bounds, mip)) {
         return true;
     }
 
@@ -2447,7 +2444,7 @@ bool Frame::GetDownsampledRasterData(
     bool use_loader_downsampled_data(false);
 
     // Check is there another downsampled data that we can use to downsample
-    for (int sub_mip = 2; sub_mip < mip; ++sub_mip) {
+    for (int sub_mip = 2; use_mipmaps && sub_mip < mip; ++sub_mip) {
         if (mip % sub_mip == 0) {
             int loader_mip = mip / sub_mip;
             if (_loader->HasMip(loader_mip) && _loader->GetDownsampledRasterData(tile_data, z, stokes, bounds, loader_mip)) {
