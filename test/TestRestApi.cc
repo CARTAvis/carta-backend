@@ -23,11 +23,13 @@ using json = nlohmann::json;
 class TestHttpServer : public carta::HttpServer {
 public:
     TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode,
-        bool enable_database = true)
-        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database) {}
+        bool enable_database = true, std::string url_prefix = "")
+        : carta::HttpServer(
+              session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database, false, true, url_prefix) {}
     FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
     FRIEND_TEST(RestApiTest, RuntimeConfigReadOnly);
     FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithUrlPrefix);
 
     FRIEND_TEST(RestApiTest, MissingStartingPrefs);
     FRIEND_TEST(RestApiTest, EmptyStartingPrefs);
@@ -271,6 +273,12 @@ TEST_F(RestApiTest, RuntimeConfigWithoutDatabase) {
         auto runtime_config = server.GetRuntimeConfig();
         EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "none"}}));
     }
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithUrlPrefix) {
+    TestHttpServer server(nullptr, "/", "my_test_key", true, true, "/carta");
+    auto runtime_config = server.GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/carta/api"}, {"database", "readOnly"}}));
 }
 
 TEST_F(RestApiTest, MissingStartingPrefs) {
