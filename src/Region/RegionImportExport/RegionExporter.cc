@@ -114,6 +114,9 @@ bool RegionExporter::AddRegion(const RegionState& region_state, const CARTA::Reg
         case CARTA::RegionType::ANNCOMPASS:
             converted = ConvertRecordToEllipse(region_state, region_record, export_pixels, control_points, rotation);
             break;
+        case CARTA::RegionType::ANNCROSS:
+            converted = ConvertRecordToCross(region_record, export_pixels, control_points, rotation);
+            break;
         case CARTA::RegionType::LINE:
         case CARTA::RegionType::POLYLINE:
         case CARTA::RegionType::POLYGON:
@@ -319,6 +322,48 @@ bool RegionExporter::ConvertRecordToEllipse(const RegionState& region_state, con
         return false;
     }
     return false;
+}
+
+bool RegionExporter::ConvertRecordToCross(const casacore::RecordInterface& region_record, bool export_pixels,
+    std::vector<casacore::Quantity>& control_points, casacore::Quantity& rotation) {
+    casacore::Vector<casacore::Float> center = region_record.asArrayFloat("center");
+    casacore::Vector<casacore::Float> radii = region_record.asArrayFloat("radii");
+    casacore::Double theta = region_record.asDouble("theta"); // radians
+    rotation = casacore::Quantity(theta, "rad");
+    rotation.convert("deg");
+
+    if (region_record.asBool("oneRel")) {
+        center -= (float)1.0;
+    }
+
+    if (export_pixels) {
+        control_points.push_back(casacore::Quantity(center(0), "pix"));
+        control_points.push_back(casacore::Quantity(center(1), "pix"));
+        control_points.push_back(casacore::Quantity(radii(0), "pix"));
+        control_points.push_back(casacore::Quantity(radii(1), "pix"));
+        return true;
+    }
+
+    casacore::Vector<casacore::Double> pixel_coords(_image_shape.size());
+    pixel_coords = 0.0;
+    pixel_coords(0) = center(0);
+    pixel_coords(1) = center(1);
+
+    try {
+        casacore::Vector<casacore::Double> world_coords = _coord_sys->toWorld(pixel_coords);
+        casacore::Vector<casacore::String> world_units = _coord_sys->worldAxisUnits();
+        control_points.push_back(casacore::Quantity(world_coords(0), world_units(0)));
+        control_points.push_back(casacore::Quantity(world_coords(1), world_units(1)));
+
+        casacore::Quantity outer_radius = _coord_sys->toWorldLength(radii(0), 0);
+        casacore::Quantity inner_gap = _coord_sys->toWorldLength(radii(1), 0);
+        control_points.push_back(outer_radius);
+        control_points.push_back(inner_gap);
+        return true;
+    } catch (const casacore::AipsError& err) {
+        spdlog::error("Export error: cross Record conversion failed: {}", err.getMesg());
+        return false;
+    }
 }
 
 bool RegionExporter::ConvertRecordToPolygonLine(

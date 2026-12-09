@@ -44,6 +44,7 @@ private:
     bool ReferenceRegionValid();
     bool RectangleControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points);
     bool EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation);
+    bool CrossControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points);
     bool CartaPointToWorld(const CARTA::Point& point, std::vector<casacore::Quantity>& world_point);
 
     // Region converted directly to image (not polygon approximation)
@@ -71,6 +72,7 @@ private:
     casacore::TableRecord GetPolygonRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys);
     casacore::TableRecord GetRotboxRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys);
     casacore::TableRecord GetEllipseRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys);
+    casacore::TableRecord GetCrossRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys);
 
     // Utilities for pixel/world conversion
     bool PointsToImagePixels(const std::vector<CARTA::Point>& points, std::shared_ptr<casacore::CoordinateSystem> output_csys,

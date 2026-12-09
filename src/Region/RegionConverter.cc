@@ -114,6 +114,12 @@ void RegionConverter::SetReferenceWCRegion() {
                 }
                 break;
             }
+            case CARTA::ANNCROSS: { // [(cx, cy), (outer_radius, inner_gap)]
+                if (!CrossControlPointsToWorld(_wcs_control_points)) {
+                    _wcs_control_points.clear();
+                }
+                break;
+            }
             default: // no WCRegion for line-type regions
                 break;
         }
@@ -194,6 +200,25 @@ bool RegionConverter::EllipseControlPointsToWorld(std::vector<casacore::Quantity
 
     wcs_points.push_back(bmaj_world);
     wcs_points.push_back(bmin_world);
+    return true;
+}
+
+bool RegionConverter::CrossControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points) {
+    // Convert CARTA cross points (cx, cy), (outer_radius, inner_gap) to world coordinates
+    auto pixel_points = _region_state.control_points;
+
+    std::vector<casacore::Quantity> center_world;
+    if (!CartaPointToWorld(pixel_points[0], center_world)) {
+        return false;
+    }
+    wcs_points = center_world;
+
+    float outer_radius(pixel_points[1].x()), inner_gap(pixel_points[1].y());
+    casacore::Quantity outer_world = _reference_coord_sys->toWorldLength(outer_radius, 0);
+    casacore::Quantity gap_world = _reference_coord_sys->toWorldLength(inner_gap, 0);
+
+    wcs_points.push_back(outer_world);
+    wcs_points.push_back(gap_world);
     return true;
 }
 
@@ -664,8 +689,8 @@ casacore::TableRecord RegionConverter::GetImageRegionRecord(
     // Return Record describing Region applied to output image in pixel coordinates
     casacore::TableRecord record;
 
-    // No LCRegion for lines. LCRegion for rotbox is a polygon; Record should be for unrotated box with rotation field.
-    if (!_region_state.IsLineType() && !_region_state.IsRotbox()) {
+    // No LCRegion for lines or cross annotations. LCRegion for rotbox is a polygon; Record should be for unrotated box with rotation field.
+    if (!_region_state.IsLineType() && !_region_state.IsRotbox() && !_region_state.IsCross()) {
         // Get record from converted LCRegion, for enclosed regions only.
         // Check converted regions cache (but not polygon regions cache)
         std::shared_ptr<casacore::LCRegion> lc_region = GetCachedLCRegion(file_id, false);
@@ -729,6 +754,10 @@ casacore::TableRecord RegionConverter::GetRegionPointsRecord(
         case CARTA::RegionType::ANNELLIPSE:
         case CARTA::RegionType::ANNCOMPASS: {
             record = GetEllipseRecord(output_csys);
+            break;
+        }
+        case CARTA::RegionType::ANNCROSS: {
+            record = GetCrossRecord(output_csys);
             break;
         }
         default:
@@ -924,6 +953,49 @@ casacore::TableRecord RegionConverter::GetEllipseRecord(std::shared_ptr<casacore
         }
     } catch (const casacore::AipsError& err) {
         spdlog::error("Error converting ellipse to image: {}", err.getMesg());
+    }
+
+    return record;
+}
+
+casacore::TableRecord RegionConverter::GetCrossRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys) {
+    casacore::TableRecord record;
+    if (_wcs_control_points.size() < 4) {
+        return record;
+    }
+
+    casacore::Vector<casacore::Float> center(2), radii(2);
+    std::vector<casacore::Quantity> ref_world_point(2);
+    ref_world_point[0] = _wcs_control_points[0];
+    ref_world_point[1] = _wcs_control_points[1];
+    casacore::Vector<casacore::Double> out_pixel_point;
+
+    try {
+        if (WorldPointToImagePixels(ref_world_point, output_csys, out_pixel_point)) {
+            center(0) = out_pixel_point(0);
+            center(1) = out_pixel_point(1);
+
+            casacore::Quantity outer_radius = _wcs_control_points[2];
+            casacore::Quantity inner_gap = _wcs_control_points[3];
+            casacore::Vector<casacore::Double> out_increments(output_csys->increment());
+            casacore::Vector<casacore::String> out_units(output_csys->worldAxisUnits());
+            outer_radius.convert(out_units(0));
+            inner_gap.convert(out_units(0));
+            radii(0) = fabs(outer_radius.getValue() / out_increments(0));
+            radii(1) = fabs(inner_gap.getValue() / out_increments(0));
+
+            record.define("name", "cross");
+            record.define("center", center);
+            record.define("radii", radii);
+
+            casacore::Quantity theta = casacore::Quantity(_region_state.rotation, "deg");
+            theta.convert("rad");
+            record.define("theta", theta.getValue());
+        } else {
+            spdlog::error("Incompatible coordinate systems for cross conversion.");
+        }
+    } catch (const casacore::AipsError& err) {
+        spdlog::error("Error converting cross to image: {}", err.getMesg());
     }
 
     return record;

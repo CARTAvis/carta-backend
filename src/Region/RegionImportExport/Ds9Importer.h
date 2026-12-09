@@ -125,6 +125,13 @@ private:
         std::vector<std::string>& parameters, std::unordered_map<std::string, std::string>& properties, CARTA::RegionStyle& region_style);
 
     /**
+     * @brief Import cross region.
+     * @param parameters Region definition parameters
+     * @return region state struct
+     */
+    RegionState ImportCrossRegion(std::vector<std::string>& parameters);
+
+    /**
      * @brief Set common region style parameters.
      * @param region_type Region type
      * @param properties Map of style parameters

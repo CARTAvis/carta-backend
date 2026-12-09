@@ -158,6 +158,8 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         region_state = ImportRulerRegion(parameters, properties, region_style);
     } else if (region_name == "compass") {
         region_state = ImportCompassRegion(parameters, properties, region_style);
+    } else if (region_name == "cross") {
+        region_state = ImportCrossRegion(parameters);
     }
 
     if (region_state.RegionDefined()) {
@@ -594,6 +596,63 @@ RegionState Ds9Importer::ImportCompassRegion(
         region_state = ImportCircleRegion(parameters);
     }
 
+    return region_state;
+}
+
+RegionState Ds9Importer::ImportCrossRegion(std::vector<std::string>& parameters) {
+    RegionState region_state;
+    auto region_name = parameters[0];
+    size_t nparam(parameters.size());
+
+    // cross x y outer_radius inner_gap [angle]
+    if ((nparam == 5) || (nparam == 6)) {
+        std::vector<casacore::Quantity> param_quantities;
+
+        for (size_t i = 1; i < nparam; ++i) {
+            bool is_angle(i == 5);
+            bool is_xy = (i == 1 || i == 2);
+            casacore::Quantity param_quantity;
+
+            if (ParameterToQuantity(parameters[i], is_angle, is_xy, region_name, param_quantity)) {
+                param_quantities.push_back(param_quantity);
+            } else {
+                return region_state;
+            }
+        }
+
+        std::vector<CARTA::Point> control_points;
+        if (_import_pixels) {
+            double outer_pix = param_quantities[2].getValue();
+            double gap_pix = param_quantities[3].getValue();
+            if (outer_pix <= 0 || gap_pix < 0 || gap_pix >= outer_pix) {
+                _errors.append(region_name + " parameters invalid.\n");
+                return region_state;
+            }
+            control_points.push_back(Message::Point(param_quantities, 0, 1));
+            control_points.push_back(Message::Point(outer_pix, gap_pix));
+        } else if (_coord_sys) {
+            std::vector<casacore::Quantity> center_coords{param_quantities[0], param_quantities[1]};
+            casacore::Vector<casacore::Double> pixel_coords;
+            if (ConvertPointToPixels(_coord_sys, _file_coord_frame, center_coords, pixel_coords)) {
+                double outer_pix = WorldToPixelLength(param_quantities[2], 0);
+                double gap_pix = WorldToPixelLength(param_quantities[3], 0);
+                if (outer_pix <= 0 || gap_pix < 0 || gap_pix >= outer_pix) {
+                    _errors.append(region_name + " parameters invalid.\n");
+                    return region_state;
+                }
+                control_points.push_back(Message::Point(pixel_coords));
+                control_points.push_back(Message::Point(outer_pix, gap_pix));
+            } else {
+                _errors.append("Failed to apply " + region_name + " to image.\n");
+                return region_state;
+            }
+        }
+
+        float rotation = (nparam == 6 ? param_quantities[4].getValue() : 0.0);
+        region_state = RegionState(_file_id, CARTA::RegionType::ANNCROSS, control_points, rotation);
+    } else {
+        _errors.append(region_name + " syntax error.\n");
+    }
     return region_state;
 }
 

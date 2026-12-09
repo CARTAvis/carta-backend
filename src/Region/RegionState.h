@@ -85,6 +85,10 @@ struct RegionState {
         return type > CARTA::POLYGON;
     }
 
+    bool IsCross() {
+        return type == CARTA::ANNCROSS;
+    }
+
     bool GetRectangleCorners(casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y, bool apply_rotation = true) {
         // Convert rectangle points [[cx, cy], [width, height]] to corner points. Optionally apply rotation.
         if (type != CARTA::RECTANGLE && type != CARTA::ANNRECTANGLE && type != CARTA::ANNTEXT) {

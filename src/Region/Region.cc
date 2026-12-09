@@ -103,6 +103,11 @@ bool Region::CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionT
             points_ok = (npoints == 2) && PointsFinite(points) && (points[1].x() > 0) && (points[1].y() > 0);
             break;
         }
+        case CARTA::ANNCROSS: { // [(cx, cy), (outer_radius, inner_gap)]
+            points_ok =
+                (npoints == 2) && PointsFinite(points) && (points[1].x() > 0) && (points[1].y() >= 0) && (points[1].y() < points[1].x());
+            break;
+        }
         case CARTA::ANNTEXT: { // [(cx, cy), (width, height)]
             // width/height may be 0 on import, frontend will dynamically size textbox
             points_ok = (npoints == 2) && PointsFinite(points);
@@ -371,6 +376,22 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
 
             // LCEllipsoid measured from major (x) axis
             casacore::Quantity theta = casacore::Quantity(ellipse_rotation, "deg");
+            theta.convert("rad");
+            record.define("theta", theta.getValue());
+            break;
+        }
+        case CARTA::RegionType::ANNCROSS: {
+            casacore::Vector<casacore::Float> center(2), radii(2);
+            center(0) = region_state.control_points[0].x();
+            center(1) = region_state.control_points[0].y();
+            radii(0) = region_state.control_points[1].x();
+            radii(1) = region_state.control_points[1].y();
+
+            record.define("name", "cross");
+            record.define("center", center);
+            record.define("radii", radii);
+
+            casacore::Quantity theta = casacore::Quantity(region_state.rotation, "deg");
             theta.convert("rad");
             record.define("theta", theta.getValue());
             break;

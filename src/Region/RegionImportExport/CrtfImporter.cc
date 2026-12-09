@@ -62,6 +62,8 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
             region_state = ImportAnnBox(parameters, coord_frame);
         } else if ((region == "ellipse") || (region == "circle") || (region == "compass")) {
             region_state = ImportAnnEllipse(parameters, coord_frame);
+        } else if (region == "cross") {
+            region_state = ImportAnnCross(parameters, coord_frame);
         } else if (region.find("poly") != std::string::npos) { // "poly(gon)", "polyline"
             region_state = ImportAnnPoly(parameters, coord_frame);
         } else if (region == "text") {
@@ -299,6 +301,58 @@ RegionState CrtfImporter::ImportAnnEllipse(std::vector<std::string>& parameters,
                 }
 
                 region_state = RegionState(_file_id, type, control_points, rotation);
+            } else {
+                spdlog::error("{} import conversion to pixel failed", region);
+                _errors.append(region + " import failed.\n");
+            }
+        } catch (const casacore::AipsError& err) {
+            spdlog::error("{} import error: {}", region, err.getMesg());
+            _errors.append(region + " import failed.\n");
+        }
+    } else {
+        _errors.append(region + " syntax invalid.\n");
+    }
+
+    return region_state;
+}
+
+RegionState CrtfImporter::ImportAnnCross(std::vector<std::string>& parameters, std::string& coord_frame) {
+    RegionState region_state;
+    std::string region = parameters[0];
+
+    // cross cx cy outer_radius inner_gap [angle]
+    if (parameters.size() >= 5) {
+        casacore::Quantity cx, cy, outer, gap, angle;
+        float rotation(0.0);
+        try {
+            casacore::readQuantity(cx, parameters[1]);
+            casacore::readQuantity(cy, parameters[2]);
+            casacore::readQuantity(outer, parameters[3]);
+            casacore::readQuantity(gap, parameters[4]);
+            if (parameters.size() >= 6) {
+                casacore::readQuantity(angle, parameters[5]);
+                rotation = angle.get("deg").getValue();
+            }
+        } catch (const casacore::AipsError& err) {
+            spdlog::error("{} import Quantity error: {}", region, err.getMesg());
+            _errors.append(region + " parameters invalid.\n");
+            return region_state;
+        }
+
+        try {
+            std::vector<casacore::Quantity> point{cx, cy};
+            casacore::Vector<casacore::Double> pixel_coords;
+            if (ConvertPointToPixels(_coord_sys, coord_frame, point, pixel_coords)) {
+                double outer_pix = WorldToPixelLength(outer, 0);
+                double gap_pix = WorldToPixelLength(gap, 0);
+                if (outer_pix > 0 && gap_pix >= 0 && gap_pix < outer_pix) {
+                    std::vector<CARTA::Point> control_points;
+                    control_points.push_back(Message::Point(pixel_coords));
+                    control_points.push_back(Message::Point(outer_pix, gap_pix));
+                    region_state = RegionState(_file_id, CARTA::RegionType::ANNCROSS, control_points, rotation);
+                } else {
+                    _errors.append(region + " parameters invalid.\n");
+                }
             } else {
                 spdlog::error("{} import conversion to pixel failed", region);
                 _errors.append(region + " import failed.\n");

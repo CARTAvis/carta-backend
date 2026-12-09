@@ -93,6 +93,12 @@ bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::Regio
                 "{} [[{:.4f}pix, {:.4f}pix], {:.4f}pix]", _region_names[region_type], points[0].x(), points[0].y(), points[1].x());
             break;
         }
+        case CARTA::RegionType::ANNCROSS: {
+            // # cross [[x, y], [outer_radius, inner_gap], angle]
+            file_line = fmt::format("{} [[{:.4f}pix, {:.4f}pix], [{:.4f}pix, {:.4f}pix], {}deg]", _region_names[region_type], points[0].x(),
+                points[0].y(), points[1].x(), points[1].y(), rotation);
+            break;
+        }
         case CARTA::RegionType::LINE:
         case CARTA::RegionType::POLYLINE:
         case CARTA::RegionType::POLYGON:
@@ -154,6 +160,55 @@ bool CrtfExporter::AddRegion(CARTA::RegionType region_type, const std::vector<ca
     const casacore::Quantity& rotation, const CARTA::RegionStyle& region_style) {
     if (control_points.empty()) {
         return false;
+    }
+
+    if (region_type == CARTA::RegionType::ANNCROSS) {
+        if (control_points.size() < 4) {
+            return false;
+        }
+
+        casacore::Quantity deg_rotation(rotation.get("deg"));
+        if (control_points[0].getUnit().contains("pix")) {
+            std::string file_line = fmt::format("{} [[{:.4f}pix, {:.4f}pix], [{:.4f}pix, {:.4f}pix], {}deg]", _region_names[region_type],
+                control_points[0].getValue(), control_points[1].getValue(), control_points[2].getValue(), control_points[3].getValue(),
+                deg_rotation.getValue());
+            AddStyle(region_style, file_line);
+            _file_lines.push_back(file_line);
+            return true;
+        }
+
+        try {
+            auto stokes_types = GetStokesTypes();
+            casa::AnnSymbol ann_symbol(control_points[0], control_points[1], *_coord_sys, casa::AnnSymbol::POINT, stokes_types);
+            SetAnnotationRegionStyle(region_style, &ann_symbol);
+            std::ostringstream oss;
+            ann_symbol.print(oss);
+            std::string file_line = oss.str();
+            FixFontstyle(file_line);
+
+            if (file_line.rfind("symbol ", 0) == 0) {
+                file_line.replace(0, 6, _region_names[region_type]);
+            }
+            auto close_pos = file_line.find(", .]");
+            if (close_pos == std::string::npos) {
+                return false;
+            }
+
+            std::string radii_str;
+            if (control_points[2].isConform("arcsec") && control_points[3].isConform("arcsec")) {
+                radii_str = fmt::format(", [{:.4f}arcsec, {:.4f}arcsec], {}deg]", control_points[2].get("arcsec").getValue(),
+                    control_points[3].get("arcsec").getValue(), deg_rotation.getValue());
+            } else {
+                radii_str = fmt::format(", [{:.4f}{}, {:.4f}{}], {}deg]", control_points[2].getValue(), control_points[2].getUnit(),
+                    control_points[3].getValue(), control_points[3].getUnit(), deg_rotation.getValue());
+            }
+            file_line.replace(close_pos, 4, radii_str);
+            _file_lines.push_back(file_line);
+            return true;
+        } catch (const casacore::AipsError& err) {
+            spdlog::error("CRTF export error for region type {}: {}", region_type, err.getMesg());
+            return false;
+        }
     }
 
     // Create casa region then print it

@@ -35,6 +35,7 @@ public:
         std::vector<float> point_points = {5.0, 5.0};
         std::vector<float> line_rectangle_ellipse_points = {5.0, 5.0, 4.0, 3.0};
         std::vector<float> circle_points = {5.0, 5.0, 3.0, 3.0};
+        std::vector<float> cross_points = {5.0, 5.0, 4.0, 1.5};
         std::vector<float> poly_points = {5.0, 5.0, 4.0, 3.0, 1.0, 6.0, 3.0, 8.0};
         std::unordered_map<CARTA::RegionType, std::vector<float>> region_points = {{CARTA::POINT, point_points},
             {CARTA::LINE, line_rectangle_ellipse_points}, {CARTA::POLYLINE, poly_points}, {CARTA::RECTANGLE, line_rectangle_ellipse_points},
@@ -43,7 +44,7 @@ public:
             {CARTA::ANNRECTANGLE, line_rectangle_ellipse_points}, {CARTA::ANNELLIPSE, line_rectangle_ellipse_points},
             {CARTA::ANNPOLYGON, poly_points}, {CARTA::ANNVECTOR, line_rectangle_ellipse_points},
             {CARTA::ANNRULER, line_rectangle_ellipse_points}, {CARTA::ANNTEXT, line_rectangle_ellipse_points},
-            {CARTA::ANNCOMPASS, circle_points}};
+            {CARTA::ANNCOMPASS, circle_points}, {CARTA::ANNCROSS, cross_points}};
         float rotation(0.0);
         int num_regions(0);
 
@@ -465,5 +466,74 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         CARTA::ImportRegionAck import_ack;
         region_handler.ImportRegion(file_id, frame, file_type, contents, false, import_ack);
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
+    }
+}
+
+TEST_F(RegionImportExportTest, TestCrossRegionValidationAndExportImport) {
+    auto image_path0 = FitsImages() / "noise_10px_10px.fits";
+    auto loader0 = carta::FileLoader::GetLoader(image_path0);
+    std::shared_ptr<Frame> frame0(new Frame(0, loader0, "0"));
+    auto image_path1 = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto loader1 = carta::FileLoader::GetLoader(image_path1);
+    std::shared_ptr<Frame> frame1(new Frame(0, loader1, "0"));
+
+    carta::RegionHandler region_handler;
+    int file_id = 0;
+
+    // Invalid cross control points must be rejected
+    int invalid_id = -1;
+    EXPECT_FALSE(SetRegion(region_handler, file_id, invalid_id, CARTA::ANNCROSS, {5.0, 5.0}, 0.0, frame0->CoordinateSystem()));
+    EXPECT_FALSE(SetRegion(region_handler, file_id, invalid_id, CARTA::ANNCROSS, {5.0, 5.0, 0.0, 0.0}, 0.0, frame0->CoordinateSystem()));
+    EXPECT_FALSE(SetRegion(region_handler, file_id, invalid_id, CARTA::ANNCROSS, {5.0, 5.0, 4.0, -1.0}, 0.0, frame0->CoordinateSystem()));
+    EXPECT_FALSE(SetRegion(region_handler, file_id, invalid_id, CARTA::ANNCROSS, {5.0, 5.0, 4.0, 4.0}, 0.0, frame0->CoordinateSystem()));
+    EXPECT_FALSE(SetRegion(region_handler, file_id, invalid_id, CARTA::ANNCROSS, {5.0, 5.0, 4.0, 5.0}, 0.0, frame0->CoordinateSystem()));
+
+    // Valid cross variants: open cross, rotated cross, zero-gap cross
+    struct CrossSpec {
+        std::vector<float> points;
+        float rotation;
+    };
+    std::vector<CrossSpec> specs = {
+        {{5.0, 5.0, 4.0, 1.5}, 0.0},
+        {{4.5, 5.5, 3.5, 1.0}, 30.0},
+        {{6.0, 4.0, 3.0, 0.0}, 45.0},
+    };
+    std::vector<int> region_ids;
+    std::map<int, CARTA::RegionStyle> region_style_map;
+    for (const auto& spec : specs) {
+        int region_id = -1;
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ANNCROSS, spec.points, spec.rotation, frame0->CoordinateSystem()));
+        region_ids.push_back(region_id);
+        region_style_map[region_id] = GetRegionStyle(CARTA::ANNCROSS);
+    }
+
+    for (auto file_type : {CARTA::CRTF, CARTA::DS9_REG}) {
+        for (auto coord_type : {CARTA::PIXEL, CARTA::WORLD}) {
+            // Export from reference frame (frame 0) and matched frame (frame 1)
+            for (int export_file_id : {0, 1}) {
+                auto export_frame = (export_file_id == 0) ? frame0 : frame1;
+                CARTA::ExportRegionAck export_ack;
+                std::string filename;
+                region_handler.ExportRegion(
+                    export_file_id, export_frame, file_type, coord_type, region_style_map, filename, false, export_ack);
+                ASSERT_TRUE(export_ack.success()) << export_ack.message();
+
+                auto contents = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+                CARTA::ImportRegionAck import_ack;
+                region_handler.ImportRegion(export_file_id, export_frame, file_type, contents, false, import_ack);
+                ASSERT_TRUE(import_ack.success()) << import_ack.message();
+                ASSERT_EQ(import_ack.regions_size(), static_cast<int>(specs.size()));
+
+                if (export_file_id == 0) {
+                    std::map<int, CARTA::RegionInfo> imported_regions = {import_ack.regions().begin(), import_ack.regions().end()};
+                    size_t idx = 0;
+                    for (auto kv : imported_regions) {
+                        auto imported_state = GetRegionState(export_file_id, kv.second);
+                        auto original_state = region_handler.GetRegion(region_ids[idx++])->GetRegionState();
+                        EXPECT_TRUE(RegionsEqual(imported_state, original_state, file_type));
+                    }
+                }
+            }
+        }
     }
 }
