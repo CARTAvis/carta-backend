@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
@@ -25,7 +26,6 @@
 
 #include "AnimationObject.h"
 #include "Cache/LoaderCache.h"
-#include "ChannelMapSettings.h"
 #include "CursorSettings.h"
 #include "FileList/FileListHandler.h"
 #include "Frame/Frame.h"
@@ -51,6 +51,11 @@ struct PerSocketData {
     string address;
 };
 
+struct SetImageChannelsResult {
+    CARTA::ChannelMapFlowControl::Status status;
+    std::string message;
+};
+
 class Session {
 public:
     Session(uWS::WebSocket<false, true, PerSocketData>* ws, uWS::Loop* loop, uint32_t id, std::string address,
@@ -65,8 +70,9 @@ public:
     bool OnOpenFile(int file_id, const string& name, std::shared_ptr<casacore::ImageInterface<casacore::Float>> image,
         CARTA::OpenFileAck* open_file_ack);
     void OnCloseFile(const CARTA::CloseFile& message);
-    void OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int channel = CURRENT_Z, int animation_id = 0, bool skip_data = false);
-    void OnSetImageChannels(const CARTA::SetImageChannels& message);
+    bool OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int channel = CURRENT_Z, int animation_id = 0, bool skip_data = false,
+        std::optional<int> stokes = std::nullopt, uint32_t request_id = 0);
+    SetImageChannelsResult OnSetImageChannels(const CARTA::SetImageChannels& message, uint32_t request_id = 0);
     void OnSetCursor(const CARTA::SetCursor& message, uint32_t request_id);
     bool OnSetRegion(const CARTA::SetRegion& message, uint32_t request_id, bool silent = false);
     void OnRemoveRegion(const CARTA::RemoveRegion& message);
@@ -102,9 +108,16 @@ public:
 
     // Task handling
     void ExecuteSetChannelEvt(std::pair<CARTA::SetImageChannels, uint32_t> request) {
-        OnSetImageChannels(request.first);
+        auto result = OnSetImageChannels(request.first, request.second);
+        if (request.first.channel_map_enabled()) {
+            CARTA::ChannelMapFlowControl flow_control;
+            flow_control.set_file_id(request.first.file_id());
+            flow_control.set_completed_channel(request.first.channel());
+            flow_control.set_status(result.status);
+            flow_control.set_message(result.message);
+            SendEvent(CARTA::EventType::CHANNEL_MAP_FLOW_CONTROL, request.second, flow_control);
+        }
     }
-    void HandleChannelMapFlowControlEvt(CARTA::ChannelMapFlowControl& message);
 
     void CancelSetHistRequirements() {
         _histogram_context.cancel_group_execution();
@@ -265,11 +278,6 @@ protected:
     void SendFileEvent(
         int file_id, CARTA::EventType event_type, u_int32_t event_id, google::protobuf::MessageLite& message, bool compress = true);
 
-    // Channel map cancellation
-    bool IsInChannelMapRange(int file_id, int channel);
-    bool HasValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles);
-    bool GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles, std::vector<int>& valid_tiles);
-
     // uWebSockets
     uWS::WebSocket<false, true, PerSocketData>* _socket;
     uWS::Loop* _loop;
@@ -303,11 +311,9 @@ protected:
     // Individual stokes files connector
     std::unique_ptr<StokesFilesConnector> _stokes_files_connector;
 
-    // Manage image channel and channel maps. Key is file_id.
+    // Manage image channels. Key is file_id.
     std::unordered_map<int, std::mutex> _image_channel_mutexes;
     std::unordered_map<int, bool> _image_channel_task_active;
-    std::unique_ptr<ChannelMapSettings> _channel_map_settings;
-    std::unordered_map<int, int> _channel_map_received_channel;
 
     // Cube histogram progress: 0.0 to 1.0 (complete)
     float _histogram_progress;

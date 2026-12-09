@@ -250,8 +250,8 @@ public:
 
     // For vector field setting and calculation
     bool SetVectorOverlayParameters(const CARTA::SetVectorOverlayParameters& message);
-    bool GetDownsampledRasterData(
-        std::vector<float>& data, int& downsampled_width, int& downsampled_height, int z, int stokes, CARTA::ImageBounds& bounds, int mip);
+    bool GetDownsampledRasterData(std::vector<float>& data, int& downsampled_width, int& downsampled_height, int z, int stokes,
+        CARTA::ImageBounds& bounds, int mip, bool use_cache = true);
     bool CalculateVectorField(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
 
 protected:
@@ -263,13 +263,13 @@ protected:
     bool ZStokesChanged(int z, int stokes);
 
     std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
-    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
+    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer, bool use_cache = true);
     bool CopySlice(const StokesSlicer& stokes_slicer, std::vector<float>& data_vector);
 
     // Downsampled data from image cache if current z
-    bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
+    bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
-        int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+        int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();

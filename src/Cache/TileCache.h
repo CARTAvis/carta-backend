@@ -10,7 +10,9 @@
 #include <cstdint>
 #include <functional>
 #include <list>
+#include <optional>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "Cache/TilePool.h"
@@ -50,9 +52,10 @@ public:
 
     /** @brief Retrieve a tile from the cache
      *  @param key The tile key
+     *  @param plane If specified, only retrieve a tile for this (Z, Stokes) pair.
      *  @details This function locks the cache because it modifies the cache state.
      */
-    TilePtr Get(Key key);
+    TilePtr Get(Key key, std::optional<std::pair<int, int>> plane = std::nullopt);
     /** @brief Reset the cache for a new Z coordinate and/or Stokes coordinate, clearing all tiles.
      *  @param z The new Z coordinate
      *  @param stokes The new Stokes coordinate

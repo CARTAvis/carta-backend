@@ -27,11 +27,15 @@ TilePtr TileCache::Peek(Key key) {
     }
 }
 
-TilePtr TileCache::Get(Key key) {
+TilePtr TileCache::Get(Key key, std::optional<std::pair<int, int>> plane) {
     // Will be loaded or retrieved from cache
     bool valid(1);
 
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
+
+    if (plane && *plane != std::make_pair(_z, _stokes)) {
+        return nullptr;
+    }
 
     if (_map.find(key) == _map.end()) { // Not in cache
         // Load 2x2 chunk of tiles from image
