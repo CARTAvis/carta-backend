@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <stdexcept>
 
 #include <casacore/images/Images/FITSImage.h>
@@ -64,12 +65,17 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
     auto copy_path = TestRoot() / "data" / "generated" / file_name;
     fs::copy_file(image_path, copy_path, fs::copy_options::overwrite_existing);
     std::vector<std::string> beam_keys = {"BMAJ", "BMIN", "BPA"};
+    std::vector<std::pair<std::string, double>> cdelts = {
+        {"CDELT1", -FLUX_TEST_PIXEL_ARCSEC / 3600.0}, {"CDELT2", FLUX_TEST_PIXEL_ARCSEC / 3600.0}};
 
     if (image_path.extension() == ".fits") {
         fitsfile* fptr = nullptr;
         int status(0);
         fits_open_file(&fptr, copy_path.c_str(), READWRITE, &status);
         fits_update_key(fptr, TSTRING, "BUNIT", (void*)unit.c_str(), nullptr, &status);
+        for (auto& [key, value] : cdelts) {
+            fits_update_key(fptr, TDOUBLE, key.c_str(), &value, nullptr, &status);
+        }
         if (!keep_beam) {
             for (auto& key : beam_keys) {
                 fits_delete_key(fptr, key.c_str(), &status);
@@ -86,11 +92,15 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
         auto attribute = group.openAttribute("BUNIT");
         // BUNIT is a fixed-length string, so write a buffer of that length
         auto string_type = attribute.getStrType();
-        EXPECT_FALSE(string_type.isVariableStr());
-        EXPECT_LT(unit.size(), string_type.getSize());
-        std::vector<char> buffer(std::max<size_t>(string_type.getSize(), unit.size() + 1), '\0');
+        if (string_type.isVariableStr() || unit.size() >= string_type.getSize()) {
+            throw std::runtime_error(fmt::format("Cannot write unit {} to the BUNIT attribute of {}", unit, copy_path.string()));
+        }
+        std::vector<char> buffer(string_type.getSize(), '\0');
         unit.copy(buffer.data(), buffer.size() - 1);
         attribute.write(string_type, buffer.data());
+        for (auto& [key, value] : cdelts) {
+            group.openAttribute(key).write(H5::PredType::NATIVE_DOUBLE, &value);
+        }
         if (!keep_beam) {
             for (auto& key : beam_keys) {
                 group.removeAttr(key);
@@ -101,8 +111,16 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
 }
 
 std::vector<FluxDensityCase> FluxDensityCases() {
-    return {{"Jy/beam", true, true}, {"Jy/pixel", true, true}, {"Jy/arcsec2", true, true}, {"MJy/sr", true, true}, {"K", true, true},
-        {"km/s", true, false}, {"", true, false}, {"K", false, true}, {"Jy/beam", false, false}};
+    // noise_iquv has a beam of 0.002 x 0.001 deg (7.2 x 3.6 arcsec)
+    double pixel_arcsec2 = FLUX_TEST_PIXEL_ARCSEC * FLUX_TEST_PIXEL_ARCSEC;
+    double beam_arcsec2 = M_PI / (4.0 * std::log(2.0)) * 7.2 * 3.6;
+    double arcsec_rad = M_PI / (180.0 * 3600.0);
+    double per_beam = pixel_arcsec2 / beam_arcsec2;
+    double per_sr = pixel_arcsec2 * arcsec_rad * arcsec_rad;
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    return {{"Jy/beam", true, per_beam}, {"Jy.beam-1", true, per_beam}, {"Jy/pixel", true, 1.0}, {"Jy/arcsec2", true, pixel_arcsec2},
+        {"Jy.arcsec-2", true, pixel_arcsec2}, {"MJy/sr", true, per_sr}, {"Jy.sr-1", true, per_sr}, {"K", true, pixel_arcsec2},
+        {"km/s", true, nan}, {"", true, nan}, {"K", false, pixel_arcsec2}, {"Jy/beam", false, nan}};
 }
 
 void PrintTo(const FluxDensityCase& flux_case, std::ostream* os) {

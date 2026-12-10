@@ -160,7 +160,8 @@ public:
 };
 
 TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
-    auto [unit, has_beam, has_flux] = GetParam();
+    auto [unit, has_beam, flux_per_sum] = GetParam();
+    bool has_flux = std::isfinite(flux_per_sum);
     auto fits_stats = ImageStats(CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam), false);
     auto hdf5_stats = ImageStats(CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam), true);
     ASSERT_EQ(fits_stats.size(), 5);
@@ -178,14 +179,13 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
         // The HDF5 file stores the sum in single precision
         ExpectRelativelyNear(hdf5_stats[z].at(CARTA::StatsType::Sum), fits_sum, 1e-5, channel);
         if (has_flux) {
+            // Each format against the expected conversion, and against each other
+            ExpectRelativelyNear(fits_flux, fits_sum * flux_per_sum, 1e-6, channel + ", FITS");
+            ExpectRelativelyNear(hdf5_flux, hdf5_stats[z].at(CARTA::StatsType::Sum) * flux_per_sum, 1e-6, channel + ", HDF5");
             ExpectRelativelyNear(hdf5_flux, fits_flux, 1e-5, channel);
         } else {
             EXPECT_TRUE(std::isnan(fits_flux)) << channel;
             EXPECT_TRUE(std::isnan(hdf5_flux)) << channel << ", value " << hdf5_flux;
-        }
-        if (unit == "Jy/pixel") {
-            // Flux density in Jy/pixel is the sum
-            ExpectRelativelyNear(hdf5_flux, fits_sum, 1e-5, channel);
         }
     }
 }

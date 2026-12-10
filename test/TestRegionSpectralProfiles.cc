@@ -326,7 +326,8 @@ public:
 };
 
 TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
-    auto [unit, has_beam, has_flux] = GetParam();
+    auto [unit, has_beam, flux_per_sum] = GetParam();
+    bool has_flux = std::isfinite(flux_per_sum);
     auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam);
     auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam);
 
@@ -355,14 +356,13 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
         auto channel = fmt::format("channel {}", z);
         ExpectRelativelyNear(hdf5_sum[z], fits_sum[z], 1e-6, channel);
         if (has_flux) {
+            // Each format against the expected conversion, and against each other
+            ExpectRelativelyNear(fits_flux[z], fits_sum[z] * flux_per_sum, 1e-6, channel + ", FITS");
+            ExpectRelativelyNear(hdf5_flux[z], hdf5_sum[z] * flux_per_sum, 1e-6, channel + ", HDF5");
             ExpectRelativelyNear(hdf5_flux[z], fits_flux[z], 1e-6, channel);
         } else {
             EXPECT_TRUE(std::isnan(fits_flux[z])) << channel;
             EXPECT_TRUE(std::isnan(hdf5_flux[z])) << channel << ", value " << hdf5_flux[z];
-        }
-        if (unit == "Jy/pixel") {
-            // Flux density in Jy/pixel is the sum
-            ExpectRelativelyNear(hdf5_flux[z], fits_sum[z], 1e-6, channel);
         }
     }
 }
