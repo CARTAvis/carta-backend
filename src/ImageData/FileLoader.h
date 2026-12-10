@@ -9,7 +9,9 @@
 
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <casacore/casa/Utilities/DataType.h>
@@ -209,8 +211,11 @@ protected:
     virtual void LoadStats3DHist();
     virtual void LoadStats3DPercent();
 
-    // Basic flux density calculation
-    double CalculateBeamArea();
+    // Flux density of a sum of 1, so that flux density = sum * factor. The factor follows the image unit, as in
+    // ComputeFluxDensity. It is NaN when the unit is not supported, or when the image has a beam per channel.
+    double FluxDensityFactor();
+    double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
+    std::once_flag _flux_density_factor_flag;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;

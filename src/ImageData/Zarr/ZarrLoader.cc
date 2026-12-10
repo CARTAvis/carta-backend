@@ -162,8 +162,9 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         return false;
     }
     const auto channels = static_cast<std::size_t>(range.to - range.from + 1);
-    const double beam_area = CalculateBeamArea();
-    const bool has_flux = !std::isnan(beam_area);
+    // NaN when the image unit gives no flux density
+    const double flux_factor = FluxDensityFactor();
+    const bool has_flux = !std::isnan(flux_factor);
 
     const RegionSpectralKey key(origin, mask_shape, range);
     auto& pace = [&]() -> RegionSpectralPace& {
@@ -252,7 +253,7 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 sigma[z] = n > 1.0 ? std::sqrt(counted.sum_sq_dev / (n - 1.0)) : 0.0;
                 extrema[z] = std::abs(counted.min) > std::abs(counted.max) ? counted.min : counted.max;
                 if (flux_density) {
-                    (*flux_density)[z] = counted.sum / beam_area;
+                    (*flux_density)[z] = counted.sum * flux_factor;
                 }
             }
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);

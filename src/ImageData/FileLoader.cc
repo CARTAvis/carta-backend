@@ -11,6 +11,7 @@
 #include <casacore/images/Images/SubImage.h>
 #include <casacore/lattices/Lattices/MaskedLatticeIterator.h>
 
+#include "ImageStats/StatsCalculator.h"
 #include "Logger/Logger.h"
 #include "Util/File.h"
 #include "Util/Nan.h"
@@ -783,8 +784,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                 LoadStats2DPercent();
             }
 
-            double beam_area = CalculateBeamArea();
-            bool has_flux = !std::isnan(beam_area);
+            double flux_factor = FluxDensityFactor();
             int image_plane_size = _dims.width * _dims.height;
 
             // If we loaded all the 2D stats successfully, assume all channel stats are valid
@@ -803,9 +803,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                         stats[CARTA::StatsType::Sigma] = sqrt((sum_sq - (sum * sum / num_pixels)) / (num_pixels - 1));
                         stats[CARTA::StatsType::RMS] = sqrt(sum_sq / num_pixels);
                         stats[CARTA::StatsType::Extrema] = (abs(min) > abs(max) ? min : max);
-                        if (has_flux) {
-                            stats[CARTA::StatsType::FluxDensity] = sum / beam_area;
-                        }
+                        stats[CARTA::StatsType::FluxDensity] = num_pixels > 0 ? sum * flux_factor : DOUBLE_NAN;
 
                         _z_stats[s][z].full = true;
                     }
@@ -829,8 +827,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                 LoadStats3DPercent();
             }
 
-            double beam_area = CalculateBeamArea();
-            bool has_flux = !std::isnan(beam_area);
+            double flux_factor = FluxDensityFactor();
             int image_cube_size = _dims.width * _dims.height * _dims.depth;
 
             // If we loaded all the 3D stats successfully, assume all cube stats are valid
@@ -848,9 +845,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                     stats[CARTA::StatsType::Sigma] = sqrt((sum_sq - (sum * sum / num_pixels)) / (num_pixels - 1));
                     stats[CARTA::StatsType::RMS] = sqrt(sum_sq / num_pixels);
                     stats[CARTA::StatsType::Extrema] = (abs(min) > abs(max) ? min : max);
-                    if (has_flux) {
-                        stats[CARTA::StatsType::FluxDensity] = sum / beam_area;
-                    }
+                    stats[CARTA::StatsType::FluxDensity] = num_pixels > 0 ? sum * flux_factor : DOUBLE_NAN;
 
                     _cube_stats[s].full = true;
                 }
@@ -909,21 +904,22 @@ std::string FileLoader::GetFileName() {
     return _filename;
 }
 
-double FileLoader::CalculateBeamArea() {
-    auto image = GetImage();
-    if (!image) {
-        return DOUBLE_NAN;
-    }
-
-    auto& info = image->imageInfo();
-
-    CloseImageIfUpdated();
-
-    if (!info.hasSingleBeam() || !_coord_sys->hasDirectionCoordinate()) {
-        return DOUBLE_NAN;
-    }
-
-    return info.getBeamAreaInPixels(-1, -1, _coord_sys->directionCoordinate());
+double FileLoader::FluxDensityFactor() {
+    // Not under the image mutex in Hdf5Loader::GetRegionSpectralData, so it does not close the image
+    std::call_once(_flux_density_factor_flag, [&]() {
+        try {
+            auto image = GetImage();
+            std::vector<double> result;
+            // One factor for all channels needs one beam
+            if (image && !image->imageInfo().hasMultipleBeams() && ComputeFluxDensityFromSum(*image, {1.0}, {1.0}, result) &&
+                result.size() == 1) {
+                _flux_density_factor = result[0];
+            }
+        } catch (const casacore::AipsError& err) {
+            spdlog::warn("Cannot compute flux density factor: {}", err.getMesg());
+        }
+    });
+    return _flux_density_factor;
 }
 
 bool FileLoader::GetStokesTypeIndex(const CARTA::PolarizationType& stokes_type, int& stokes_index) {
