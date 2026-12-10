@@ -197,7 +197,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
 
             success = true; // if any regions were set
         } else {
-            error.append(props.state.type == CARTA::RegionType::ANNULUS
+            error.append((props.state.type == CARTA::RegionType::ANNULUS || props.state.type == CARTA::RegionType::ANNANNULUS)
                              ? "Invalid annulus geometry: axes must be positive and finite, with inner axes strictly inside outer axes and "
                                "identical axis ratios.\n"
                              : "Imported region has invalid geometry.\n");

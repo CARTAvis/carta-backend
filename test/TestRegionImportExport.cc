@@ -5,6 +5,7 @@
 */
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <cmath>
@@ -365,11 +366,6 @@ TEST(AnnulusExportTest, WorldGeometryPreservesRotationAndReflection) {
                 auto original = source_importer.GetRegions(error), imported = target_importer.GetRegions(error);
                 ASSERT_EQ(original.size(), 1) << error;
                 ASSERT_EQ(imported.size(), 1) << error;
-                if (crtf) {
-                    EXPECT_FLOAT_EQ(original[0].state.rotation, 0.0);
-                    EXPECT_FLOAT_EQ(imported[0].state.rotation, 0.0);
-                    continue;
-                }
                 auto reference_region = std::make_shared<Region>(original[0].state, source);
                 Region target_region(imported[0].state, target);
                 const auto matched = SelectedPixels(*reference_region, 1, target, shape);
@@ -412,7 +408,9 @@ TEST(AnnulusExportTest, WorldCircleWithRectangularPixels) {
     CrtfImporter imported(csys, 0, contents, false);
     auto roundtrip = imported.GetRegions(error);
     ASSERT_EQ(roundtrip.size(), 1) << error;
-    EXPECT_FLOAT_EQ(roundtrip[0].state.rotation, 0.0);
+    EXPECT_NEAR(std::fmod(roundtrip[0].state.rotation, 180), 90, 1e-3);
+    Region crtf_region(roundtrip[0].state, csys);
+    EXPECT_EQ(SelectedPixels(crtf_region, 0, csys, shape), SelectedPixels(*region, 0, csys, shape));
     for (int axis = 1; axis <= 2; ++axis) {
         EXPECT_NEAR(roundtrip[0].state.control_points[axis].x(), original[0].state.control_points[axis].x(), 1e-4);
         EXPECT_NEAR(roundtrip[0].state.control_points[axis].y(), original[0].state.control_points[axis].y(), 1e-4);
@@ -434,6 +432,93 @@ TEST(AnnulusExportTest, WorldCircleWithRectangularPixels) {
     auto ds9_lc = ds9_region.GetLCRegion(0, csys, shape);
     ASSERT_TRUE(ds9_lc);
     EXPECT_EQ(ds9_lc->boundingBox().length(), lc->boundingBox().length());
+}
+
+// A sky circle on 2' x 1' pixels is an ellipse in pixels: CRTF must keep its angle, as DS9 import does.
+TEST(AnnulusExportTest, CrtfWorldAnnulusKeepsThePixelAngle) {
+    for (double angle : {0.0, 30.0}) {
+        SCOPED_TRACE(angle);
+        auto csys = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
+        auto increments = csys->increment();
+        increments(0) *= 2;
+        ASSERT_TRUE(csys->setIncrement(increments));
+        auto reference = csys->referencePixel();
+        reference(0) = reference(1) = 10;
+        ASSERT_TRUE(csys->setReferencePixel(reference));
+        casacore::Matrix<casacore::Double> transform(2, 2);
+        const double radians = angle * M_PI / 180.0;
+        transform(0, 0) = transform(1, 1) = std::cos(radians);
+        transform(0, 1) = -std::sin(radians);
+        transform(1, 0) = std::sin(radians);
+        ASSERT_TRUE(csys->setLinearTransform(transform));
+        const casacore::IPosition shape(2, 20, 20);
+
+        std::string error;
+        CrtfImporter crtf(csys, 0, "annulus[[0deg,0deg],[120arcsec,360arcsec]] coord=J2000", false);
+        auto crtf_regions = crtf.GetRegions(error);
+        ASSERT_EQ(crtf_regions.size(), 1) << error;
+        Ds9Importer ds9(csys, 0, "fk5\nannulus(0,0,120\",360\")", false);
+        auto ds9_regions = ds9.GetRegions(error);
+        ASSERT_EQ(ds9_regions.size(), 1) << error;
+
+        const auto& imported = crtf_regions[0].state;
+        const auto& expected = ds9_regions[0].state;
+        EXPECT_NEAR(std::fmod(imported.rotation, 180), std::fmod(expected.rotation, 180), 1e-3);
+        EXPECT_NEAR(std::fmod(imported.rotation, 180), 90 + angle, 1e-3);
+        for (int axis = 1; axis <= 2; ++axis) {
+            EXPECT_NEAR(imported.control_points[axis].x(), expected.control_points[axis].x(), 1e-4);
+            EXPECT_NEAR(imported.control_points[axis].y(), expected.control_points[axis].y(), 1e-4);
+        }
+        Region crtf_region(imported, csys), ds9_region(expected, csys);
+        const auto selected = SelectedPixels(crtf_region, 0, csys, shape);
+        EXPECT_FALSE(selected.empty());
+        EXPECT_EQ(selected, SelectedPixels(ds9_region, 0, csys, shape));
+    }
+}
+
+// A circle drawn away from the reference pixel is stretched by 1 - cos(distance) on the sky; CRTF takes it within 1%.
+TEST(AnnulusExportTest, CrtfWorldExportTakesProjectedCircles) {
+    for (const auto projection : {casacore::Projection::TAN, casacore::Projection::SIN}) {
+        casacore::Matrix<casacore::Double> xform(2, 2, 0.0);
+        xform(0, 0) = xform(1, 1) = 1;
+        const double arcmin = M_PI / 180.0 / 60.0;
+        casacore::DirectionCoordinate direction(
+            casacore::MDirection::J2000, casacore::Projection(projection), 0, 0, -arcmin, arcmin, xform, 0, 0);
+        auto csys = std::make_shared<casacore::CoordinateSystem>();
+        csys->addCoordinate(direction);
+        const casacore::IPosition shape(2, 700, 700);
+        for (double degrees : {0.0, 3.0, 5.0, 10.0}) {
+            SCOPED_TRACE(fmt::format("projection {} at {} deg", static_cast<int>(projection), degrees));
+            const float center_y = degrees * 60;
+            auto region = std::make_shared<Region>(
+                RegionState(0, CARTA::ANNULUS, {Message::Point(0, center_y), Message::Point(20, 20), Message::Point(10, 10)}, 0), csys);
+            CrtfExporter crtf(csys, shape, -1);
+            RegionExporter& exporter = crtf;
+            std::string error;
+            CARTA::RegionStyle style;
+            style.set_color("green");
+            const bool added = exporter.AddRegion(0, region, style, false, &error);
+            if (degrees >= 10.0) {
+                EXPECT_FALSE(added);
+                EXPECT_THAT(error, testing::HasSubstr("its axes differ by 1.5%"));
+                continue;
+            }
+            ASSERT_TRUE(added) << error;
+            CARTA::ExportRegionAck ack;
+            exporter.ExportRegions("", error, ack);
+            ASSERT_TRUE(ack.success()) << ack.message();
+            std::string contents;
+            for (const auto& line : ack.contents())
+                contents += line;
+            CrtfImporter importer(csys, 0, contents, false);
+            auto regions = importer.GetRegions(error);
+            ASSERT_EQ(regions.size(), 1) << error << contents;
+            const auto& state = regions[0].state;
+            EXPECT_NEAR(state.control_points[0].y(), center_y, 1e-3);
+            EXPECT_NEAR(std::sqrt(state.control_points[1].x() * state.control_points[1].y()), 20, 0.05);
+            EXPECT_NEAR(std::sqrt(state.control_points[2].x() * state.control_points[2].y()), 10, 0.025);
+        }
+    }
 }
 
 TEST(AnnulusExportTest, MatchedPixelRoundtripPreservesCenter) {
@@ -1061,8 +1146,8 @@ TEST_F(RegionImportExportTest, TestDs9AnnulusExportImport) {
     CARTA::ExportRegionAck crtf_export_ack;
     region_handler.ExportRegion(file_id, frame0, CARTA::CRTF, CARTA::WORLD, region_style_map, filename, overwrite, crtf_export_ack);
     ASSERT_FALSE(crtf_export_ack.success());
-    EXPECT_THAT(
-        crtf_export_ack.message(), testing::HasSubstr("Region 1: Ellipse annulus is not supported in CRTF. Please save as DS9 format."));
+    EXPECT_THAT(crtf_export_ack.message(), testing::HasSubstr("Region 1: Ellipse annulus is not supported in CRTF: its axes differ by"));
+    EXPECT_THAT(crtf_export_ack.message(), testing::HasSubstr("Please save as DS9 format."));
 }
 
 TEST_F(RegionImportExportTest, TestDs9AnnotationAnnulusImport) {
@@ -1122,6 +1207,69 @@ TEST_F(RegionImportExportTest, TestDs9AnnulusAxisRoundingIsNormalized) {
     ASSERT_EQ(region_state.control_points.size(), 3);
     EXPECT_NEAR(region_state.control_points[2].x() / region_state.control_points[2].y(), 0.5, 1e-5);
     EXPECT_NEAR(region_state.control_points[2].x() * region_state.control_points[2].y(), 5.01 * 10.0, 1e-4);
+    EXPECT_THAT(import_ack.message(), testing::HasSubstr("inner axes changed"));
+}
+
+TEST_F(RegionImportExportTest, TestDs9AnnulusAxisChangeIsReportedBeyondRounding) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    carta::RegionHandler handler;
+    CARTA::ImportRegionAck ack;
+    handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\nellipse(20,20,4,2,8,4.03)\n", false, ack);
+    ASSERT_EQ(ack.regions_size(), 1) << ack.message();
+    EXPECT_THAT(ack.message(), testing::HasSubstr("Elliptical annulus inner axes changed to (3.98"));
+
+    CARTA::ImportRegionAck rounded_ack;
+    handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\nellipse(20,20,4,2,8,4.0001)\n", false, rounded_ack);
+    ASSERT_EQ(rounded_ack.regions_size(), 1) << rounded_ack.message();
+    EXPECT_EQ(rounded_ack.message(), "");
+}
+
+TEST_F(RegionImportExportTest, TestDs9AnnulusRingCountIsRejected) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const std::string line : {"annulus(20,20,2,8,n=3)", "ellipse(20,20,4,2,8,4,n=3)", "ellipse(20,20,8,4,n=3)"}) {
+        SCOPED_TRACE(line);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, ack);
+        EXPECT_FALSE(ack.success());
+        EXPECT_EQ(ack.regions_size(), 0);
+        EXPECT_THAT(ack.message(), testing::HasSubstr("multiple rings and n= are not supported"));
+        EXPECT_THAT(ack.message(), testing::Not(testing::HasSubstr("Invalid DS9 region syntax")));
+    }
+}
+
+TEST_F(RegionImportExportTest, TestInvalidAnnotationAnnulusImportReportsReason) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    carta::RegionHandler handler;
+    CARTA::ImportRegionAck ack;
+    handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n# annulus(5,5,2,2)\n", false, ack);
+    EXPECT_FALSE(ack.success());
+    EXPECT_THAT(ack.message(), testing::HasSubstr("Invalid annulus geometry"));
+}
+
+TEST_F(RegionImportExportTest, TestCrtfPixelAnnulusExportKeepsCloseRadiiApart) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, CARTA::ANNULUS, {5, 5, 2.00002, 2.00002, 1.99998, 1.99998}, 0, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> styles{{region_id, GetRegionStyle(CARTA::ANNULUS)}};
+    std::string filename;
+    CARTA::ExportRegionAck export_ack;
+    handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, styles, filename, false, export_ack);
+    ASSERT_TRUE(export_ack.success()) << export_ack.message();
+
+    std::vector<std::string> contents{export_ack.contents().begin(), export_ack.contents().end()};
+    CARTA::ImportRegionAck import_ack;
+    handler.ImportRegion(0, frame, CARTA::CRTF, ConcatContents(contents), false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 1) << import_ack.message();
+    auto region_info = import_ack.regions().begin()->second;
+    const auto state = GetRegionState(0, region_info);
+    EXPECT_FLOAT_EQ(state.control_points[1].x(), 2.00002f);
+    EXPECT_FLOAT_EQ(state.control_points[2].x(), 1.99998f);
 }
 
 TEST_F(RegionImportExportTest, TestCrtfCircularAnnulusExport) {
@@ -1139,7 +1287,7 @@ TEST_F(RegionImportExportTest, TestCrtfCircularAnnulusExport) {
     CARTA::ExportRegionAck pixel_export_ack;
     region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_styles, filename, overwrite, pixel_export_ack);
     ASSERT_TRUE(pixel_export_ack.success()) << pixel_export_ack.message();
-    EXPECT_THAT(pixel_export_ack.contents().Get(1), testing::HasSubstr("annulus[[5.0000pix, 5.0000pix], [1.0000pix, 3.0000pix]]"));
+    EXPECT_THAT(pixel_export_ack.contents().Get(1), testing::HasSubstr("annulus[[5pix, 5pix], [1pix, 3pix]]"));
 
     std::vector<std::string> export_contents{pixel_export_ack.contents().begin(), pixel_export_ack.contents().end()};
     const auto contents_string = ConcatContents(export_contents);

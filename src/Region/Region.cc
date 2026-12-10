@@ -174,18 +174,16 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
                 try {
                     lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
                 } catch (const casacore::AipsError& err) {
-                    // If only an annulus hole is outside this lattice, it subtracts no image pixels.
+                    // Casacore refuses an empty ellipse. When the annulus hole holds no pixel centre of this lattice, inside or
+                    // outside the image, it subtracts no pixels, so the annulus is its outer ellipse.
                     const auto state = GetRegionState();
                     if ((state.type == CARTA::RegionType::ANNULUS || state.type == CARTA::RegionType::ANNANNULUS) &&
                         state.control_points.size() == 3) {
-                        const auto& hole = state.control_points[2];
-                        const double theta = state.rotation * M_PI / 180.0;
-                        const double extent_x = std::hypot(hole.y() * std::cos(theta), hole.x() * std::sin(theta));
-                        const double extent_y = std::hypot(hole.y() * std::sin(theta), hole.x() * std::cos(theta));
-                        const auto& center = state.control_points[0];
-                        const bool hole_outside = center.x() + extent_x < 0 || center.y() + extent_y < 0 ||
-                                                  center.x() - extent_x > image_shape(0) - 1 || center.y() - extent_y > image_shape(1) - 1;
-                        if (!hole_outside) {
+                        auto hole_state = state;
+                        hole_state.type = CARTA::RegionType::ELLIPSE;
+                        hole_state.control_points.erase(hole_state.control_points.begin() + 1);
+                        Region hole_region(hole_state, _coord_sys);
+                        if (hole_region.GetLCRegion(file_id, image_csys, image_shape, stokes_source, false)) {
                             if (report_error) {
                                 spdlog::warn("Annulus region construction failed: {}", err.getMesg());
                             }

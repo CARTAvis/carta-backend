@@ -124,6 +124,79 @@ TEST(AnnulusMaskTest, NonOverlappingHoleAndOuterEllipse) {
     EXPECT_FALSE(outside.GetLCRegion(0, csys, shape));
 }
 
+namespace {
+std::set<std::pair<int, int>> MaskPixels(
+    Region& region, int file_id, std::shared_ptr<casacore::CoordinateSystem> csys, const casacore::IPosition& shape) {
+    std::set<std::pair<int, int>> pixels;
+    auto lc = region.GetLCRegion(file_id, csys, shape);
+    if (!lc) {
+        return pixels;
+    }
+    auto mask = region.GetImageRegionMask(file_id);
+    const auto start = lc->boundingBox().start();
+    for (int y = 0; y < mask.shape()(1); ++y) {
+        for (int x = 0; x < mask.shape()(0); ++x) {
+            if (mask.getAt(casacore::IPosition(2, x, y))) {
+                pixels.emplace(x + start(0), y + start(1));
+            }
+        }
+    }
+    return pixels;
+}
+} // namespace
+
+// Casacore refuses an empty hole, so a hole that holds no pixel centre must leave the outer ellipse.
+TEST(AnnulusMaskTest, HoleWithoutPixelCentreSelectsTheOuterEllipse) {
+    auto csys = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
+    struct Case {
+        CARTA::Point center, outer, inner;
+        float rotation;
+        casacore::IPosition shape;
+        size_t pixels;
+    };
+    const std::vector<Case> cases{
+        {Message::Point(10.5, 10.5), Message::Point(2, 2), Message::Point(0.25, 0.25), 0, casacore::IPosition(2, 20, 20), 12},
+        {Message::Point(-10, -10), Message::Point(90, 15), Message::Point(30, 5), 45, casacore::IPosition(2, 100, 100), 3}};
+    for (const auto& c : cases) {
+        SCOPED_TRACE(c.center.x());
+        Region annulus(RegionState(0, CARTA::ANNULUS, {c.center, c.outer, c.inner}, c.rotation), csys);
+        Region outer(RegionState(0, CARTA::ELLIPSE, {c.center, c.outer}, c.rotation), csys);
+        const auto selected = MaskPixels(annulus, 0, csys, c.shape);
+        EXPECT_EQ(selected.size(), c.pixels);
+        EXPECT_EQ(selected, MaskPixels(outer, 0, csys, c.shape));
+    }
+}
+
+TEST(AnnulusMaskTest, MatchedHoleWithoutPixelCentreSelectsTheOuterEllipse) {
+    auto source = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
+    auto reference = source->referencePixel();
+    reference(0) = reference(1) = 10;
+    ASSERT_TRUE(source->setReferencePixel(reference));
+    auto shifted = std::make_shared<casacore::CoordinateSystem>(*source);
+    // The hole moves to (11.2, 10.7), still 0.36 pixels from the nearest pixel centre.
+    reference(0) = 10.7;
+    reference(1) = 10.2;
+    ASSERT_TRUE(shifted->setReferencePixel(reference));
+    auto rotated = std::make_shared<casacore::CoordinateSystem>(*source);
+    casacore::Matrix<casacore::Double> rotation(2, 2, 0.0);
+    rotation(0, 1) = -1;
+    rotation(1, 0) = 1;
+    ASSERT_TRUE(rotated->setLinearTransform(rotation));
+
+    const casacore::IPosition shape(2, 20, 20);
+    Region annulus(
+        RegionState(0, CARTA::ANNULUS, {Message::Point(10.5, 10.5), Message::Point(2, 2), Message::Point(0.25, 0.25)}, 0), source);
+    Region outer(RegionState(0, CARTA::ELLIPSE, {Message::Point(10.5, 10.5), Message::Point(2, 2)}, 0), source);
+    int file_id = 1;
+    for (const auto& target : {source, shifted, rotated}) {
+        SCOPED_TRACE(file_id);
+        const auto selected = MaskPixels(annulus, file_id, target, shape);
+        EXPECT_FALSE(selected.empty());
+        EXPECT_EQ(selected, MaskPixels(outer, file_id, target, shape));
+        ++file_id;
+    }
+}
+
 class RegionTest : public ::testing::Test {
 public:
     static bool SetRegion(carta::RegionHandler& region_handler, int file_id, int& region_id, CARTA::RegionType type,

@@ -148,7 +148,12 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
             region_state.rotation = std::stod(properties["textangle"]);
         }
     } else if (region_name == "ellipse") {
-        if (parameters.size() > 6) {
+        // DS9 n= asks for several rings, which an annulus region cannot hold.
+        if (properties.count("n")) {
+            _errors.append(
+                "Elliptical annulus syntax error: expected a center, exactly four radii, and an optional angle; multiple rings and n= "
+                "are not supported.\n");
+        } else if (parameters.size() > 6) {
             region_state = ImportAnnulusRegion(parameters, is_annotation);
         } else {
             region_state = ImportEllipseRegion(parameters, is_annotation);
@@ -156,7 +161,12 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     } else if (region_name == "circle") {
         region_state = ImportCircleRegion(parameters, is_annotation);
     } else if (region_name == "annulus") {
-        region_state = ImportAnnulusRegion(parameters, is_annotation);
+        if (properties.count("n")) {
+            _errors.append(
+                "Circular annulus syntax error: expected a center and exactly two radii; multiple rings and n= are not supported.\n");
+        } else {
+            region_state = ImportAnnulusRegion(parameters, is_annotation);
+        }
     } else if (region_name == "box" || region_name == "textbox") {
         region_state = ImportRectangleRegion(parameters, is_annotation);
     } else if (region_name == "line" || region_name == "polyline" || region_name == "polygon" || region_name == "segment") {
@@ -185,7 +195,8 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
         } else {
-            bool is_annulus = (region_name == "annulus") || ((region_name == "ellipse" || region_name == "box") && parameters.size() > 6);
+            bool is_annulus = (region_name == "annulus") || ((region_name == "ellipse" || region_name == "box") && parameters.size() > 6) ||
+                              (region_name == "ellipse" && properties.count("n"));
             if (!is_annulus) { // error already appended
                 _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
             }
@@ -440,10 +451,17 @@ RegionState Ds9Importer::ImportAnnulusRegion(std::vector<std::string>& parameter
             if (outer.x() > 0.0 && outer.y() > 0.0 && inner.x() > 0.0 && inner.y() > 0.0) {
                 const double outer_ratio = outer.x() / outer.y();
                 const double inner_ratio = inner.x() / inner.y();
-                if (std::abs(outer_ratio - inner_ratio) <= 1e-2 * std::max(outer_ratio, inner_ratio)) {
+                const double ratio_difference = std::abs(outer_ratio - inner_ratio) / std::max(outer_ratio, inner_ratio);
+                if (ratio_difference <= 1e-2) {
                     const double inner_area = inner.x() * inner.y();
                     control_points[2].set_x(std::sqrt(inner_area * outer_ratio));
                     control_points[2].set_y(std::sqrt(inner_area / outer_ratio));
+                    // Report a change above 0.1%: rounding in a written file changes the ratio far less.
+                    if (ratio_difference > 1e-3) {
+                        _errors.append(
+                            fmt::format("Elliptical annulus inner axes changed to ({:.6g}, {:.6g}) to match the outer axis ratio.\n",
+                                control_points[2].x(), control_points[2].y()));
+                    }
                 } else {
                     _errors.append("Elliptical annulus with different inner/outer axis ratios is not supported.\n");
                     return region_state;

@@ -503,19 +503,18 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
             casacore::IPosition keep_axes(2, 0, 1);
             casacore::IPosition region_shape(output_shape.keepAxes(keep_axes));
             casacore::LCPolygon outer(outer_x, outer_y, region_shape);
-            double inner_min_x(inner_x[0]), inner_max_x(inner_x[0]), inner_min_y(inner_y[0]), inner_max_y(inner_y[0]);
-            for (size_t i = 1; i < inner_x.size(); ++i) {
-                inner_min_x = std::min(inner_min_x, inner_x[i]);
-                inner_max_x = std::max(inner_max_x, inner_x[i]);
-                inner_min_y = std::min(inner_min_y, inner_y[i]);
-                inner_max_y = std::max(inner_max_y, inner_y[i]);
+            std::unique_ptr<casacore::LCPolygon> inner;
+            try {
+                inner.reset(new casacore::LCPolygon(inner_x, inner_y, region_shape));
+            } catch (const casacore::AipsError&) {
+                // Casacore refuses an empty polygon. A hole that holds no pixel centre of this image, inside or outside it,
+                // subtracts no pixels.
             }
-            if (inner_max_x < 0 || inner_min_x > region_shape[0] - 1 || inner_max_y < 0 || inner_min_y > region_shape[1] - 1) {
-                lc_region.reset(new casacore::LCPolygon(outer_x, outer_y, region_shape));
-                return lc_region;
+            if (inner) {
+                lc_region.reset(new casacore::LCDifference(outer, *inner));
+            } else {
+                lc_region.reset(new casacore::LCPolygon(outer));
             }
-            casacore::LCPolygon inner(inner_x, inner_y, region_shape);
-            lc_region.reset(new casacore::LCDifference(outer, inner));
         } catch (const casacore::AipsError& err) {
             spdlog::error("Cannot apply annulus to file {}: {}", file_id, err.getMesg());
         }
