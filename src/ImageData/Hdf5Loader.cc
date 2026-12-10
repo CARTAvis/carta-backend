@@ -7,7 +7,6 @@
 #include "Hdf5Loader.h"
 
 #include "../Logger/Logger.h"
-#include "ImageStats/StatsCalculator.h"
 #include "Util/Image.h"
 #include "Util/Nan.h"
 
@@ -299,7 +298,8 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     int width = mask_shape(0);
     int height = mask_shape(1);
     int depth = z_range.to - z_range.from + 1;
-    std::vector<double> flux_factors = FluxDensityFactors(z_range);
+    const auto& all_flux_factors = FluxDensityFactors();
+    std::vector<double> flux_factors(all_flux_factors.begin() + z_range.from, all_flux_factors.begin() + z_range.to + 1);
 
     if (_region_stats.find(region_stats_id) == _region_stats.end()) { // region stats never calculated
         _region_stats.emplace(
@@ -516,30 +516,6 @@ bool Hdf5Loader::GetChunk(
 
 bool Hdf5Loader::UseTileCache() const {
     return _layout == H5D_CHUNKED;
-}
-
-std::vector<double> Hdf5Loader::FluxDensityFactors(const AxisRange& z_range) {
-    // Returns the flux density of a sum of 1 for each channel in z_range, so that flux density = sum * factor.
-    // The factor follows the image unit, as in ComputeFluxDensity. It is NaN when the unit is not supported.
-    std::call_once(_flux_factors_flag, [&]() {
-        _flux_factors.assign(_dims.depth, DOUBLE_NAN);
-        auto image = GetImage();
-        if (!image) {
-            return;
-        }
-
-        // The index of each value is the channel index of its beam
-        std::vector<double> ones(_dims.depth, 1.0);
-        std::vector<double> result;
-        bool flux_ok = ComputeFluxDensityFromSum(*image, ones, ones, result);
-        CloseImageIfUpdated();
-
-        if (flux_ok && result.size() == _flux_factors.size()) {
-            _flux_factors = result;
-        }
-    });
-
-    return std::vector<double>(_flux_factors.begin() + z_range.from, _flux_factors.begin() + z_range.to + 1);
 }
 
 } // namespace carta

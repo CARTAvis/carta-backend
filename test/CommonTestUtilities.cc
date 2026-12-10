@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <algorithm>
 #include <functional>
 #include <stdexcept>
 
@@ -53,6 +54,28 @@ fs::path MixedImages() {
 
 fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
+}
+
+fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit) {
+    std::string name = unit;
+    std::replace(name.begin(), name.end(), '/', '_');
+    auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());
+    auto copy_path = TestRoot() / "data" / "generated" / file_name;
+    fs::copy_file(image_path, copy_path, fs::copy_options::overwrite_existing);
+
+    if (image_path.extension() == ".fits") {
+        fitsfile* fptr;
+        int status(0);
+        fits_open_file(&fptr, copy_path.c_str(), READWRITE, &status);
+        fits_update_key(fptr, TSTRING, "BUNIT", (void*)unit.c_str(), nullptr, &status);
+        fits_close_file(fptr, &status);
+        EXPECT_EQ(status, 0);
+    } else {
+        H5::H5File file(copy_path, H5F_ACC_RDWR);
+        auto attribute = file.openGroup("0").openAttribute("BUNIT");
+        attribute.write(attribute.getStrType(), H5std_string(unit));
+    }
+    return copy_path;
 }
 
 float DataReader::ReadPointXY(hsize_t x, hsize_t y, hsize_t channel, hsize_t stokes) {

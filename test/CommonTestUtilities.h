@@ -31,6 +31,9 @@ fs::path Hdf5Images();
 fs::path MixedImages();
 fs::path Issues(std::string issue);
 
+// Copies a FITS or HDF5 image to the generated folder and sets its BUNIT to `unit`. Returns the path of the copy.
+fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit);
+
 class DataReader {
 public:
     virtual std::vector<float> ReadRegion(std::vector<hsize_t> start, std::vector<hsize_t> end) = 0;

@@ -8,6 +8,7 @@
 #define CARTA_SRC_IMAGEDATA_FILELOADER_H_
 
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <casacore/casa/Utilities/DataType.h>
@@ -201,8 +202,11 @@ protected:
     virtual void LoadStats3DHist();
     virtual void LoadStats3DPercent();
 
-    // Basic flux density calculation
-    double CalculateBeamArea();
+    // Flux density of a sum of 1 for each channel, so that flux density = sum * factor.
+    // The factor follows the image unit, as in ComputeFluxDensity. It is NaN when the unit is not supported.
+    const std::vector<double>& FluxDensityFactors();
+    std::vector<double> _flux_density_factors;
+    std::once_flag _flux_density_factors_flag;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;

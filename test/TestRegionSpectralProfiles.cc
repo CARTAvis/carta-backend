@@ -312,28 +312,6 @@ INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfil
 // The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
 class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
 public:
-    // Copies the image to the generated folder and sets its BUNIT to `unit`
-    static fs::path CopyWithUnit(const fs::path& image_path, const std::string& unit) {
-        std::string name = unit;
-        std::replace(name.begin(), name.end(), '/', '_');
-        auto copy_path = TestRoot() / "data" / "generated" / fmt::format("flux_{}{}", name, image_path.extension().string());
-        fs::copy_file(image_path, copy_path, fs::copy_options::overwrite_existing);
-
-        if (image_path.extension() == ".fits") {
-            fitsfile* fptr;
-            int status(0);
-            fits_open_file(&fptr, copy_path.c_str(), READWRITE, &status);
-            fits_update_key(fptr, TSTRING, "BUNIT", (void*)unit.c_str(), nullptr, &status);
-            fits_close_file(fptr, &status);
-            EXPECT_EQ(status, 0);
-        } else {
-            H5::H5File file(copy_path, H5F_ACC_RDWR);
-            auto attribute = file.openGroup("0").openAttribute("BUNIT");
-            attribute.write(attribute.getStrType(), H5std_string(unit));
-        }
-        return copy_path;
-    }
-
     static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
         std::map<CARTA::StatsType, std::vector<double>> profiles;
         // Box with corners (2, 2) and (5, 5)
@@ -349,8 +327,8 @@ public:
 
 TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
     auto unit = GetParam();
-    auto fits_path = CopyWithUnit(FitsImages() / "noise_iquv.fits", unit);
-    auto hdf5_path = CopyWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit);
+    auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit);
+    auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit);
 
     // Only the HDF5 image reads the profile of a 4 x 4 box through the loader
     auto hdf5_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(hdf5_path), "0");
