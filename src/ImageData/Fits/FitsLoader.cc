@@ -604,13 +604,13 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const auto thread = std::this_thread::get_id();
     const long previous_read = state.reads.count(thread) ? state.reads[thread].first : -1;
 
-    // The pixels of the region in one row of the bounding box are together in the file, and the rows are an image width
-    // apart. One read from the first pixel to the last is fastest when that is little more than the region, because many
-    // small reads of one file slow each other down. Otherwise read each row on its own, to read less from the disk.
-    const size_t span_bytes = (size_t)(last_pixel - first_pixel + 1) * sizeof(uint32_t);
-    const bool read_rows = (height > 1) && (width * 2 < image_width) && (span_bytes > 256 * 1024);
-    const size_t box_pixels = read_rows ? (size_t)width * height : (size_t)(last_pixel - first_pixel + 1);
-    const size_t row_step = read_rows ? width : image_width;
+    // The rows of the bounding box are an image width apart in the file. Read several rows in one read, with the pixels
+    // between them, and keep the pixels of the box: a read for each row is much slower, with a cold or a warm file cache.
+    // A read has a limit, so that a narrow region in a wide image does not need a buffer as large as its rows.
+    const size_t box_pixels = (size_t)width * height;
+    const size_t max_read_pixels = 1024 * 1024;
+    const int rows_per_read = (width == image_width) ? height : std::clamp((int)(max_read_pixels / image_width), 1, height);
+    const size_t read_pixels = (width == image_width) ? 0 : (size_t)(rows_per_read - 1) * image_width + width;
     const casacore::Bool* mask_data = mask_array.data();
 
     auto& num_pixels = state.stats[CARTA::StatsType::NumPixels];
@@ -630,20 +630,23 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         bool ok(true);
 #pragma omp parallel reduction(&& : ok)
         {
-            std::vector<uint32_t> buffer(box_pixels);
+            std::vector<uint32_t> buffer(box_pixels), rows(read_pixels);
 #pragma omp for schedule(dynamic)
             for (size_t i = 0; i < count; ++i) {
                 const size_t z = first + i;
                 const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * sizeof(uint32_t);
-                if (read_rows) {
-                    for (int row = 0; row < height; ++row) {
-                        const ssize_t row_bytes = width * sizeof(uint32_t);
-                        ok = ok && (pread(_pixel_fd, &buffer[row * width], row_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) ==
-                                       row_bytes);
-                    }
-                } else {
+                if (width == image_width) {
                     const ssize_t box_bytes = box_pixels * sizeof(uint32_t);
                     ok = ok && (pread(_pixel_fd, buffer.data(), box_bytes, box_offset) == box_bytes);
+                } else {
+                    for (int row = 0; ok && (row < height); row += rows_per_read) {
+                        const int num_rows = std::min(rows_per_read, height - row);
+                        const ssize_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * sizeof(uint32_t);
+                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) == read_bytes;
+                        for (int i = 0; ok && (i < num_rows); ++i) {
+                            memcpy(&buffer[(size_t)(row + i) * width], &rows[(size_t)i * image_width], width * sizeof(uint32_t));
+                        }
+                    }
                 }
                 if (!ok) {
                     continue;
@@ -653,7 +656,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 double n(0), nans(0), total(0), total_sq(0);
                 double lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
                 for (int row = 0; row < height; ++row) {
-                    uint32_t* pixels = &buffer[row * row_step];
+                    uint32_t* pixels = &buffer[(size_t)row * width];
                     const casacore::Bool* in_region = mask_data + (size_t)row * width;
                     for (int column = 0; column < width; ++column) {
                         if (!in_region[column]) {
@@ -687,7 +690,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 const double average = total / n;
                 double total_sq_deviation(0);
                 for (int row = 0; row < height; ++row) {
-                    const uint32_t* pixels = &buffer[row * row_step];
+                    const uint32_t* pixels = &buffer[(size_t)row * width];
                     const casacore::Bool* in_region = mask_data + (size_t)row * width;
                     for (int column = 0; column < width; ++column) {
                         if (in_region[column]) {

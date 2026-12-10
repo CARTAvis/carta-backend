@@ -102,6 +102,37 @@ fs::path CopyFitsAsDouble(const fs::path& image_path) {
     return copy_path;
 }
 
+fs::path CopyFitsWithShape(const fs::path& image_path, int width, int height, int depth) {
+    auto copy_path =
+        TestRoot() / "data" / "generated" / fmt::format("{}_{}x{}x{}.fits", image_path.stem().string(), width, height, depth);
+    fs::remove(copy_path);
+
+    std::vector<LONGLONG> naxes = {width, height, depth};
+    std::vector<float> pixels((size_t)width * height * depth);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = std::sin(0.37 * i) + 1e-6 * i;
+    }
+
+    fitsfile* input(nullptr);
+    fitsfile* output(nullptr);
+    int status(0);
+    fits_open_diskfile(&input, image_path.c_str(), READONLY, &status);
+    fits_create_diskfile(&output, copy_path.c_str(), &status);
+    fits_copy_header(input, output, &status);
+    fits_resize_imgll(output, FLOAT_IMG, naxes.size(), naxes.data(), &status);
+    fits_write_img(output, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    EXPECT_EQ(status, 0);
+
+    int close_status(0);
+    if (input) {
+        fits_close_file(input, &close_status);
+    }
+    if (output) {
+        fits_close_file(output, &close_status);
+    }
+    return copy_path;
+}
+
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {
     auto name = FluxDensityCaseLabel(unit, keep_beam);
     auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());

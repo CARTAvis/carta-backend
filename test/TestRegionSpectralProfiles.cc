@@ -249,12 +249,18 @@ TEST_F(RegionSpectralProfileTest, PointPixelValueStatsMatchImageStatistics) {
 TEST_F(RegionSpectralProfileTest, FitsLoaderRegionStatsMatchImageStatistics) {
     // A FITS image with 32-bit pixels reads the profile of a region through its loader, which calculates the stats.
     // The same image with 64-bit pixels goes through casacore image statistics. The last image has a beam per channel.
+    // A polygon that is not a box, so that the mask leaves out pixels of the bounding box
+    std::vector<std::pair<fs::path, std::vector<float>>> cases;
     for (std::string image :
         {"noise_3d.fits", "10x10x2_nans.fits", "10x10x5x2.fits", "10x10x2x5.fits", "10x10x2x2_nans.fits", "small_perplanebeam.fits"}) {
-        auto loader_path = FitsImages() / image;
+        cases.push_back({FitsImages() / image, {1, 1, 8, 2, 6, 8, 2, 6}});
+    }
+    // A wide image and a tall region, which the loader reads in more than one part for each channel
+    cases.push_back({CopyFitsWithShape(FitsImages() / "noise_3d.fits", 2048, 600, 2), {100, 3, 900, 20, 700, 595, 150, 560}});
+
+    for (const auto& [loader_path, points] : cases) {
+        auto image = loader_path.filename().string();
         auto casacore_path = CopyFitsAsDouble(loader_path);
-        // A polygon that is not a box, so that the mask leaves out pixels of the bounding box
-        std::vector<float> points = {1, 1, 8, 2, 6, 8, 2, 6};
 
         auto loader_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(loader_path), "0");
         ASSERT_TRUE(loader_frame->UseLoaderSpectralData(casacore::IPosition(2, 8, 8))) << image;
