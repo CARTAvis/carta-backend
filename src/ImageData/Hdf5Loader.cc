@@ -298,12 +298,11 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     int width = mask_shape(0);
     int height = mask_shape(1);
     int depth = z_range.to - z_range.from + 1;
-    const auto& all_flux_factors = FluxDensityFactors();
-    std::vector<double> flux_factors(all_flux_factors.begin() + z_range.from, all_flux_factors.begin() + z_range.to + 1);
+    double flux_factor = FluxDensityFactor();
 
     if (_region_stats.find(region_stats_id) == _region_stats.end()) { // region stats never calculated
         _region_stats.emplace(
-            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth, true));
+            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth));
     } else if (!_region_stats[region_stats_id].IsValid(origin, mask_shape)) { // region stats expired
         _region_stats[region_stats_id].origin = origin;
         _region_stats[region_stats_id].shape = mask_shape;
@@ -358,7 +357,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
                 sigma[z] = num_pixels_z > 1 ? sqrt((sum_sq_z - (sum_z * sum_z / num_pixels_z)) / (num_pixels_z - 1)) : 0;
                 extrema[z] = (abs(min[z]) > abs(max[z]) ? min[z] : max[z]);
 
-                flux[z] = sum_z * flux_factors[z];
+                flux[z] = sum_z * flux_factor;
             } else {
                 // if there are no valid values, set all stats to NaN except the value and NaN counts
                 for (auto& kv : stats) {

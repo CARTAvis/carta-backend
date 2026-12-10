@@ -123,9 +123,9 @@ TEST_F(RegionStatsTest, TestFitsAnnotationRegionStats) {
     ASSERT_FALSE(ok);
 }
 
-// Image statistics of the same image, in FITS and in HDF5, with the unit set to the test parameter.
+// Image statistics of the same image, in FITS and in HDF5, with the unit and beam of the test parameter.
 // The FITS image goes through casacore. The HDF5 image uses the statistics stored in the file.
-class FluxDensityImageStatsTest : public ::testing::TestWithParam<std::string> {
+class FluxDensityImageStatsTest : public ::testing::TestWithParam<FluxDensityCase> {
 public:
     // Returns the FluxDensity and Sum image statistics of each channel of stokes I
     static std::vector<std::map<CARTA::StatsType, double>> ImageStats(const fs::path& image_path, bool uses_loader_stats) {
@@ -160,19 +160,18 @@ public:
 };
 
 TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
-    auto unit = GetParam();
-    auto fits_stats = ImageStats(CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit), false);
-    auto hdf5_stats = ImageStats(CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit), true);
+    auto [unit, has_beam, has_flux] = GetParam();
+    auto fits_stats = ImageStats(CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam), false);
+    auto hdf5_stats = ImageStats(CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam), true);
     ASSERT_EQ(fits_stats.size(), 5);
     ASSERT_EQ(hdf5_stats.size(), fits_stats.size());
 
-    bool supported_unit = (unit != "km/s");
     for (size_t z = 0; z < fits_stats.size(); ++z) {
         double fits_sum = fits_stats[z][CARTA::StatsType::Sum];
         double fits_flux = fits_stats[z][CARTA::StatsType::FluxDensity];
         double hdf5_flux = hdf5_stats[z][CARTA::StatsType::FluxDensity];
         EXPECT_NEAR(hdf5_stats[z][CARTA::StatsType::Sum], fits_sum, 1e-4 * std::max(1.0, std::fabs(fits_sum))) << "channel " << z;
-        if (supported_unit) {
+        if (has_flux) {
             ASSERT_TRUE(std::isfinite(fits_flux)) << "channel " << z;
             EXPECT_NEAR(hdf5_flux, fits_flux, 1e-4 * std::max(1.0, std::fabs(fits_flux))) << "channel " << z;
         } else {
@@ -186,9 +185,4 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(RegionStatsTest, FluxDensityImageStatsTest,
-    ::testing::Values("Jy/beam", "Jy/pixel", "Jy/arcsec2", "MJy/sr", "K", "km/s"), [](const ::testing::TestParamInfo<std::string>& info) {
-        std::string name = info.param;
-        std::replace(name.begin(), name.end(), '/', '_');
-        return name;
-    });
+INSTANTIATE_TEST_SUITE_P(RegionStatsTest, FluxDensityImageStatsTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);

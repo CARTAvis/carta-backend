@@ -31,8 +31,19 @@ fs::path Hdf5Images();
 fs::path MixedImages();
 fs::path Issues(std::string issue);
 
-// Copies a FITS or HDF5 image to the generated folder and sets its BUNIT to `unit`. Returns the path of the copy.
-fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit);
+// Copies a FITS or HDF5 image to the generated folder and sets its BUNIT to `unit`. Removes BMAJ, BMIN and BPA unless
+// `keep_beam`. Returns the path of the copy.
+fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam = true);
+
+// An image unit for flux density tests, whether the image keeps its beam, and whether flux density is defined
+struct FluxDensityCase {
+    std::string unit;
+    bool has_beam;
+    bool has_flux;
+};
+std::vector<FluxDensityCase> FluxDensityCases();
+void PrintTo(const FluxDensityCase& flux_case, std::ostream* os);
+std::string FluxDensityCaseName(const ::testing::TestParamInfo<FluxDensityCase>& info);
 
 class DataReader {
 public:

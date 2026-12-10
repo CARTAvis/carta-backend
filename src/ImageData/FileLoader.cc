@@ -771,7 +771,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                 LoadStats2DPercent();
             }
 
-            const auto& flux_factors = FluxDensityFactors();
+            double flux_factor = FluxDensityFactor();
             int image_plane_size = _dims.width * _dims.height;
 
             // If we loaded all the 2D stats successfully, assume all channel stats are valid
@@ -790,7 +790,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                         stats[CARTA::StatsType::Sigma] = sqrt((sum_sq - (sum * sum / num_pixels)) / (num_pixels - 1));
                         stats[CARTA::StatsType::RMS] = sqrt(sum_sq / num_pixels);
                         stats[CARTA::StatsType::Extrema] = (abs(min) > abs(max) ? min : max);
-                        stats[CARTA::StatsType::FluxDensity] = sum * flux_factors[z];
+                        stats[CARTA::StatsType::FluxDensity] = sum * flux_factor;
 
                         _z_stats[s][z].full = true;
                     }
@@ -814,8 +814,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                 LoadStats3DPercent();
             }
 
-            // As in ComputeFluxDensity for the whole cube, the cube uses the beam of the first channel
-            double flux_factor = FluxDensityFactors()[0];
+            double flux_factor = FluxDensityFactor();
             int image_cube_size = _dims.width * _dims.height * _dims.depth;
 
             // If we loaded all the 3D stats successfully, assume all cube stats are valid
@@ -892,26 +891,21 @@ std::string FileLoader::GetFileName() {
     return _filename;
 }
 
-const std::vector<double>& FileLoader::FluxDensityFactors() {
-    std::call_once(_flux_density_factors_flag, [&]() {
-        size_t depth = std::max<size_t>(_dims.depth, 1);
-        _flux_density_factors.assign(depth, DOUBLE_NAN);
-        auto image = GetImage();
-        if (!image) {
-            return;
+double FileLoader::FluxDensityFactor() {
+    std::call_once(_flux_density_factor_flag, [&]() {
+        _flux_density_factor = DOUBLE_NAN;
+        try {
+            auto image = GetImage();
+            std::vector<double> result;
+            if (image && ComputeFluxDensityFromSum(*image, {1.0}, {1.0}, result) && result.size() == 1) {
+                _flux_density_factor = result[0];
+            }
+        } catch (const casacore::AipsError& err) {
+            spdlog::warn("Cannot compute flux density factor: {}", err.getMesg());
         }
-
-        // The index of each value is the channel index of its beam
-        std::vector<double> ones(depth, 1.0);
-        std::vector<double> result;
-        bool flux_ok = ComputeFluxDensityFromSum(*image, ones, ones, result);
         CloseImageIfUpdated();
-
-        if (flux_ok && result.size() == depth) {
-            _flux_density_factors = result;
-        }
     });
-    return _flux_density_factors;
+    return _flux_density_factor;
 }
 
 bool FileLoader::GetStokesTypeIndex(const CARTA::PolarizationType& stokes_type, int& stokes_index) {

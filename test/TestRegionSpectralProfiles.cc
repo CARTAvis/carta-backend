@@ -308,9 +308,9 @@ TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileAfterQProfileFollowsRegi
 INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfileTest, ::testing::Values("fits", "hdf5"),
     [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
 
-// The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit set to the test parameter.
+// The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit and beam of the test parameter.
 // The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
-class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
+class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<FluxDensityCase> {
 public:
     static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
         std::map<CARTA::StatsType, std::vector<double>> profiles;
@@ -326,9 +326,9 @@ public:
 };
 
 TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
-    auto unit = GetParam();
-    auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit);
-    auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit);
+    auto [unit, has_beam, has_flux] = GetParam();
+    auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam);
+    auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam);
 
     // Only the HDF5 image reads the profile of a 4 x 4 box through the loader
     auto hdf5_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(hdf5_path), "0");
@@ -345,9 +345,8 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
     ASSERT_EQ(fits_flux.size(), 5);
     ASSERT_EQ(hdf5_flux.size(), fits_flux.size());
 
-    bool supported_unit = (unit != "km/s");
     for (size_t z = 0; z < fits_flux.size(); ++z) {
-        if (supported_unit) {
+        if (has_flux) {
             ASSERT_TRUE(std::isfinite(fits_flux[z])) << "channel " << z;
             EXPECT_NEAR(hdf5_flux[z], fits_flux[z], 1e-5 * std::max(1.0, std::fabs(fits_flux[z]))) << "channel " << z;
         } else {
@@ -362,9 +361,5 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, FluxDensitySpectralProfileTest,
-    ::testing::Values("Jy/beam", "Jy/pixel", "Jy/arcsec2", "MJy/sr", "K", "km/s"), [](const ::testing::TestParamInfo<std::string>& info) {
-        std::string name = info.param;
-        std::replace(name.begin(), name.end(), '/', '_');
-        return name;
-    });
+INSTANTIATE_TEST_SUITE_P(
+    RegionSpectralProfileTest, FluxDensitySpectralProfileTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);

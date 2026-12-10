@@ -202,11 +202,11 @@ protected:
     virtual void LoadStats3DHist();
     virtual void LoadStats3DPercent();
 
-    // Flux density of a sum of 1 for each channel, so that flux density = sum * factor.
-    // The factor follows the image unit, as in ComputeFluxDensity. It is NaN when the unit is not supported.
-    const std::vector<double>& FluxDensityFactors();
-    std::vector<double> _flux_density_factors;
-    std::once_flag _flux_density_factors_flag;
+    // Flux density of a sum of 1, so that flux density = sum * factor. The factor follows the image unit, as in
+    // ComputeFluxDensity, with the beam of the first channel. It is NaN when the unit is not supported.
+    double FluxDensityFactor();
+    double _flux_density_factor;
+    std::once_flag _flux_density_factor_flag;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;
