@@ -359,8 +359,14 @@ RegionState CrtfImporter::ImportAnnulus(std::vector<std::string>& parameters, st
             return region_state;
         }
         std::vector<CARTA::Point> control_points{Message::Point(pixel_center), outer, inner};
-        // CRTF annuli have no position angle.
-        region_state = RegionState(_file_id, CARTA::RegionType::ANNULUS, control_points, 0.0);
+        // A CRTF annulus is circular on the sky. On non-square or rotated pixels it is an ellipse in pixels, whose angle the
+        // conversion gives; a ring that stays circular in pixels has no angle.
+        if (IsApproximatelyCircular(outer.x(), outer.y())) {
+            rotation = 0.0;
+        } else if (rotation < 0.0) {
+            rotation += 360.0;
+        }
+        region_state = RegionState(_file_id, CARTA::RegionType::ANNULUS, control_points, rotation);
     } catch (const casacore::AipsError& err) {
         spdlog::error("annulus import error: {}", err.getMesg());
         _errors.append("annulus parameters invalid.\n");

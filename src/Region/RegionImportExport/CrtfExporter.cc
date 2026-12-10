@@ -51,7 +51,7 @@ bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::Regio
         const auto& outer = region_state.control_points[1];
         const auto& inner = region_state.control_points[2];
         std::string file_line =
-            fmt::format("annulus[[{:.4f}pix, {:.4f}pix], [{:.4f}pix, {:.4f}pix]]", center.x(), center.y(), inner.x(), outer.x());
+            fmt::format("annulus[[{:.9g}pix, {:.9g}pix], [{:.9g}pix, {:.9g}pix]]", center.x(), center.y(), inner.x(), outer.x());
         if (region_state.type == CARTA::ANNANNULUS) {
             file_line = "ann " + file_line;
         }
@@ -324,14 +324,25 @@ bool CrtfExporter::GetAnnRegion(CARTA::RegionType region_type, const std::vector
                 auto inner_y = control_points[5];
                 outer_y.convert(outer_x.getUnit());
                 inner_y.convert(inner_x.getUnit());
-                if (!IsApproximatelyCircular(outer_x.getValue(), outer_y.getValue()) ||
-                    !IsApproximatelyCircular(inner_x.getValue(), inner_y.getValue())) {
-                    error = "Ellipse annulus is not supported in CRTF. Please save as DS9 format.";
+                // The projection stretches a circle drawn away from the reference pixel, by 1 - cos(distance) on TAN and SIN
+                // images. Write such a ring as a circle of the same area while its sky axes differ by less than 1%. Pixel axes
+                // keep the 0.1% tolerance of a circle drawn in the viewer.
+                const double circle_tolerance = outer_x.getUnit() == "pix" ? 1e-3 : 1e-2;
+                const auto axis_difference = [](const casacore::Quantity& first, const casacore::Quantity& second) {
+                    const double larger = std::max(first.getValue(), second.getValue());
+                    return larger > 0 ? std::abs(first.getValue() - second.getValue()) / larger : INFINITY;
+                };
+                const double difference = std::max(axis_difference(outer_x, outer_y), axis_difference(inner_x, inner_y));
+                if (!(difference < circle_tolerance)) {
+                    error = fmt::format("Ellipse annulus is not supported in CRTF: its axes differ by {:.2g}%. Please save as DS9 format.",
+                        difference * 100);
                     spdlog::warn("Elliptical annulus regions are not supported in CRTF format");
                     return false;
                 }
-                ann_region = new casa::AnnAnnulus(
-                    control_points[0], control_points[1], inner_x, outer_x, *_coord_sys, _image_shape, stokes_types, require_region);
+                const casacore::Quantity outer_radius(std::sqrt(outer_x.getValue() * outer_y.getValue()), outer_x.getUnit());
+                const casacore::Quantity inner_radius(std::sqrt(inner_x.getValue() * inner_y.getValue()), inner_x.getUnit());
+                ann_region = new casa::AnnAnnulus(control_points[0], control_points[1], inner_radius, outer_radius, *_coord_sys,
+                    _image_shape, stokes_types, require_region);
                 break;
             }
             case CARTA::RegionType::POLYGON:
