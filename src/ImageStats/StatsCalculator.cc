@@ -180,6 +180,12 @@ bool ComputeFluxDensity(
     const casacore::ImageInterface<float>& image, casacore::ImageStatistics<float> image_stats, std::vector<double>& result) {
     // Compute flux density when image has compatible units.  Value returned in flux_density.
     // Returns whether calculation succeeded.
+    // Return if no image unit.
+    casacore::String bunit(image.units().getName());
+    if (bunit.empty()) {
+        return false;
+    }
+
     casacore::Array<casacore::Double> stats_result;
     if (!image_stats.getStatistic(stats_result, casacore::LatticeStatsBase::NPTS)) {
         return false;

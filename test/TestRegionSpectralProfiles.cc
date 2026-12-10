@@ -338,26 +338,32 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
 
     auto fits_profiles = Profiles(fits_path);
     auto hdf5_profiles = Profiles(hdf5_path);
-    auto fits_sum = fits_profiles[CARTA::StatsType::Sum];
-    auto fits_flux = fits_profiles[CARTA::StatsType::FluxDensity];
-    auto hdf5_flux = hdf5_profiles[CARTA::StatsType::FluxDensity];
-    CmpVectors<double>(hdf5_profiles[CARTA::StatsType::Sum], fits_sum, 1e-5);
+    for (auto stats_type : {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity}) {
+        ASSERT_TRUE(fits_profiles.count(stats_type)) << "FITS profile " << stats_type;
+        ASSERT_TRUE(hdf5_profiles.count(stats_type)) << "HDF5 profile " << stats_type;
+    }
+    auto fits_sum = fits_profiles.at(CARTA::StatsType::Sum);
+    auto hdf5_sum = hdf5_profiles.at(CARTA::StatsType::Sum);
+    auto fits_flux = fits_profiles.at(CARTA::StatsType::FluxDensity);
+    auto hdf5_flux = hdf5_profiles.at(CARTA::StatsType::FluxDensity);
     ASSERT_EQ(fits_flux.size(), 5);
     ASSERT_EQ(hdf5_flux.size(), fits_flux.size());
+    ASSERT_EQ(fits_sum.size(), fits_flux.size());
+    ASSERT_EQ(hdf5_sum.size(), fits_flux.size());
 
     for (size_t z = 0; z < fits_flux.size(); ++z) {
+        auto channel = fmt::format("channel {}", z);
+        ExpectRelativelyNear(hdf5_sum[z], fits_sum[z], 1e-6, channel);
         if (has_flux) {
-            ASSERT_TRUE(std::isfinite(fits_flux[z])) << "channel " << z;
-            EXPECT_NEAR(hdf5_flux[z], fits_flux[z], 1e-5 * std::max(1.0, std::fabs(fits_flux[z]))) << "channel " << z;
+            ExpectRelativelyNear(hdf5_flux[z], fits_flux[z], 1e-6, channel);
         } else {
-            EXPECT_TRUE(std::isnan(fits_flux[z])) << "channel " << z;
-            EXPECT_TRUE(std::isnan(hdf5_flux[z])) << "channel " << z << ", value " << hdf5_flux[z];
+            EXPECT_TRUE(std::isnan(fits_flux[z])) << channel;
+            EXPECT_TRUE(std::isnan(hdf5_flux[z])) << channel << ", value " << hdf5_flux[z];
         }
-    }
-
-    if (unit == "Jy/pixel") {
-        // Flux density in Jy/pixel is the sum
-        CmpVectors<double>(hdf5_flux, fits_sum, 1e-5);
+        if (unit == "Jy/pixel") {
+            // Flux density in Jy/pixel is the sum
+            ExpectRelativelyNear(hdf5_flux[z], fits_sum[z], 1e-6, channel);
+        }
     }
 }
 

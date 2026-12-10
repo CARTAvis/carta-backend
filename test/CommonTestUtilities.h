@@ -43,7 +43,11 @@ struct FluxDensityCase {
 };
 std::vector<FluxDensityCase> FluxDensityCases();
 void PrintTo(const FluxDensityCase& flux_case, std::ostream* os);
+std::string FluxDensityCaseLabel(const std::string& unit, bool has_beam);
 std::string FluxDensityCaseName(const ::testing::TestParamInfo<FluxDensityCase>& info);
+
+// Expects `actual` within `tolerance` times |expected| of `expected`, which must be finite and not zero
+void ExpectRelativelyNear(double actual, double expected, double tolerance, const std::string& message = "");
 
 class DataReader {
 public:

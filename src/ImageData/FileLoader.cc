@@ -790,7 +790,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                         stats[CARTA::StatsType::Sigma] = sqrt((sum_sq - (sum * sum / num_pixels)) / (num_pixels - 1));
                         stats[CARTA::StatsType::RMS] = sqrt(sum_sq / num_pixels);
                         stats[CARTA::StatsType::Extrema] = (abs(min) > abs(max) ? min : max);
-                        stats[CARTA::StatsType::FluxDensity] = sum * flux_factor;
+                        stats[CARTA::StatsType::FluxDensity] = num_pixels > 0 ? sum * flux_factor : DOUBLE_NAN;
 
                         _z_stats[s][z].full = true;
                     }
@@ -832,7 +832,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
                     stats[CARTA::StatsType::Sigma] = sqrt((sum_sq - (sum * sum / num_pixels)) / (num_pixels - 1));
                     stats[CARTA::StatsType::RMS] = sqrt(sum_sq / num_pixels);
                     stats[CARTA::StatsType::Extrema] = (abs(min) > abs(max) ? min : max);
-                    stats[CARTA::StatsType::FluxDensity] = sum * flux_factor;
+                    stats[CARTA::StatsType::FluxDensity] = num_pixels > 0 ? sum * flux_factor : DOUBLE_NAN;
 
                     _cube_stats[s].full = true;
                 }
@@ -892,18 +892,19 @@ std::string FileLoader::GetFileName() {
 }
 
 double FileLoader::FluxDensityFactor() {
+    // Not under the image mutex in Hdf5Loader::GetRegionSpectralData, so it does not close the image
     std::call_once(_flux_density_factor_flag, [&]() {
-        _flux_density_factor = DOUBLE_NAN;
         try {
             auto image = GetImage();
             std::vector<double> result;
-            if (image && ComputeFluxDensityFromSum(*image, {1.0}, {1.0}, result) && result.size() == 1) {
+            // One factor for all channels needs one beam
+            if (image && !image->imageInfo().hasMultipleBeams() && ComputeFluxDensityFromSum(*image, {1.0}, {1.0}, result) &&
+                result.size() == 1) {
                 _flux_density_factor = result[0];
             }
         } catch (const casacore::AipsError& err) {
             spdlog::warn("Cannot compute flux density factor: {}", err.getMesg());
         }
-        CloseImageIfUpdated();
     });
     return _flux_density_factor;
 }

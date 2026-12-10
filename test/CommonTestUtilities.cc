@@ -5,6 +5,8 @@
 */
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <functional>
 #include <stdexcept>
 
@@ -57,15 +59,14 @@ fs::path Issues(std::string issue) {
 }
 
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {
-    std::string name = unit + (keep_beam ? "" : "_no_beam");
-    std::replace(name.begin(), name.end(), '/', '_');
+    auto name = FluxDensityCaseLabel(unit, keep_beam);
     auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());
     auto copy_path = TestRoot() / "data" / "generated" / file_name;
     fs::copy_file(image_path, copy_path, fs::copy_options::overwrite_existing);
     std::vector<std::string> beam_keys = {"BMAJ", "BMIN", "BPA"};
 
     if (image_path.extension() == ".fits") {
-        fitsfile* fptr;
+        fitsfile* fptr = nullptr;
         int status(0);
         fits_open_file(&fptr, copy_path.c_str(), READWRITE, &status);
         fits_update_key(fptr, TSTRING, "BUNIT", (void*)unit.c_str(), nullptr, &status);
@@ -74,15 +75,20 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
                 fits_delete_key(fptr, key.c_str(), &status);
             }
         }
-        fits_close_file(fptr, &status);
         EXPECT_EQ(status, 0);
+        if (fptr) {
+            int close_status(0);
+            fits_close_file(fptr, &close_status);
+        }
     } else {
         H5::H5File file(copy_path, H5F_ACC_RDWR);
         auto group = file.openGroup("0");
         auto attribute = group.openAttribute("BUNIT");
         // BUNIT is a fixed-length string, so write a buffer of that length
         auto string_type = attribute.getStrType();
-        std::vector<char> buffer(string_type.getSize(), '\0');
+        EXPECT_FALSE(string_type.isVariableStr());
+        EXPECT_LT(unit.size(), string_type.getSize());
+        std::vector<char> buffer(std::max<size_t>(string_type.getSize(), unit.size() + 1), '\0');
         unit.copy(buffer.data(), buffer.size() - 1);
         attribute.write(string_type, buffer.data());
         if (!keep_beam) {
@@ -96,17 +102,28 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
 
 std::vector<FluxDensityCase> FluxDensityCases() {
     return {{"Jy/beam", true, true}, {"Jy/pixel", true, true}, {"Jy/arcsec2", true, true}, {"MJy/sr", true, true}, {"K", true, true},
-        {"km/s", true, false}, {"K", false, true}, {"Jy/beam", false, false}};
+        {"km/s", true, false}, {"", true, false}, {"K", false, true}, {"Jy/beam", false, false}};
 }
 
 void PrintTo(const FluxDensityCase& flux_case, std::ostream* os) {
     *os << "unit " << flux_case.unit << (flux_case.has_beam ? ", beam" : ", no beam");
 }
 
-std::string FluxDensityCaseName(const ::testing::TestParamInfo<FluxDensityCase>& info) {
-    std::string name = info.param.unit + (info.param.has_beam ? "" : "_no_beam");
-    std::replace(name.begin(), name.end(), '/', '_');
+std::string FluxDensityCaseLabel(const std::string& unit, bool has_beam) {
+    std::string name = (unit.empty() ? "no_unit" : unit) + (has_beam ? "" : "_no_beam");
+    auto not_alphanumeric = [](unsigned char c) { return !std::isalnum(c); };
+    std::replace_if(name.begin(), name.end(), not_alphanumeric, '_');
     return name;
+}
+
+std::string FluxDensityCaseName(const ::testing::TestParamInfo<FluxDensityCase>& info) {
+    return FluxDensityCaseLabel(info.param.unit, info.param.has_beam);
+}
+
+void ExpectRelativelyNear(double actual, double expected, double tolerance, const std::string& message) {
+    ASSERT_TRUE(std::isfinite(expected)) << message;
+    ASSERT_NE(expected, 0.0) << message;
+    EXPECT_NEAR(actual, expected, tolerance * std::fabs(expected)) << message;
 }
 
 float DataReader::ReadPointXY(hsize_t x, hsize_t y, hsize_t channel, hsize_t stokes) {

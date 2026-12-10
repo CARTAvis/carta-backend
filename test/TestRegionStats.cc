@@ -167,20 +167,25 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
     ASSERT_EQ(hdf5_stats.size(), fits_stats.size());
 
     for (size_t z = 0; z < fits_stats.size(); ++z) {
-        double fits_sum = fits_stats[z][CARTA::StatsType::Sum];
-        double fits_flux = fits_stats[z][CARTA::StatsType::FluxDensity];
-        double hdf5_flux = hdf5_stats[z][CARTA::StatsType::FluxDensity];
-        EXPECT_NEAR(hdf5_stats[z][CARTA::StatsType::Sum], fits_sum, 1e-4 * std::max(1.0, std::fabs(fits_sum))) << "channel " << z;
+        auto channel = fmt::format("channel {}", z);
+        for (auto stats_type : {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity}) {
+            ASSERT_TRUE(fits_stats[z].count(stats_type)) << channel << ", FITS " << stats_type;
+            ASSERT_TRUE(hdf5_stats[z].count(stats_type)) << channel << ", HDF5 " << stats_type;
+        }
+        double fits_sum = fits_stats[z].at(CARTA::StatsType::Sum);
+        double fits_flux = fits_stats[z].at(CARTA::StatsType::FluxDensity);
+        double hdf5_flux = hdf5_stats[z].at(CARTA::StatsType::FluxDensity);
+        // The HDF5 file stores the sum in single precision
+        ExpectRelativelyNear(hdf5_stats[z].at(CARTA::StatsType::Sum), fits_sum, 1e-5, channel);
         if (has_flux) {
-            ASSERT_TRUE(std::isfinite(fits_flux)) << "channel " << z;
-            EXPECT_NEAR(hdf5_flux, fits_flux, 1e-4 * std::max(1.0, std::fabs(fits_flux))) << "channel " << z;
+            ExpectRelativelyNear(hdf5_flux, fits_flux, 1e-5, channel);
         } else {
-            EXPECT_TRUE(std::isnan(fits_flux)) << "channel " << z;
-            EXPECT_TRUE(std::isnan(hdf5_flux)) << "channel " << z << ", value " << hdf5_flux;
+            EXPECT_TRUE(std::isnan(fits_flux)) << channel;
+            EXPECT_TRUE(std::isnan(hdf5_flux)) << channel << ", value " << hdf5_flux;
         }
         if (unit == "Jy/pixel") {
             // Flux density in Jy/pixel is the sum
-            EXPECT_NEAR(hdf5_flux, fits_sum, 1e-4 * std::max(1.0, std::fabs(fits_sum))) << "channel " << z;
+            ExpectRelativelyNear(hdf5_flux, fits_sum, 1e-5, channel);
         }
     }
 }

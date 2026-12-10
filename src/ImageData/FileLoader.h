@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_IMAGEDATA_FILELOADER_H_
 #define CARTA_SRC_IMAGEDATA_FILELOADER_H_
 
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -203,9 +204,9 @@ protected:
     virtual void LoadStats3DPercent();
 
     // Flux density of a sum of 1, so that flux density = sum * factor. The factor follows the image unit, as in
-    // ComputeFluxDensity, with the beam of the first channel. It is NaN when the unit is not supported.
+    // ComputeFluxDensity. It is NaN when the unit is not supported, or when the image has a beam per channel.
     double FluxDensityFactor();
-    double _flux_density_factor;
+    double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
     std::once_flag _flux_density_factor_flag;
 
     // Set the image object and its parameters
