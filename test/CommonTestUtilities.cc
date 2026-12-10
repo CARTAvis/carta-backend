@@ -55,6 +55,45 @@ fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
 }
 
+fs::path VelocityCubeWithoutRestFrequency() {
+    auto path = TestRoot() / "data" / "generated" / "velo_lsr_no_rest_frequency.fits";
+    if (fs::exists(path)) {
+        return path;
+    }
+
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {16, 16, 5};
+    fits_create_file(&fptr, path.string().c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+
+    std::vector<std::pair<std::string, std::string>> string_keys = {{"CTYPE1", "RA---SIN"}, {"CTYPE2", "DEC--SIN"}, {"CUNIT1", "deg"},
+        {"CUNIT2", "deg"}, {"RADESYS", "FK5"}, {"CTYPE3", "VELO-LSR"}, {"CUNIT3", "m/s"}, {"BUNIT", "K"}};
+    std::vector<std::pair<std::string, double>> double_keys = {{"CRPIX1", 8.0}, {"CRPIX2", 8.0}, {"CRVAL1", 150.0}, {"CRVAL2", 20.0},
+        {"CDELT1", -0.001}, {"CDELT2", 0.001}, {"EQUINOX", 2000.0}, {"CRPIX3", 1.0}, {"CRVAL3", -10000.0}, {"CDELT3", 5000.0}};
+    for (auto& [key, value] : string_keys) {
+        fits_update_key(fptr, TSTRING, key.c_str(), value.data(), nullptr, &status);
+    }
+    for (auto& [key, value] : double_keys) {
+        fits_update_key(fptr, TDOUBLE, key.c_str(), &value, nullptr, &status);
+    }
+
+    // Each pixel holds its channel number, from 1
+    std::vector<float> data(naxes[0] * naxes[1] * naxes[2]);
+    for (size_t i = 0; i < data.size(); ++i) {
+        data[i] = i / (naxes[0] * naxes[1]) + 1;
+    }
+    fits_write_img(fptr, TFLOAT, 1, data.size(), data.data(), &status);
+    fits_close_file(fptr, &status);
+
+    if (status) {
+        char error[FLEN_STATUS];
+        fits_get_errstatus(status, error);
+        throw std::runtime_error(fmt::format("Cannot write {}: {}", path.string(), error));
+    }
+    return path;
+}
+
 float DataReader::ReadPointXY(hsize_t x, hsize_t y, hsize_t channel, hsize_t stokes) {
     return ReadRegion({x, y, channel, stokes}, {x + 1, y + 1, channel + 1, stokes + 1})[0];
 }

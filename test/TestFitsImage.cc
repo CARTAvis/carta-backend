@@ -136,3 +136,11 @@ TEST_F(FitsImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
 }
+
+TEST_F(FitsImageTest, VelocityAxisWithoutRestFrequency) {
+    // casacore cannot set up this spectral axis, so the backend sets up the coordinate system with wcslib
+    auto loader = carta::FileLoader::GetLoader(VelocityCubeWithoutRestFrequency());
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+    EXPECT_EQ(frame->Depth(), 5);
+}
