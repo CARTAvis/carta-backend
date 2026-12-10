@@ -7,6 +7,7 @@
 #include "Hdf5Loader.h"
 
 #include "../Logger/Logger.h"
+#include "ImageStats/StatsCalculator.h"
 #include "Util/Image.h"
 #include "Util/Nan.h"
 
@@ -298,12 +299,11 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     int width = mask_shape(0);
     int height = mask_shape(1);
     int depth = z_range.to - z_range.from + 1;
-    double beam_area = CalculateBeamArea();
-    bool has_flux = !std::isnan(beam_area);
+    std::vector<double> flux_factors = FluxDensityFactors(z_range);
 
     if (_region_stats.find(region_stats_id) == _region_stats.end()) { // region stats never calculated
         _region_stats.emplace(
-            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth, has_flux));
+            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth, true));
     } else if (!_region_stats[region_stats_id].IsValid(origin, mask_shape)) { // region stats expired
         _region_stats[region_stats_id].origin = origin;
         _region_stats[region_stats_id].shape = mask_shape;
@@ -325,7 +325,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     auto& min = stats[CARTA::StatsType::Min];
     auto& max = stats[CARTA::StatsType::Max];
     auto& extrema = stats[CARTA::StatsType::Extrema];
-    double* flux = has_flux ? stats[CARTA::StatsType::FluxDensity].data() : nullptr;
+    auto& flux = stats[CARTA::StatsType::FluxDensity];
 
     // get the start of X
     size_t x_start = _region_stats[region_stats_id].latest_x;
@@ -358,9 +358,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
                 sigma[z] = num_pixels_z > 1 ? sqrt((sum_sq_z - (sum_z * sum_z / num_pixels_z)) / (num_pixels_z - 1)) : 0;
                 extrema[z] = (abs(min[z]) > abs(max[z]) ? min[z] : max[z]);
 
-                if (has_flux) {
-                    flux[z] = sum_z / beam_area;
-                }
+                flux[z] = sum_z * flux_factors[z];
             } else {
                 // if there are no valid values, set all stats to NaN except the value and NaN counts
                 for (auto& kv : stats) {
@@ -518,6 +516,30 @@ bool Hdf5Loader::GetChunk(
 
 bool Hdf5Loader::UseTileCache() const {
     return _layout == H5D_CHUNKED;
+}
+
+std::vector<double> Hdf5Loader::FluxDensityFactors(const AxisRange& z_range) {
+    // Returns the flux density of a sum of 1 for each channel in z_range, so that flux density = sum * factor.
+    // The factor follows the image unit, as in ComputeFluxDensity. It is NaN when the unit is not supported.
+    std::call_once(_flux_factors_flag, [&]() {
+        _flux_factors.assign(_dims.depth, DOUBLE_NAN);
+        auto image = GetImage();
+        if (!image) {
+            return;
+        }
+
+        // The index of each value is the channel index of its beam
+        std::vector<double> ones(_dims.depth, 1.0);
+        std::vector<double> result;
+        bool flux_ok = ComputeFluxDensityFromSum(*image, ones, ones, result);
+        CloseImageIfUpdated();
+
+        if (flux_ok && result.size() == _flux_factors.size()) {
+            _flux_factors = result;
+        }
+    });
+
+    return std::vector<double>(_flux_factors.begin() + z_range.from, _flux_factors.begin() + z_range.to + 1);
 }
 
 } // namespace carta

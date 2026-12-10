@@ -307,3 +307,86 @@ TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileAfterQProfileFollowsRegi
 
 INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfileTest, ::testing::Values("fits", "hdf5"),
     [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
+
+// The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit set to the test parameter.
+// The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
+class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
+public:
+    // Copies the image to the generated folder and sets its BUNIT to `unit`
+    static fs::path CopyWithUnit(const fs::path& image_path, const std::string& unit) {
+        std::string name = unit;
+        std::replace(name.begin(), name.end(), '/', '_');
+        auto copy_path = TestRoot() / "data" / "generated" / fmt::format("flux_{}{}", name, image_path.extension().string());
+        fs::copy_file(image_path, copy_path, fs::copy_options::overwrite_existing);
+
+        if (image_path.extension() == ".fits") {
+            fitsfile* fptr;
+            int status(0);
+            fits_open_file(&fptr, copy_path.c_str(), READWRITE, &status);
+            fits_update_key(fptr, TSTRING, "BUNIT", (void*)unit.c_str(), nullptr, &status);
+            fits_close_file(fptr, &status);
+            EXPECT_EQ(status, 0);
+        } else {
+            H5::H5File file(copy_path, H5F_ACC_RDWR);
+            auto attribute = file.openGroup("0").openAttribute("BUNIT");
+            attribute.write(attribute.getStrType(), H5std_string(unit));
+        }
+        return copy_path;
+    }
+
+    static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
+        std::map<CARTA::StatsType, std::vector<double>> profiles;
+        // Box with corners (2, 2) and (5, 5)
+        std::vector<float> points = {2, 2, 2, 5, 5, 5, 5, 2};
+        CARTA::SpectralProfileData spectral_data;
+        EXPECT_TRUE(SpectralProfile(image_path, points, spectral_data));
+        for (const auto& profile : spectral_data.profiles()) {
+            profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+        }
+        return profiles;
+    }
+};
+
+TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
+    auto unit = GetParam();
+    auto fits_path = CopyWithUnit(FitsImages() / "noise_iquv.fits", unit);
+    auto hdf5_path = CopyWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit);
+
+    // Only the HDF5 image reads the profile of a 4 x 4 box through the loader
+    auto hdf5_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(hdf5_path), "0");
+    ASSERT_TRUE(hdf5_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+    auto fits_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(fits_path), "0");
+    ASSERT_FALSE(fits_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+
+    auto fits_profiles = Profiles(fits_path);
+    auto hdf5_profiles = Profiles(hdf5_path);
+    auto fits_sum = fits_profiles[CARTA::StatsType::Sum];
+    auto fits_flux = fits_profiles[CARTA::StatsType::FluxDensity];
+    auto hdf5_flux = hdf5_profiles[CARTA::StatsType::FluxDensity];
+    CmpVectors<double>(hdf5_profiles[CARTA::StatsType::Sum], fits_sum, 1e-5);
+    ASSERT_EQ(fits_flux.size(), 5);
+    ASSERT_EQ(hdf5_flux.size(), fits_flux.size());
+
+    bool supported_unit = (unit != "km/s");
+    for (size_t z = 0; z < fits_flux.size(); ++z) {
+        if (supported_unit) {
+            ASSERT_TRUE(std::isfinite(fits_flux[z])) << "channel " << z;
+            EXPECT_NEAR(hdf5_flux[z], fits_flux[z], 1e-5 * std::max(1.0, std::fabs(fits_flux[z]))) << "channel " << z;
+        } else {
+            EXPECT_TRUE(std::isnan(fits_flux[z])) << "channel " << z;
+            EXPECT_TRUE(std::isnan(hdf5_flux[z])) << "channel " << z << ", value " << hdf5_flux[z];
+        }
+    }
+
+    if (unit == "Jy/pixel") {
+        // Flux density in Jy/pixel is the sum
+        CmpVectors<double>(hdf5_flux, fits_sum, 1e-5);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, FluxDensitySpectralProfileTest,
+    ::testing::Values("Jy/beam", "Jy/pixel", "Jy/arcsec2", "MJy/sr", "K", "km/s"), [](const ::testing::TestParamInfo<std::string>& info) {
+        std::string name = info.param;
+        std::replace(name.begin(), name.end(), '/', '_');
+        return name;
+    });

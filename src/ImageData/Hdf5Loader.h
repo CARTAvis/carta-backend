@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_IMAGEDATA_HDF5LOADER_H_
 #define CARTA_SRC_IMAGEDATA_HDF5LOADER_H_
 
+#include <mutex>
 #include <regex>
 #include <unordered_map>
 #include <unordered_set>
@@ -66,6 +67,11 @@ private:
 
     casacore::Lattice<float>* LoadSwizzledData();
     casacore::Lattice<float>* LoadMipMapData(int mip);
+    std::vector<double> FluxDensityFactors(const AxisRange& z_range);
+
+    // Flux density of a sum of 1 for each channel, set on first use
+    std::vector<double> _flux_factors;
+    std::once_flag _flux_factors_flag;
 };
 
 } // namespace carta
