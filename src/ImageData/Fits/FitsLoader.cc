@@ -6,6 +6,12 @@
 
 #include "FitsLoader.h"
 
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <unistd.h>
+
+#include <chrono>
+
 #include <casacore/casa/OS/HostInfo.h>
 #include <casacore/images/Images/FITSImage.h>
 
@@ -18,9 +24,11 @@
 namespace carta {
 
 FitsLoader::FitsLoader(const std::string& filename, bool is_gz, bool is_http)
-    : FileLoader(filename, "", is_gz, is_http), _is_http(is_http) {}
+    : FileLoader(filename, "", is_gz, is_http), _is_http(is_http), _pixel_fd(-1), _pixel_offset(0) {}
 
 FitsLoader::~FitsLoader() {
+    ClosePixelFile();
+
     // Remove decompressed fits.gz file
     auto unzip_path = fs::path(_unzip_file);
     std::error_code error_code;
@@ -141,7 +149,147 @@ void FitsLoader::AllocateImage(const std::string& hdu) {
             CartaFitsImage* fits_image = dynamic_cast<CartaFitsImage*>(_image.get());
             _data_type = fits_image->internalDataType();
         }
+
+        OpenPixelFile(hdu_num);
     }
+}
+
+void FitsLoader::ClosePixelFile() {
+    std::unique_lock lock(_pixel_mutex);
+    if (_pixel_fd >= 0) {
+        close(_pixel_fd);
+        _pixel_fd = -1;
+    }
+}
+
+void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
+    // Find where the pixels start, if they can be read without cfitsio or casacore:
+    // an uncompressed local file with 32-bit float pixels and no scaling.
+    ClosePixelFile();
+
+    if (_is_gz || _is_http) {
+        return;
+    }
+
+    fitsfile* fptr(nullptr);
+    int hdu_type(0);
+    if (!OpenHdu(hdu_num, fptr, hdu_type)) {
+        return;
+    }
+
+    int status(0), bitpix(0), naxis(0);
+    std::vector<LONGLONG> naxes(_image_shape.size(), 0);
+    LONGLONG data_start(0);
+    bool usable = (hdu_type == IMAGE_HDU) && !fits_is_compressed_image(fptr, &status);
+
+    if (usable) {
+        fits_get_img_type(fptr, &bitpix, &status);
+        fits_get_img_dim(fptr, &naxis, &status);
+        usable = (status == 0) && (bitpix == FLOAT_IMG) && (naxis == _image_shape.size());
+    }
+
+    if (usable) {
+        fits_get_img_sizell(fptr, naxis, naxes.data(), &status);
+        for (int i = 0; i < naxis; ++i) {
+            usable &= (naxes[i] == _image_shape(i));
+        }
+
+        // Missing scale keywords mean no scaling
+        double bscale(1.0), bzero(0.0);
+        int key_status(0);
+        fits_read_key(fptr, TDOUBLE, "BSCALE", &bscale, nullptr, &key_status);
+        key_status = 0;
+        fits_read_key(fptr, TDOUBLE, "BZERO", &bzero, nullptr, &key_status);
+        usable &= (bscale == 1.0) && (bzero == 0.0);
+
+        fits_get_hduaddrll(fptr, nullptr, &data_start, nullptr, &status);
+        usable &= (status == 0);
+    }
+
+    status = 0;
+    fits_close_file(fptr, &status);
+
+    if (usable) {
+        std::unique_lock lock(_pixel_mutex);
+        _pixel_fd = open(_filename.c_str(), O_RDONLY);
+        _pixel_offset = data_start;
+    }
+}
+
+bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z) {
+    // Each channel is one small read far from the next, so reads in parallel are faster when the file is not in memory.
+    // pread does not move the file position, so threads can share the descriptor.
+    bool ok(true);
+#pragma omp parallel for reduction(&& : ok) if (num_z >= 64)
+    for (int i = 0; i < num_z; ++i) {
+        uint32_t value;
+        off_t offset = _pixel_offset + (first_pixel + z_step * i) * sizeof(value);
+        if (pread(_pixel_fd, &value, sizeof(value), offset) == sizeof(value)) {
+            value = ntohl(value); // FITS is big-endian
+            memcpy(data + i, &value, sizeof(value));
+        } else {
+            ok = false;
+        }
+    }
+    return ok;
+}
+
+bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+    std::mutex& /*image_mutex*/, const SpectralReadProgress& progress) {
+    std::shared_lock lock(_pixel_mutex);
+    // One pixel only. For several pixels, the HDF5 loader puts the channel axis fastest.
+    if ((_pixel_fd < 0) || (_axes.z < 0) || (count_x != 1) || (count_y != 1) || ((_axes.stokes < 0) && (stokes != 0))) {
+        return false;
+    }
+
+    // The offset of the pixel in the first channel, in pixels, and the step between channels
+    off_t first_pixel(0), z_step(0), axis_step(1);
+    for (int axis = 0; axis < _image_shape.size(); ++axis) {
+        int index(0);
+        if (axis == 0) {
+            index = cursor_x;
+        } else if (axis == 1) {
+            index = cursor_y;
+        } else if (axis == _axes.z) {
+            z_step = axis_step;
+        } else if (axis == _axes.stokes) {
+            index = stokes;
+        }
+
+        if ((index < 0) || (index >= _image_shape(axis))) {
+            return false;
+        }
+
+        first_pixel += axis_step * index;
+        axis_step *= _image_shape(axis);
+    }
+
+    // NaN, not zero, for the channels not read yet. The caller sends the buffer before it is full.
+    const int depth = _image_shape(_axes.z);
+    data.assign(depth, FLOAT_NAN);
+
+    // Read in steps of about TARGET_DELTA_TIME, so that the caller can send partial profiles and stop the read
+    int step = progress ? std::min(depth, 1024) : depth;
+    for (int z = 0; z < depth;) {
+        int num_z = std::min(step, depth - z);
+        auto t_start = std::chrono::steady_clock::now();
+        if (!ReadPixelSpectrum(data.data() + z, first_pixel + z_step * z, z_step, num_z)) {
+            spdlog::warn("Could not read the cursor spectrum of a FITS image from its file.");
+            data.clear();
+            return false;
+        }
+
+        z += num_z;
+        if (progress && !progress(z, depth)) {
+            data.clear();
+            return false;
+        }
+
+        auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
+        step = std::clamp(num_z * TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
+    }
+
+    return true;
 }
 
 int FitsLoader::GetNumImageHeaders(unsigned int hdu_num, std::string& error) {

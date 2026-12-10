@@ -7,6 +7,8 @@
 #ifndef CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 #define CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 
+#include <shared_mutex>
+
 #include <fitsio.h>
 
 #include "../FileLoader.h"
@@ -18,10 +20,26 @@ public:
     FitsLoader(const std::string& filename, bool is_gz = false, bool is_http = false);
     ~FitsLoader();
 
+    // Reads the pixel of each channel straight from the file, in parallel, for an uncompressed 32-bit float image.
+    // Returns false for another image, and the caller then reads image slices.
+    bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+        std::mutex& image_mutex, const SpectralReadProgress& progress) override;
+
 private:
     std::string _unzip_file;
     casacore::uInt _hdu_num;
     bool _is_http;
+
+    // Direct access to the pixels of an uncompressed 32-bit float image, for spectral profiles.
+    // The file descriptor is -1 when the image has another format.
+    int _pixel_fd;
+    off_t _pixel_offset;
+    std::shared_mutex _pixel_mutex;
+
+    void OpenPixelFile(unsigned int hdu_num);
+    void ClosePixelFile();
+    // Reads channels [first_z, first_z + num_z) of one pixel. The caller holds _pixel_mutex.
+    bool ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z);
 
     void AllocateImage(const std::string& hdu) override;
     int GetNumImageHeaders(unsigned int hdu_num, std::string& error);

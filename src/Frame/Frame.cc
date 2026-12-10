@@ -1809,8 +1809,9 @@ bool Frame::UseLoaderSpectralData(const casacore::IPosition& region_shape) {
     return _loader->UseRegionSpectralData(region_shape, _image_mutex);
 }
 
-bool Frame::GetLoaderPointSpectralData(std::vector<float>& profile, int stokes, CARTA::Point& point) {
-    return _loader->GetCursorSpectralData(profile, stokes, point.x(), 1, point.y(), 1, _image_mutex, {});
+bool Frame::GetLoaderPointSpectralData(
+    std::vector<float>& profile, int stokes, CARTA::Point& point, const FileLoader::SpectralReadProgress& progress) {
+    return _loader->GetCursorSpectralData(profile, stokes, point.x(), 1, point.y(), 1, _image_mutex, progress);
 }
 
 bool Frame::GetLoaderSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,

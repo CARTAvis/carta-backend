@@ -191,6 +191,61 @@ TEST_F(RegionSpectralProfileTest, TestAnnPointSpectralProfile) {
     ASSERT_FALSE(ok);
 }
 
+TEST_F(RegionSpectralProfileTest, PointPixelValueStatsMatchImageStatistics) {
+    // The stats that are the pixel value come from the loader for a FITS image.
+    // They must equal the image statistics, which a request with other stats still uses.
+    std::vector<CARTA::StatsType> pixel_value_stats = {
+        CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema};
+
+    for (std::string image : {"noise_3d.fits", "10x10x2_nans.fits", "10x10x5x2.fits", "10x10x2x5.fits", "10x10x2x2_nans.fits"}) {
+        auto loader = carta::FileLoader::GetLoader(FitsImages() / image);
+        std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+        // A new handler for each request, because a handler sends only the stats that it has not sent yet
+        auto get_profiles = [&](const std::vector<CARTA::StatsType>& stats) {
+            carta::RegionHandler region_handler;
+            int file_id(0), region_id(-1);
+            EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, {3.0, 7.0}, frame->CoordinateSystem(), false));
+
+            CARTA::SetSpectralRequirements_SpectralConfig config;
+            config.set_coordinate("z");
+            for (auto stat : stats) {
+                config.add_stats_types(stat);
+            }
+            EXPECT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+
+            std::map<CARTA::StatsType, std::vector<double>> profiles;
+            EXPECT_TRUE(region_handler.FillSpectralProfileData(
+                [&](CARTA::SpectralProfileData data) {
+                    if (data.progress() >= 1.0) {
+                        for (auto& profile : data.profiles()) {
+                            profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+                        }
+                    }
+                },
+                region_id, file_id, false));
+            return profiles;
+        };
+
+        auto actual = get_profiles(pixel_value_stats);
+        auto all_stats = pixel_value_stats;
+        all_stats.push_back(CARTA::StatsType::NumPixels);
+        auto expected = get_profiles(all_stats);
+
+        for (auto stat : pixel_value_stats) {
+            ASSERT_EQ(actual[stat].size(), frame->Depth()) << image;
+            ASSERT_EQ(expected[stat].size(), frame->Depth()) << image;
+            for (size_t i = 0; i < actual[stat].size(); ++i) {
+                if (std::isnan(expected[stat][i])) {
+                    EXPECT_TRUE(std::isnan(actual[stat][i])) << image << " stat " << stat << " channel " << i;
+                } else {
+                    EXPECT_EQ(actual[stat][i], expected[stat][i]) << image << " stat " << stat << " channel " << i;
+                }
+            }
+        }
+    }
+}
+
 class ComputedStokesSpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
 public:
     void SetUp() override {
