@@ -59,6 +59,49 @@ fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
 }
 
+fs::path CopyFitsAsDouble(const fs::path& image_path) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}_double.fits", image_path.stem().string());
+    fs::remove(copy_path);
+
+    fitsfile* input(nullptr);
+    fitsfile* output(nullptr);
+    int status(0), bitpix(0), naxis(0), anynul(0);
+    std::vector<LONGLONG> naxes(9, 1);
+    fits_open_diskfile(&input, image_path.c_str(), READONLY, &status);
+    fits_get_img_paramll(input, naxes.size(), &bitpix, &naxis, naxes.data(), &status);
+    LONGLONG num_pixels(1);
+    for (int i = 0; i < naxis; ++i) {
+        num_pixels *= naxes[i];
+    }
+
+    std::vector<double> pixels(num_pixels);
+    double nan_value(std::numeric_limits<double>::quiet_NaN());
+    fits_read_img(input, TDOUBLE, 1, num_pixels, &nan_value, pixels.data(), &anynul, &status);
+
+    fits_create_diskfile(&output, copy_path.c_str(), &status);
+    fits_copy_header(input, output, &status);
+    fits_resize_imgll(output, DOUBLE_IMG, naxis, naxes.data(), &status);
+    fits_write_imgnull(output, TDOUBLE, 1, num_pixels, pixels.data(), &nan_value, &status);
+
+    // The other HDUs as they are, such as a table of beams
+    int num_hdus(0);
+    fits_get_num_hdus(input, &num_hdus, &status);
+    for (int hdu = 2; hdu <= num_hdus; ++hdu) {
+        fits_movabs_hdu(input, hdu, nullptr, &status);
+        fits_copy_hdu(input, output, 0, &status);
+    }
+    EXPECT_EQ(status, 0);
+
+    int close_status(0);
+    if (input) {
+        fits_close_file(input, &close_status);
+    }
+    if (output) {
+        fits_close_file(output, &close_status);
+    }
+    return copy_path;
+}
+
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {
     auto name = FluxDensityCaseLabel(unit, keep_beam);
     auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());

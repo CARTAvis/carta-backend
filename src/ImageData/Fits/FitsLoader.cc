@@ -16,6 +16,7 @@
 #include <casacore/images/Images/FITSImage.h>
 
 #include "CartaFitsImage.h"
+#include "ImageStats/StatsCalculator.h"
 #include "CompressedFits.h"
 #include "FitsUtil.h"
 #include "Util/Casacore.h"
@@ -234,22 +235,19 @@ bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step,
     return ok;
 }
 
-bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
-    std::mutex& /*image_mutex*/, const SpectralReadProgress& progress) {
-    std::shared_lock lock(_pixel_mutex);
-    // One pixel only. For several pixels, the HDF5 loader puts the channel axis fastest.
-    if ((_pixel_fd < 0) || (_axes.z < 0) || (count_x != 1) || (count_y != 1) || ((_axes.stokes < 0) && (stokes != 0))) {
+bool FitsLoader::PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step) {
+    if ((_axes.z < 0) || ((_axes.stokes < 0) && (stokes != 0))) {
         return false;
     }
 
-    // The offset of the pixel in the first channel, in pixels, and the step between channels
-    off_t first_pixel(0), z_step(0), axis_step(1);
+    off_t axis_step(1);
+    first_pixel = 0;
     for (int axis = 0; axis < _image_shape.size(); ++axis) {
         int index(0);
         if (axis == 0) {
-            index = cursor_x;
+            index = x;
         } else if (axis == 1) {
-            index = cursor_y;
+            index = y;
         } else if (axis == _axes.z) {
             z_step = axis_step;
         } else if (axis == _axes.stokes) {
@@ -262,6 +260,17 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
 
         first_pixel += axis_step * index;
         axis_step *= _image_shape(axis);
+    }
+    return true;
+}
+
+bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+    std::mutex& /*image_mutex*/, const SpectralReadProgress& progress) {
+    std::shared_lock lock(_pixel_mutex);
+    // One pixel only. For several pixels, the HDF5 loader puts the channel axis fastest.
+    off_t first_pixel(0), z_step(0);
+    if ((_pixel_fd < 0) || (count_x != 1) || (count_y != 1) || !PixelPosition(cursor_x, cursor_y, stokes, first_pixel, z_step)) {
+        return false;
     }
 
     // NaN, not zero, for the channels not read yet. The caller sends the buffer before it is full.
@@ -512,6 +521,240 @@ bool FitsLoader::OpenBeamsTable(fitsfile*& fptr) {
         fits_close_file(fptr, &status);
         return false;
     }
+    return true;
+}
+
+bool FitsLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& /*image_mutex*/) {
+    std::shared_lock lock(_pixel_mutex);
+    return (_pixel_fd >= 0) && (_axes.z >= 0) && (region_shape.size() >= 2) && (region_shape(0) * region_shape(1) > 1) && _image &&
+           (!_image->imageInfo().hasMultipleBeams() || (_image->imageInfo().getBeamSet().nstokes() <= 1));
+}
+
+const std::vector<double>& FitsLoader::ChannelFluxDensityFactors() {
+    std::call_once(_channel_flux_density_factors_flag, [&]() {
+        const size_t depth = _image_shape(_axes.z);
+        _channel_flux_density_factors.assign(depth, DOUBLE_NAN);
+        try {
+            auto image = GetImage();
+            std::vector<double> ones(depth, 1.0), result;
+            if (image && ComputeFluxDensityFromSum(*image, ones, ones, result) && (result.size() == depth)) {
+                _channel_flux_density_factors = result;
+            }
+        } catch (const casacore::AipsError& err) {
+            spdlog::warn("Cannot compute flux density factors: {}", err.getMesg());
+        }
+    });
+    return _channel_flux_density_factors;
+}
+
+bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
+    const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& /*image_mutex*/,
+    std::map<CARTA::StatsType, std::vector<double>>& results, float& progress, const SpectralReadWanted& still_wanted) {
+    std::shared_lock pixel_lock(_pixel_mutex);
+    const auto& mask_array = mask.asArray();
+    const auto mask_shape = mask_array.shape();
+    if ((_pixel_fd < 0) || (mask_shape.size() != 2) || (origin.size() < 2) || !mask_array.contiguousStorage()) {
+        return false;
+    }
+
+    const int width(mask_shape(0)), height(mask_shape(1)), image_width(_image_shape(0));
+    off_t first_pixel(0), z_step(0), last_pixel(0);
+    if ((width < 1) || (height < 1) || !PixelPosition(origin(0), origin(1), stokes, first_pixel, z_step) ||
+        !PixelPosition(origin(0) + width - 1, origin(1) + height - 1, stokes, last_pixel, z_step)) {
+        return false;
+    }
+
+    const int depth = _image_shape(_axes.z);
+    const AxisRange range(z_range.from, z_range.to == ALL_Z ? depth - 1 : z_range.to);
+    if ((range.from < 0) || (range.to < range.from) || (range.to >= depth)) {
+        return false;
+    }
+    const size_t channels = range.to - range.from + 1;
+    // NaN when the image unit gives no flux density. One factor for all channels, or one for each with a beam per channel.
+    const bool channel_beams = _image && _image->imageInfo().hasMultipleBeams();
+    const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
+    const double* flux_factors = channel_beams ? ChannelFluxDensityFactors().data() : nullptr;
+
+    const std::vector<int> key = {(int)origin(0), (int)origin(1), width, height, range.from, range.to};
+    auto& pace = [&]() -> RegionSpectralPace& {
+        std::scoped_lock paces_lock(_region_spectral_paces_mutex);
+        return _region_spectral_paces[region_id];
+    }();
+    std::scoped_lock pace_lock(pace.mutex);
+    // An edited region can keep its bounding box, so compare the mask too
+    if ((pace.key != key) || !pace.mask.shape().isEqual(mask_shape) ||
+        !std::equal(pace.mask.data(), pace.mask.data() + pace.mask.nelements(), mask_array.data())) {
+        // Start every stokes again. Otherwise a stokes finished for an earlier region would report a computed stokes as finished.
+        pace.key = key;
+        pace.mask.assign(mask_array);
+        pace.channels_done = 0;
+        pace.reads = 0;
+        pace.stokes.clear();
+    }
+
+    auto [found, added] = pace.stokes.try_emplace(stokes);
+    auto& state = found->second;
+    if (added) {
+        for (const auto stat : {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum, CARTA::StatsType::Mean,
+                 CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
+                 CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity}) {
+            state.stats[stat] = std::vector<double>(channels, DOUBLE_NAN);
+        }
+    }
+    const auto thread = std::this_thread::get_id();
+    const long previous_read = state.reads.count(thread) ? state.reads[thread].first : -1;
+
+    // The pixels of the region in one row of the bounding box are together in the file, and the rows are an image width
+    // apart. One read from the first pixel to the last is fastest when that is little more than the region, because many
+    // small reads of one file slow each other down. Otherwise read each row on its own, to read less from the disk.
+    const size_t span_bytes = (size_t)(last_pixel - first_pixel + 1) * sizeof(uint32_t);
+    const bool read_rows = (height > 1) && (width * 2 < image_width) && (span_bytes > 256 * 1024);
+    const size_t box_pixels = read_rows ? (size_t)width * height : (size_t)(last_pixel - first_pixel + 1);
+    const size_t row_step = read_rows ? width : image_width;
+    const casacore::Bool* mask_data = mask_array.data();
+
+    auto& num_pixels = state.stats[CARTA::StatsType::NumPixels];
+    auto& nan_count = state.stats[CARTA::StatsType::NanCount];
+    auto& sum = state.stats[CARTA::StatsType::Sum];
+    auto& mean = state.stats[CARTA::StatsType::Mean];
+    auto& rms = state.stats[CARTA::StatsType::RMS];
+    auto& sigma = state.stats[CARTA::StatsType::Sigma];
+    auto& sum_sq = state.stats[CARTA::StatsType::SumSq];
+    auto& min = state.stats[CARTA::StatsType::Min];
+    auto& max = state.stats[CARTA::StatsType::Max];
+    auto& extrema = state.stats[CARTA::StatsType::Extrema];
+    auto& flux_density = state.stats[CARTA::StatsType::FluxDensity];
+
+    // Reads channels [first, first + count) of the range and sets their stats. Each thread has its own buffer.
+    auto read_channels = [&](size_t first, size_t count) {
+        bool ok(true);
+#pragma omp parallel reduction(&& : ok)
+        {
+            std::vector<uint32_t> buffer(box_pixels);
+#pragma omp for schedule(dynamic)
+            for (size_t i = 0; i < count; ++i) {
+                const size_t z = first + i;
+                const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * sizeof(uint32_t);
+                if (read_rows) {
+                    for (int row = 0; row < height; ++row) {
+                        const ssize_t row_bytes = width * sizeof(uint32_t);
+                        ok = ok && (pread(_pixel_fd, &buffer[row * width], row_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) ==
+                                       row_bytes);
+                    }
+                } else {
+                    const ssize_t box_bytes = box_pixels * sizeof(uint32_t);
+                    ok = ok && (pread(_pixel_fd, buffer.data(), box_bytes, box_offset) == box_bytes);
+                }
+                if (!ok) {
+                    continue;
+                }
+
+                // Convert the pixels of the region in place, and count them
+                double n(0), nans(0), total(0), total_sq(0);
+                double lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
+                for (int row = 0; row < height; ++row) {
+                    uint32_t* pixels = &buffer[row * row_step];
+                    const casacore::Bool* in_region = mask_data + (size_t)row * width;
+                    for (int column = 0; column < width; ++column) {
+                        if (!in_region[column]) {
+                            continue;
+                        }
+                        uint32_t bits = ntohl(pixels[column]); // FITS is big-endian
+                        float pixel;
+                        memcpy(&pixel, &bits, sizeof(pixel));
+                        memcpy(&pixels[column], &pixel, sizeof(pixel));
+                        if (std::isfinite(pixel)) {
+                            const double value(pixel);
+                            ++n;
+                            total += value;
+                            total_sq += value * value;
+                            lowest = std::min(lowest, value);
+                            highest = std::max(highest, value);
+                        } else {
+                            ++nans;
+                        }
+                    }
+                }
+
+                num_pixels[z] = n;
+                nan_count[z] = nans;
+                if (n == 0) {
+                    // For a channel with no valid pixel, the other stats stay NaN
+                    continue;
+                }
+
+                // Sigma from the deviations. The formula sum_sq - sum^2 / n loses a small spread about a large mean.
+                const double average = total / n;
+                double total_sq_deviation(0);
+                for (int row = 0; row < height; ++row) {
+                    const uint32_t* pixels = &buffer[row * row_step];
+                    const casacore::Bool* in_region = mask_data + (size_t)row * width;
+                    for (int column = 0; column < width; ++column) {
+                        if (in_region[column]) {
+                            float pixel;
+                            memcpy(&pixel, &pixels[column], sizeof(pixel));
+                            if (std::isfinite(pixel)) {
+                                total_sq_deviation += (pixel - average) * (pixel - average);
+                            }
+                        }
+                    }
+                }
+
+                sum[z] = total;
+                sum_sq[z] = total_sq;
+                min[z] = lowest;
+                max[z] = highest;
+                mean[z] = average;
+                rms[z] = std::sqrt(total_sq / n);
+                sigma[z] = n > 1 ? std::sqrt(total_sq_deviation / (n - 1)) : 0.0;
+                extrema[z] = std::abs(lowest) > std::abs(highest) ? lowest : highest;
+                flux_density[z] = total * (flux_factors ? flux_factors[range.from + z] : flux_factor);
+            }
+        }
+        return ok;
+    };
+
+    if (state.channels_done < channels) {
+        // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
+        const size_t last = state.channels_done < pace.channels_done ? pace.channels_done : channels;
+        const auto deadline = std::chrono::steady_clock::now() + _region_spectral_time;
+        // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted
+        size_t step = std::clamp<size_t>(((size_t)1 << 22) / box_pixels, 1, 4096);
+
+        while (state.channels_done < last) {
+            const size_t count = std::min(step, last - state.channels_done);
+            const auto t_start = std::chrono::steady_clock::now();
+            if (!read_channels(state.channels_done, count)) {
+                spdlog::warn("Could not read the region spectral profile of a FITS image from its file.");
+                return false;
+            }
+            state.channels_done += count;
+            pace.channels_done = std::max(pace.channels_done, state.channels_done);
+
+            if (still_wanted && !still_wanted()) {
+                // The finished channels are kept
+                return false;
+            }
+
+            const auto t_end = std::chrono::steady_clock::now();
+            if (t_end >= deadline) {
+                break;
+            }
+            const double dt = std::chrono::duration<double, std::milli>(t_end - t_start).count();
+            step = std::clamp(count * TARGET_DELTA_TIME / std::max(dt, 1e-3), 1.0, 65536.0);
+        }
+    }
+
+    results = state.stats;
+    state.reads[thread] = {++pace.reads, state.channels_done};
+    size_t done = state.channels_done;
+    for (const auto& [other_stokes, other] : pace.stokes) {
+        const auto read = other.reads.find(thread);
+        if ((read != other.reads.end()) && (read->second.first > previous_read)) {
+            done = std::min(done, read->second.second);
+        }
+    }
+    progress = (float)done / channels;
     return true;
 }
 

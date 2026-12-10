@@ -33,6 +33,9 @@ fs::path Issues(std::string issue);
 
 // Copies a FITS or HDF5 image to the generated folder, sets its BUNIT to `unit` and its pixels to FLUX_TEST_PIXEL_ARCSEC
 // arcsec square. Removes BMAJ, BMIN and BPA unless `keep_beam`. Returns the path of the copy.
+// A copy of a FITS image with 64-bit pixels. The FITS loader reads only 32-bit pixels itself, so the copy shows
+// what casacore gives for the same pixels.
+fs::path CopyFitsAsDouble(const fs::path& image_path);
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam = true);
 
 // Pixel size of the copies made by CopyImageWithUnit, so that the pixel area is not 1 arcsec2
