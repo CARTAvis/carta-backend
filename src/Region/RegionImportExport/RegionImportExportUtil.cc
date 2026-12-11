@@ -217,35 +217,37 @@ bool IsApproximatelyCircular(double radius_x, double radius_y) {
 }
 
 std::unordered_map<CARTA::RegionType, std::string> GetRegionTypeNames(CARTA::FileType region_file_type) {
+    auto names = region_names;
     if (region_file_type == CARTA::CRTF) {
-        region_names[CARTA::RegionType::POINT] = "symbol";
-        region_names[CARTA::RegionType::RECTANGLE] = "centerbox";
-        region_names[CARTA::RegionType::ANNULUS] = "annulus";
-        region_names[CARTA::RegionType::POLYGON] = "poly";
-        region_names[CARTA::RegionType::ANNPOINT] = "ann symbol";
-        region_names[CARTA::RegionType::ANNLINE] = "ann line";
-        region_names[CARTA::RegionType::ANNPOLYLINE] = "ann polyline";
-        region_names[CARTA::RegionType::ANNRECTANGLE] = "ann centerbox";
-        region_names[CARTA::RegionType::ANNELLIPSE] = "ann ellipse";
-        region_names[CARTA::RegionType::ANNANNULUS] = "ann annulus";
-        region_names[CARTA::RegionType::ANNPOLYGON] = "ann poly";
-        region_names[CARTA::RegionType::ANNVECTOR] = "vector";
-        region_names[CARTA::RegionType::ANNTEXT] = "text";
+        names[CARTA::RegionType::POINT] = "symbol";
+        names[CARTA::RegionType::RECTANGLE] = "centerbox";
+        names[CARTA::RegionType::ANNULUS] = "annulus";
+        names[CARTA::RegionType::POLYGON] = "poly";
+        names[CARTA::RegionType::ANNPOINT] = "ann symbol";
+        names[CARTA::RegionType::ANNLINE] = "ann line";
+        names[CARTA::RegionType::ANNPOLYLINE] = "ann polyline";
+        names[CARTA::RegionType::ANNRECTANGLE] = "ann centerbox";
+        names[CARTA::RegionType::ANNELLIPSE] = "ann ellipse";
+        names[CARTA::RegionType::ANNANNULUS] = "ann annulus";
+        names[CARTA::RegionType::ANNPOLYGON] = "ann poly";
+        names[CARTA::RegionType::ANNVECTOR] = "vector";
+        names[CARTA::RegionType::ANNTEXT] = "text";
     } else if (region_file_type == CARTA::DS9_REG) {
-        region_names[CARTA::RegionType::POINT] = "point";
-        region_names[CARTA::RegionType::RECTANGLE] = "box";
-        region_names[CARTA::RegionType::POLYGON] = "polygon";
-        region_names[CARTA::RegionType::ANNPOINT] = "# point";
-        region_names[CARTA::RegionType::ANNLINE] = "# line";
-        region_names[CARTA::RegionType::ANNPOLYLINE] = "# polyline";
-        region_names[CARTA::RegionType::ANNRECTANGLE] = "# box";
-        region_names[CARTA::RegionType::ANNELLIPSE] = "# ellipse";
-        region_names[CARTA::RegionType::ANNANNULUS] = "# ellipse";
-        region_names[CARTA::RegionType::ANNPOLYGON] = "# polygon";
-        region_names[CARTA::RegionType::ANNVECTOR] = "# vector";
-        region_names[CARTA::RegionType::ANNTEXT] = "# text";
+        names[CARTA::RegionType::POINT] = "point";
+        names[CARTA::RegionType::RECTANGLE] = "box";
+        names[CARTA::RegionType::ANNULUS] = "ellipse";
+        names[CARTA::RegionType::POLYGON] = "polygon";
+        names[CARTA::RegionType::ANNPOINT] = "# point";
+        names[CARTA::RegionType::ANNLINE] = "# line";
+        names[CARTA::RegionType::ANNPOLYLINE] = "# polyline";
+        names[CARTA::RegionType::ANNRECTANGLE] = "# box";
+        names[CARTA::RegionType::ANNELLIPSE] = "# ellipse";
+        names[CARTA::RegionType::ANNANNULUS] = "# ellipse";
+        names[CARTA::RegionType::ANNPOLYGON] = "# polygon";
+        names[CARTA::RegionType::ANNVECTOR] = "# vector";
+        names[CARTA::RegionType::ANNTEXT] = "# text";
     }
-    return region_names;
+    return names;
 }
 
 std::string GetImageDirectionFrame(std::shared_ptr<casacore::CoordinateSystem> coord_sys) {

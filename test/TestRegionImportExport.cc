@@ -21,6 +21,7 @@
 #include "Region/RegionImportExport/CrtfImporter.h"
 #include "Region/RegionImportExport/Ds9Exporter.h"
 #include "Region/RegionImportExport/Ds9Importer.h"
+#include "Region/RegionImportExport/RegionImportExportUtil.h"
 #include "src/Frame/Frame.h"
 
 using namespace carta;
@@ -707,7 +708,8 @@ public:
             {CARTA::ANNRECTANGLE, line_rectangle_ellipse_points}, {CARTA::ANNELLIPSE, line_rectangle_ellipse_points},
             {CARTA::ANNPOLYGON, poly_points}, {CARTA::ANNVECTOR, line_rectangle_ellipse_points},
             {CARTA::ANNRULER, line_rectangle_ellipse_points}, {CARTA::ANNTEXT, line_rectangle_ellipse_points},
-            {CARTA::ANNCOMPASS, circle_points}, {CARTA::ANNANNULUS, {5.0, 5.0, 3.0, 3.0, 1.5, 1.5}}};
+            {CARTA::ANNCOMPASS, circle_points}, {CARTA::ANNULUS, {5.0, 5.0, 3.0, 3.0, 1.5, 1.5}},
+            {CARTA::ANNANNULUS, {5.0, 5.0, 3.0, 3.0, 1.5, 1.5}}};
         float rotation(0.0);
         int num_regions(0);
 
@@ -715,9 +717,6 @@ public:
         int region_id(-1);
         for (int i = 0; i < CARTA::RegionType_ARRAYSIZE; ++i) {
             CARTA::RegionType type = static_cast<CARTA::RegionType>(i);
-            if (type == CARTA::RegionType::ANNULUS) {
-                continue;
-            }
             auto points = region_points[type];
             if (!SetRegion(region_handler, file_id, region_id, type, points, rotation, csys)) {
                 return 0;
@@ -816,7 +815,7 @@ public:
             return false;
         }
         // Local WCS conversion and DS9 decimal precision can leave a small angle error near 0/360 degrees.
-        const double rotation_tolerance = rs0.type == CARTA::ANNANNULUS ? 1e-3 : 1e-5;
+        const double rotation_tolerance = (rs0.type == CARTA::ANNULUS || rs0.type == CARTA::ANNANNULUS) ? 1e-3 : 1e-5;
         if (std::fabs(std::remainder(rs0.rotation - rs1.rotation, 360.0)) > rotation_tolerance) {
             return false;
         }
@@ -852,8 +851,8 @@ TEST_F(RegionImportExportTest, TestCrtfPixExportImport) {
     carta::RegionHandler region_handler;
     int file_id(0);
     int num_regions = SetAllRegions(region_handler, file_id, frame0->CoordinateSystem());
-    // All CARTA regions except ANNULUS (- 1) plus 2 rotbox and 2 circle (+ 4)
-    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE - 1 + 4);
+    // All CARTA regions plus 2 rotbox and 2 circle (+ 4)
+    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE + 4);
 
     // Set RegionStyle map for export
     std::map<int, CARTA::RegionStyle> region_style_map;
@@ -918,8 +917,8 @@ TEST_F(RegionImportExportTest, TestCrtfWorldExportImport) {
     carta::RegionHandler region_handler;
     int file_id(0);
     int num_regions = SetAllRegions(region_handler, file_id, frame0->CoordinateSystem());
-    // All CARTA regions except ANNULUS (- 1) plus 2 rotbox and 2 circle (+ 4)
-    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE - 1 + 4);
+    // All CARTA regions plus 2 rotbox and 2 circle (+ 4)
+    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE + 4);
 
     // Export all regions in frame0 (reference image)
     std::map<int, CARTA::RegionStyle> region_style_map;
@@ -982,8 +981,8 @@ TEST_F(RegionImportExportTest, TestDs9PixExportImport) {
     carta::RegionHandler region_handler;
     int file_id(0);
     int num_regions = SetAllRegions(region_handler, file_id, frame0->CoordinateSystem());
-    // All CARTA regions except ANNULUS (- 1) plus 2 rotbox and 2 circle (+ 4)
-    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE - 1 + 4);
+    // All CARTA regions plus 2 rotbox and 2 circle (+ 4)
+    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE + 4);
 
     // Export all regions in frame0 (reference image)
     std::map<int, CARTA::RegionStyle> region_style_map;
@@ -1046,8 +1045,8 @@ TEST_F(RegionImportExportTest, TestDs9WorldExportImport) {
     carta::RegionHandler region_handler;
     int file_id(0);
     int num_regions = SetAllRegions(region_handler, file_id, frame0->CoordinateSystem());
-    // All CARTA regions except ANNULUS (- 1) plus 2 rotbox and 2 circle (+ 4)
-    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE - 1 + 4);
+    // All CARTA regions plus 2 rotbox and 2 circle (+ 4)
+    ASSERT_EQ(num_regions, CARTA::RegionType_ARRAYSIZE + 4);
 
     // Export all regions in frame0 (reference image)
     std::map<int, CARTA::RegionStyle> region_style_map;
@@ -1251,25 +1250,74 @@ TEST_F(RegionImportExportTest, TestInvalidAnnotationAnnulusImportReportsReason) 
 }
 
 TEST_F(RegionImportExportTest, TestCrtfPixelAnnulusExportKeepsCloseRadiiApart) {
+    auto loader0 = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame0 = std::make_shared<Frame>(0, loader0, "0");
+    auto loader1 = carta::FileLoader::GetLoader(Hdf5Images() / "noise_10px_10px.hdf5");
+    auto frame1 = std::make_shared<Frame>(0, loader1, "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(
+        SetRegion(handler, 0, region_id, CARTA::ANNULUS, {5, 5, 2.00002, 2.00002, 1.99998, 1.99998}, 0, frame0->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> styles{{region_id, GetRegionStyle(CARTA::ANNULUS)}};
+    std::string filename;
+    for (int file_id : {0, 1}) {
+        SCOPED_TRACE(file_id);
+        auto frame = file_id == 0 ? frame0 : frame1;
+        CARTA::ExportRegionAck export_ack;
+        handler.ExportRegion(file_id, frame, CARTA::CRTF, CARTA::PIXEL, styles, filename, false, export_ack);
+        ASSERT_TRUE(export_ack.success()) << export_ack.message();
+
+        std::vector<std::string> contents{export_ack.contents().begin(), export_ack.contents().end()};
+        CARTA::ImportRegionAck import_ack;
+        handler.ImportRegion(file_id, frame, CARTA::CRTF, ConcatContents(contents), false, import_ack);
+        ASSERT_EQ(import_ack.regions_size(), 1) << import_ack.message();
+        auto region_info = import_ack.regions().begin()->second;
+        const auto state = GetRegionState(file_id, region_info);
+        EXPECT_FLOAT_EQ(state.control_points[1].x(), 2.00002f);
+        EXPECT_FLOAT_EQ(state.control_points[2].x(), 1.99998f);
+    }
+}
+
+TEST_F(RegionImportExportTest, GetRegionTypeNamesDoesNotLeakAcrossFileTypes) {
+    auto crtf_names = GetRegionTypeNames(CARTA::CRTF);
+    EXPECT_EQ(crtf_names[CARTA::RegionType::ANNULUS], "annulus");
+    auto ds9_names = GetRegionTypeNames(CARTA::DS9_REG);
+    EXPECT_EQ(ds9_names[CARTA::RegionType::ANNULUS], "ellipse");
+    auto crtf_names_again = GetRegionTypeNames(CARTA::CRTF);
+    EXPECT_EQ(crtf_names_again[CARTA::RegionType::ANNULUS], "annulus");
+}
+
+TEST_F(RegionImportExportTest, TestDs9WcsPixelUnitCircularAnnulus) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     auto frame = std::make_shared<Frame>(0, loader, "0");
     carta::RegionHandler handler;
-    int region_id(-1);
-    ASSERT_TRUE(SetRegion(handler, 0, region_id, CARTA::ANNULUS, {5, 5, 2.00002, 2.00002, 1.99998, 1.99998}, 0, frame->CoordinateSystem()));
-    std::map<int, CARTA::RegionStyle> styles{{region_id, GetRegionStyle(CARTA::ANNULUS)}};
-    std::string filename;
-    CARTA::ExportRegionAck export_ack;
-    handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, styles, filename, false, export_ack);
-    ASSERT_TRUE(export_ack.success()) << export_ack.message();
-
-    std::vector<std::string> contents{export_ack.contents().begin(), export_ack.contents().end()};
-    CARTA::ImportRegionAck import_ack;
-    handler.ImportRegion(0, frame, CARTA::CRTF, ConcatContents(contents), false, import_ack);
-    ASSERT_EQ(import_ack.regions_size(), 1) << import_ack.message();
-    auto region_info = import_ack.regions().begin()->second;
+    CARTA::ImportRegionAck ack;
+    handler.ImportRegion(0, frame, CARTA::DS9_REG, "fk5\nannulus(0,0,10p,20p)\n", false, ack);
+    ASSERT_TRUE(ack.success()) << ack.message();
+    ASSERT_EQ(ack.regions_size(), 1);
+    auto region_info = ack.regions().begin()->second;
     const auto state = GetRegionState(0, region_info);
-    EXPECT_FLOAT_EQ(state.control_points[1].x(), 2.00002f);
-    EXPECT_FLOAT_EQ(state.control_points[2].x(), 1.99998f);
+    EXPECT_EQ(state.type, CARTA::ANNULUS);
+    EXPECT_FLOAT_EQ(state.control_points[1].x(), 20.0f);
+    EXPECT_FLOAT_EQ(state.control_points[1].y(), 20.0f);
+    EXPECT_FLOAT_EQ(state.control_points[2].x(), 10.0f);
+    EXPECT_FLOAT_EQ(state.control_points[2].y(), 10.0f);
+    EXPECT_FLOAT_EQ(state.rotation, 0.0f);
+}
+
+TEST_F(RegionImportExportTest, TestDs9CrossingEllipsesAreRejectedWithoutSnapping) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const std::string line : {"ellipse(20,20,4,2.001,4.002,2.0005)", "ellipse(20,20,4,2.005,4.001,2.001)"}) {
+        SCOPED_TRACE(line);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, ack);
+        EXPECT_FALSE(ack.success());
+        EXPECT_EQ(ack.regions_size(), 0);
+        EXPECT_THAT(ack.message(), testing::HasSubstr("Invalid annulus geometry"));
+        EXPECT_THAT(ack.message(), testing::Not(testing::HasSubstr("inner axes changed")));
+    }
 }
 
 TEST_F(RegionImportExportTest, TestCrtfCircularAnnulusExport) {
