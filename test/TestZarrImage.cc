@@ -30,6 +30,7 @@
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
+#include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Zarr/CartaZarrImage.h"
 #include "ImageData/Zarr/ZarrStores.h"
@@ -614,6 +615,51 @@ TEST_F(ZarrImageTest, ALoaderReadOfAChunkThatWillNotDecodeFails) {
     const casacore::Slicer whole(casacore::IPosition(4, 0, 0, 1, 0), casacore::IPosition(4, kWidth, kHeight, 1, 1));
     ASSERT_TRUE(loader->GetSlice(data, StokesSlicer(StokesSource(), whole)));
     EXPECT_FLOAT_EQ(data(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
+}
+
+// Statistics over a chunk that cannot be decoded fail. casacore's read throws, but the statistics do not.
+// They often run on a worker thread, where an exception would end the backend.
+TEST_F(ZarrImageTest, StatisticsOverAChunkThatWillNotDecodeFail) {
+    const auto copy = EditedFixture("stats_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    CartaZarrImage image(copy.string());
+    std::map<CARTA::StatsType, std::vector<double>> values;
+    bool ok = true;
+    EXPECT_NO_THROW(ok = CalcStatsValues(values, {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean}, image, true));
+    EXPECT_FALSE(ok);
+    EXPECT_TRUE(values.empty());
+}
+
+// A channel with a chunk that cannot be decoded has no statistics and no tiles, rather than those of zeros.
+// The failure is not cached, and the other channels still read.
+TEST_F(ZarrImageTest, AChannelThatWillNotReadHasNoStatisticsOrTiles) {
+    const auto copy = EditedFixture("frame_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    auto loader = std::shared_ptr<FileLoader>(FileLoader::GetLoader(copy.string()));
+    ASSERT_NE(loader, nullptr);
+    auto frame = std::make_shared<Frame>(0, loader, "");
+    ASSERT_TRUE(frame->IsValid()) << frame->GetErrorMessage();
+    ASSERT_EQ(frame->CurrentZ(), 0);
+
+    BasicStats<float> stats;
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    CARTA::RasterTileData tile_data;
+    bool error = false;
+    EXPECT_FALSE(frame->FillRasterTileData(tile_data, Tile{0, 0, 0}, 1, 0, CARTA::CompressionType::NONE, 0, false, error));
+
+    ASSERT_TRUE(frame->GetBasicStats(1, 1, stats)) << "the same channel in another Stokes reads";
+    std::size_t unflagged = 0;
+    for (int x = 0; x < kWidth; ++x) {
+        for (int y = 0; y < kHeight; ++y) {
+            unflagged += ExpectedFlag(x, y) ? 1 : 0;
+        }
+    }
+    EXPECT_EQ(stats.num_pixels, unflagged);
 }
 
 // Two threads read their own planes of one image. Each thread gets its own pixels and masks.

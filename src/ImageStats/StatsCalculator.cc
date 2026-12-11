@@ -30,8 +30,10 @@ Histogram CalcHistogram(int num_bins, const HistogramBounds& bounds, const float
     return Histogram(num_bins, bounds, data, data_size);
 }
 
-bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
-    const casacore::ImageInterface<float>& image, bool per_channel) {
+namespace {
+
+bool CalcStatsValuesOrThrow(std::map<CARTA::StatsType, std::vector<double>>& stats_values,
+    const std::vector<CARTA::StatsType>& requested_stats, const casacore::ImageInterface<float>& image, bool per_channel) {
     // Use ImageStatistics to fill statistics values according to type;
     // template type matches image type
     casacore::ImageStatistics<float> image_stats(image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
@@ -132,6 +134,23 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
     }
 
     return true;
+}
+
+} // namespace
+
+bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
+    const casacore::ImageInterface<float>& image, bool per_channel) {
+    // A pixel read can fail, for example on a corrupt chunk of a Zarr image. casacore then throws.
+    // The statistics often run on a worker thread, where an exception would end the backend.
+    try {
+        return CalcStatsValuesOrThrow(stats_values, requested_stats, image, per_channel);
+    } catch (const casacore::AipsError& error) {
+        spdlog::error("Statistics failed: {}", error.getMesg());
+    } catch (const std::exception& error) {
+        spdlog::error("Statistics failed: {}", error.what());
+    }
+    stats_values.clear();
+    return false;
 }
 
 void GetPositionStats(const casacore::ImageInterface<float>& image, casacore::ImageStatistics<float> image_stats,
