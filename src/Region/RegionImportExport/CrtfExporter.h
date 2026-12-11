@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# CrtfExporter.h: handle CRTF region file export
+// # CrtfExporter.h: handle CRTF region file export
 
 #ifndef CARTA_SRC_REGION_REGIONIMPORTEXPORT_CRTFEXPORTER_H_
 #define CARTA_SRC_REGION_REGIONIMPORTEXPORT_CRTFEXPORTER_H_
