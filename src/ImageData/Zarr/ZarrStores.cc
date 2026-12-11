@@ -48,6 +48,49 @@ std::string CanonicalPath(const std::string& path) {
     return error ? path : resolved.string();
 }
 
+// The names of Zarr v2 and v3 metadata files
+constexpr std::array<const char*, 5> METADATA_FILES{"zarr.json", ".zgroup", ".zarray", ".zattrs", ".zmetadata"};
+
+// Whether the store or a node just below its root has a metadata file that is not a regular file, such as a
+// named pipe. Reading a named pipe waits until something writes to it, so the file list would hang.
+bool HasSpecialMetadataFile(const fs::path& store) {
+    std::error_code error;
+    bool has_metadata = false;
+    const auto is_special = [&](const fs::path& folder) {
+        for (const auto* name : METADATA_FILES) {
+            if (!fs::exists(fs::symlink_status(folder / name, error))) {
+                continue;
+            }
+            has_metadata = true;
+            if (!fs::is_regular_file(fs::status(folder / name, error))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (is_special(store)) {
+        return true;
+    }
+    // A folder without metadata at its root is not a store. Its subfolders are not read, which keeps the file
+    // list fast.
+    if (!has_metadata) {
+        return false;
+    }
+    for (fs::directory_iterator it(store, error), end; !error && it != end; it.increment(error)) {
+        if (it->is_directory(error) && is_special(it->path())) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the node of image `id` has its own metadata file. Consolidated metadata in the root can name an
+// image whose node was removed later. Such an image would be listed, but it would not open.
+bool HasNodeMetadata(const fs::path& store, const std::string& id) {
+    std::error_code error;
+    return fs::is_regular_file(store / id / "zarr.json", error) || fs::is_regular_file(store / id / ".zarray", error);
+}
+
 std::int64_t DirectoryTime(const std::string& path) {
     std::error_code error;
     const auto time = fs::last_write_time(fs::path(path), error);
@@ -200,6 +243,10 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
     if (!fs::is_directory(fs::path(path), error)) {
         return probe;
     }
+    if (HasSpecialMetadataFile(fs::path(path))) {
+        spdlog::debug("Not reading {}: a Zarr metadata file in it is not a regular file", path);
+        return probe;
+    }
 
     auto dataset = carta::zarr::Dataset::Open(GetZarrProbeContext(), path);
     if (!dataset) {
@@ -221,6 +268,17 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
 
     probe->is_zarr = true;
     auto offer = OfferedImages(dataset.value().descriptor());
+    const auto missing = std::remove_if(offer.ids.begin(), offer.ids.end(), [&](const std::string& id) {
+        if (HasNodeMetadata(fs::path(path), id)) {
+            return false;
+        }
+        offer.refused.push_back({id, "the image has no metadata file, although the consolidated metadata names it"});
+        return true;
+    });
+    offer.ids.erase(missing, offer.ids.end());
+    if (offer.ids.empty() && offer.why_not_openable.empty()) {
+        offer.why_not_openable = "XRADIO dataset contains no image whose metadata file exists";
+    }
     for (const auto& refused : offer.refused) {
         spdlog::debug("Not offering Zarr image {} in {}: {}", refused.id, path, refused.reason);
     }

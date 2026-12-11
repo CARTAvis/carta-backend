@@ -17,7 +17,10 @@
 #include <utility>
 #include <vector>
 
+#include <sys/stat.h>
+
 #include <casacore/casa/Exceptions/Error.h>
+#include <nlohmann/json.hpp>
 
 #include "FileList/FileInfoLoader.h"
 #include "ImageData/Zarr/CartaZarrImage.h"
@@ -306,6 +309,41 @@ TEST_F(ZarrStoresTest, AnUnparseableRootIsNotAnImage) {
 
     std::string message;
     EXPECT_NE(FolderImageType(store, message), CARTA::FileType::ZARR);
+}
+
+// Reading a named pipe waits until something writes to it. A store with one in place of a metadata file is
+// not read, so the file list does not hang.
+TEST_F(ZarrStoresTest, AStoreWithANamedPipeForMetadataIsNotRead) {
+    for (const auto& node : {fs::path(), fs::path("SKY")}) {
+        const auto store = AStore("pipe" + node.string() + ".zarr");
+        const auto metadata = store / node / "zarr.json";
+        fs::remove(metadata);
+        ASSERT_EQ(::mkfifo(metadata.c_str(), 0600), 0) << metadata;
+        const auto probe = ZarrStores::Instance().Probe(store.string());
+        EXPECT_FALSE(probe->is_zarr) << metadata;
+        EXPECT_FALSE(probe->dataset.has_value()) << metadata;
+    }
+}
+
+// Consolidated metadata can name an image whose node was removed later. That image is not offered.
+TEST_F(ZarrStoresTest, AnImageWithoutItsMetadataFileIsNotOffered) {
+    const auto store = AStore("consolidated.zarr");
+    auto root = nlohmann::json::parse(ReadText(store / "zarr.json"));
+    nlohmann::json nodes = nlohmann::json::object();
+    for (const auto& entry : fs::directory_iterator(store)) {
+        if (entry.is_directory()) {
+            nodes[entry.path().filename().string()] = nlohmann::json::parse(ReadText(entry.path() / "zarr.json"));
+        }
+    }
+    root["consolidated_metadata"] = {{"kind", "inline"}, {"must_understand", false}, {"metadata", nodes}};
+    WriteText(store / "zarr.json", root.dump());
+    ASSERT_EQ(ZarrStores::Instance().Probe(store.string())->offered, std::vector<std::string>{"SKY"});
+
+    ForgetEverything();
+    fs::remove(store / "SKY" / "zarr.json");
+    const auto probe = ZarrStores::Instance().Probe(store.string());
+    EXPECT_TRUE(probe->offered.empty());
+    EXPECT_FALSE(probe->why_not_openable.empty());
 }
 
 TEST_F(ZarrStoresTest, AFileIsNotAStore) {

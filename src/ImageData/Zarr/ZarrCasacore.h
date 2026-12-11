@@ -25,7 +25,7 @@ namespace carta {
 // are returned rather than logged, so that the caller can name the file and show them in the file info.
 
 // The file info value that a note is about. A note with topic `none` is only logged.
-enum class ZarrNoteTopic { none, reference_pixels, pixel_increment, celestial_frame, frequency, beam };
+enum class ZarrNoteTopic { none, reference_pixels, pixel_increment, celestial_frame, spectral_frame, frequency, beam };
 
 // Something the user should know about a Zarr image's values, for example that a value is approximate
 // or was filled in. A note comes from a carta-zarr diagnostic or from the backend.
@@ -52,7 +52,8 @@ struct ZarrCoordinates {
 ZarrCoordinates MakeZarrCoordinateSystem(const carta::zarr::ImageDescriptor& descriptor);
 
 struct ZarrBeams {
-    // None if the table has no beam at the first time slice, or has beams for planes the image does not have
+    // None if the table has no beam at the first time slice, misses a plane, or has beams for planes the image
+    // does not have
     std::optional<casacore::ImageBeamSet> beams;
     std::vector<ZarrNote> notes;
 };
@@ -70,7 +71,7 @@ casacore::ImageInfo::ImageTypes MakeZarrImageType(const std::string& sub_type);
 casacore::Record MakeZarrMiscInfo(const std::vector<carta::zarr::UserKeyword>& keywords);
 
 // The beams at the first time slice, for an image of `channels` by `polarizations` planes. A table casacore
-// refuses is ignored and noted.
+// refuses, or one that misses a plane, is ignored and noted.
 ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore::uInt channels, casacore::uInt polarizations);
 
 } // namespace carta
