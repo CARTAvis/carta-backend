@@ -44,6 +44,8 @@ public:
     casacore::Bool ok() const override;
     casacore::DataType dataType() const override;
     casacore::DataType InternalDataType() const;
+    // The name of the stored type when casacore has no type for it, such as "float16", otherwise empty
+    std::string StoredTypeName() const;
     casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override;
     casacore::IPosition doNiceCursorShape(casacore::uInt max_pixels) const override;
     // The shape of one chunk of the store, in CARTA's order. carta-zarr decodes a whole chunk at a time.

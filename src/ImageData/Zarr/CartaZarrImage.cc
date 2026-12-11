@@ -169,6 +169,17 @@ casacore::DataType CartaZarrImage::InternalDataType() const {
     }
 }
 
+std::string CartaZarrImage::StoredTypeName() const {
+    switch (_zarr_image->descriptor().stored_type) {
+        case carta::zarr::DataType::uint64:
+            return "uInt64";
+        case carta::zarr::DataType::float16:
+            return "float16";
+        default:
+            return "";
+    }
+}
+
 casacore::IPosition CartaZarrImage::ChunkShape() const {
     const auto chunk = InCartaOrder(_zarr_image->chunk_geometry().chunk_shape);
     casacore::IPosition shape(chunk.size());

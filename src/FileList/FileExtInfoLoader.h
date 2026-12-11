@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# FileExtInfoLoader.h: load FileInfoExtended fields for all supported file types
+// # FileExtInfoLoader.h: load FileInfoExtended fields for all supported file types
 
 #ifndef CARTA_SRC_FILELIST_FILEEXTINFOLOADER_H_
 #define CARTA_SRC_FILELIST_FILEEXTINFOLOADER_H_
@@ -84,6 +84,10 @@ private:
     std::shared_ptr<FileLoader> _loader;
     CARTA::FileType _type;
 };
+
+// Keeps the first header entry of each name. casacore writes the cards of the image, such as BMAJ from the
+// beam, before the user keywords of a Zarr store. A user keyword with the same name is left out.
+void RemoveRepeatedHeaderEntries(CARTA::FileInfoExtended& extended_info);
 
 // Appends each of a Zarr image's notes to the comment of the computed entries it is about, found by the
 // names FileExtInfoLoader gives them. A note with no such entry is left out here; the image logs every
