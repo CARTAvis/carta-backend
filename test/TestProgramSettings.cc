@@ -392,6 +392,23 @@ TEST_F(ProgramSettingsTest, AZarrCacheOnTheCommandLineIsKeptAsGiven) {
     EXPECT_EQ(settings.command_line_settings["zarr_cache"], 2.5);
 }
 
+// A zarr_cache value with a unit, such as 512MiB, is refused. It is not read as 512 GiB.
+TEST_F(ProgramSettingsTest, AZarrCacheWithAUnitOnTheCommandLineIsRefused) {
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=512MiB"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=inf"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=abc"), cxxopts::OptionException);
+}
+
+// An integer setting outside the range of int is ignored. It is not wrapped, for example from 4294967297 to 1.
+TEST_F(ProgramSettingsTest, AnIntegerOutOfRangeInAFileIsIgnored) {
+    carta::ProgramSettings settings;
+    settings.SetSettingsFromJSON(nlohmann::json::parse(R"({"zarr_decode": 4294967297, "zarr_io": -4294967297, "verbosity": 2})"));
+    EXPECT_EQ(settings.zarr_data_copy_concurrency, 0);
+    EXPECT_EQ(settings.zarr_file_io_concurrency, 0);
+    EXPECT_EQ(settings.verbosity, 2);
+    EXPECT_EQ(settings.warning_msgs.size(), 2);
+}
+
 // A Zarr setting of the wrong type in a settings file is refused, rather than converted
 TEST_F(ProgramSettingsTest, ZarrSettingsOfTheWrongTypeAreRefused) {
     const auto path = fs::temp_directory_path() / fmt::format("carta-zarr-types-{}.json", ::getpid());
