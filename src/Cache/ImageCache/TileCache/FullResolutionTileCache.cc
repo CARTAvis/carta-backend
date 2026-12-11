@@ -4,6 +4,9 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_
+#define CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_
+
 #include <functional>
 
 #include "TileCache.h"
@@ -19,6 +22,7 @@ TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader)
 
 TilePtr TileCache::Peek(Key key) {
     // This is a read-only operation which it is safe to do in parallel.
+    // TODO no, it isn't!! Use a rw mutex for this.
     if (_map.find(key) == _map.end()) {
         return nullptr;
     } else {
@@ -171,3 +175,4 @@ bool TileCache::LoadChunk(Key chunk_key) {
 
     return true;
 }
+#endif // CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_

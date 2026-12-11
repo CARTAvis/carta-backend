@@ -52,10 +52,7 @@ bool ChannelCache::Load() {
 
     Timer t;
 
-    // TODO can't currently do this setup in the frame constructor initializer list because loader only calculates dims in the frame
-    // constructor body
-
-    if (_image_data == nullptr) {
+    if (!_image_data) {
         // Set size
         _size = dims.xy_size;
         // allocate memory for channel cache
@@ -82,7 +79,17 @@ bool ChannelCache::Load() {
     return true;
 }
 
-void ChannelCache::Invalidate(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index) {
+void ChannelCache::Reset() {
+    // Get write lock
+    queuing_rw_mutex_scoped write_lock(&_data_mutex, true);
+
+    // Clear data and invalidate cache
+    _size = 0;
+    _image_data.reset();
+    _valid = false;
+}
+
+void ChannelCache::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) {
     // Get write lock
     queuing_rw_mutex_scoped write_lock(&_data_mutex, true);
 
@@ -90,13 +97,13 @@ void ChannelCache::Invalidate(int new_z_index, int new_stokes_index, int& frame_
     _stokes_index = new_stokes_index;
     _valid = false;
 
-    frame_z_index = new_z_index;
-    frame_stokes_index = new_stokes_index;
+    returned_z_index = new_z_index;
+    returned_stokes_index = new_stokes_index;
 }
 
-std::unique_ptr<LockWrapper> ChannelCache::HasChannel(int z_index, int stokes_index, bool load) {
-    // Without locking, check if cache is valid or (optionally) try to load it (which needs a write lock)
-    if (_valid || load && Load()) {
+LockPtr ChannelCache::HasChannel(int z_index, int stokes_index) {
+    // Without locking, check if cache is valid or try to load it (which needs a write lock)
+    if (_valid || Load()) {
         // Create pointer to read lock wrapper
         auto read_lock = std::make_unique<LockWrapper>(&_data_mutex);
         // Now we can check atomically if the required channel is loaded
@@ -109,9 +116,9 @@ std::unique_ptr<LockWrapper> ChannelCache::HasChannel(int z_index, int stokes_in
     return nullptr;
 }
 
-std::unique_ptr<LockWrapper> ChannelCache::GetChannel(int z_index, int stokes_index, float*& data, bool load) {
+LockPtr ChannelCache::GetChannel(int z_index, int stokes_index, float*& data) {
     // Acquire a wrapper with read lock only if the cache is valid for this z and stokes
-    if (auto read_lock = HasChannel(z_index, stokes_index, load)) {
+    if (auto read_lock = HasChannel(z_index, stokes_index)) {
         // Update the data pointer to the cached channel
         data = _image_data.get();
         // Forward the existing lock wrapper
@@ -121,7 +128,7 @@ std::unique_ptr<LockWrapper> ChannelCache::GetChannel(int z_index, int stokes_in
     return nullptr;
 }
 
-std::unique_ptr<LockWrapper> ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float*& data, bool load) {
+LockPtr ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float*& data) {
     auto& z_range = stokes_slicer.stokes_source.z_range;
     if (z_range.from != z_range.to) {
         // This cache only stores single channels
@@ -153,12 +160,12 @@ std::unique_ptr<LockWrapper> ChannelCache::GetSlice(const StokesSlicer& stokes_s
     }
 
     casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
-    
+
     // Wrap channel data in an array
     casacore::Array<float> image_cache_as_array(cache_shape, _image_data.get(), casacore::StorageInitPolicy::SHARE);
 
     // Acquire a wrapper with read lock only if the cache is valid for this z and stokes
-    if (auto read_lock = HasChannel(z_range.from, stokes_slicer.stokes_source.stokes, load)) {
+    if (auto read_lock = HasChannel(z_range.from, stokes_slicer.stokes_source.stokes)) {
         // Create a subarray with the slicer and attach it to the lock
         read_lock->_array = image_cache_as_array(cache_slicer);
 

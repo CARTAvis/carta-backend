@@ -18,24 +18,29 @@ struct LockWrapper {
     LockWrapper(queuing_rw_mutex* mutex) : _lock(std::make_unique<queuing_rw_mutex_scoped>(mutex, false)) {}
     ~LockWrapper() = default;
     void Unlock();
+
 protected:
     std::unique_ptr<queuing_rw_mutex_scoped> _lock;
     casacore::Array<float> _array;
     friend class ChannelCache;
 };
 
+using LockPtr = std::unique_ptr<LockWrapper>;
+
 class ChannelCache {
 public:
     ChannelCache() : _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache();
-    void Invalidate(int new_z_index, int new_stokes_index, int& frame_z_index, int& frame_stokes_index);
-    bool Load();
-    std::unique_ptr<LockWrapper> HasChannel(int z_index, int stokes_index, bool load = true);
-    std::unique_ptr<LockWrapper> GetChannel(int z_index, int stokes_index, float*& data, bool load = true);
-    std::unique_ptr<LockWrapper> GetSlice(const StokesSlicer& stokes_slicer, float*& data, bool load = true);
+    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index);
+    void Reset();
+    LockPtr HasChannel(int z_index, int stokes_index);
+    LockPtr GetChannel(int z_index, int stokes_index, float*& data);
+    LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data);
 
 protected:
+    bool Load();
+
     std::shared_ptr<FileLoader> GetLoader();
     std::weak_ptr<FileLoader> _loader;
     std::mutex _loader_mutex;
