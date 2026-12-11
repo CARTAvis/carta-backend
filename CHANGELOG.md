@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added loading Zarr images for rendering and analysis ([#1610](https://github.com/CARTAvis/carta-backend/issues/1610)).
 * Added Zarr cursor and region spectral profiles that are sent in parts while they are read ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
+### Changed
+* Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel.
+
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
 * Fixed error importing incorrect region name from a CRTF region file ([#1626](https://github.com/CARTAvis/carta-backend/issues/1626)).
@@ -20,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region spectral profiles for computed Stokes ([#1684](https://github.com/CARTAvis/carta-backend/issues/1684)).
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
+* Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 
 ### Changed
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).

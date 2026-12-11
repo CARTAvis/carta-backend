@@ -191,6 +191,129 @@ TEST_F(RegionSpectralProfileTest, TestAnnPointSpectralProfile) {
     ASSERT_FALSE(ok);
 }
 
+TEST_F(RegionSpectralProfileTest, PointPixelValueStatsMatchImageStatistics) {
+    // The stats that are the pixel value come from the loader for a FITS image.
+    // They must equal the image statistics, which a request with other stats still uses.
+    std::vector<CARTA::StatsType> pixel_value_stats = {
+        CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema};
+
+    for (std::string image : {"noise_3d.fits", "10x10x2_nans.fits", "10x10x5x2.fits", "10x10x2x5.fits", "10x10x2x2_nans.fits"}) {
+        auto loader = carta::FileLoader::GetLoader(FitsImages() / image);
+        std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+        // A new handler for each request, because a handler sends only the stats that it has not sent yet
+        auto get_profiles = [&](const std::vector<CARTA::StatsType>& stats) {
+            carta::RegionHandler region_handler;
+            int file_id(0), region_id(-1);
+            EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, {3.0, 7.0}, frame->CoordinateSystem(), false));
+
+            CARTA::SetSpectralRequirements_SpectralConfig config;
+            config.set_coordinate("z");
+            for (auto stat : stats) {
+                config.add_stats_types(stat);
+            }
+            EXPECT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+
+            std::map<CARTA::StatsType, std::vector<double>> profiles;
+            EXPECT_TRUE(region_handler.FillSpectralProfileData(
+                [&](CARTA::SpectralProfileData data) {
+                    if (data.progress() >= 1.0) {
+                        for (auto& profile : data.profiles()) {
+                            profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+                        }
+                    }
+                },
+                region_id, file_id, false));
+            return profiles;
+        };
+
+        auto actual = get_profiles(pixel_value_stats);
+        auto all_stats = pixel_value_stats;
+        all_stats.push_back(CARTA::StatsType::NumPixels);
+        auto expected = get_profiles(all_stats);
+
+        for (auto stat : pixel_value_stats) {
+            ASSERT_EQ(actual[stat].size(), frame->Depth()) << image;
+            ASSERT_EQ(expected[stat].size(), frame->Depth()) << image;
+            for (size_t i = 0; i < actual[stat].size(); ++i) {
+                if (std::isnan(expected[stat][i])) {
+                    EXPECT_TRUE(std::isnan(actual[stat][i])) << image << " stat " << stat << " channel " << i;
+                } else {
+                    EXPECT_EQ(actual[stat][i], expected[stat][i]) << image << " stat " << stat << " channel " << i;
+                }
+            }
+        }
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, FitsLoaderRegionStatsMatchImageStatistics) {
+    // A FITS image reads the profile of a region through its loader, which calculates the stats. A gzip copy goes through
+    // casacore image statistics. A copy with 64-bit pixels gives the same profile as the image, as the loader reads the
+    // pixels as 32-bit floats, as casacore does. The last image has a beam per channel.
+    // A polygon that is not a box, so that the mask leaves out pixels of the bounding box
+    std::vector<std::pair<fs::path, std::vector<float>>> cases;
+    for (std::string image :
+        {"noise_3d.fits", "10x10x2_nans.fits", "10x10x5x2.fits", "10x10x2x5.fits", "10x10x2x2_nans.fits", "small_perplanebeam.fits"}) {
+        cases.push_back({FitsImages() / image, {1, 1, 8, 2, 6, 8, 2, 6}});
+    }
+    // A wide image and a tall region, which the loader reads in more than one part for each channel
+    cases.push_back({CopyFitsWithShape(FitsImages() / "noise_3d.fits", 2048, 600, 2), {100, 3, 900, 20, 700, 595, 150, 560}});
+
+    for (const auto& [loader_path, points] : cases) {
+        auto image = loader_path.filename().string();
+        auto casacore_path = CopyFitsAsGzip(loader_path);
+        auto double_path = CopyFitsAsDouble(loader_path);
+
+        auto loader_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(loader_path), "0");
+        ASSERT_TRUE(loader_frame->UseLoaderSpectralData(casacore::IPosition(2, 8, 8))) << image;
+        auto double_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(double_path), "0");
+        ASSERT_TRUE(double_frame->UseLoaderSpectralData(casacore::IPosition(2, 8, 8))) << image;
+        auto casacore_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(casacore_path), "0");
+        ASSERT_FALSE(casacore_frame->UseLoaderSpectralData(casacore::IPosition(2, 8, 8))) << image;
+
+        CARTA::SpectralProfileData actual, expected, from_double;
+        ASSERT_TRUE(SpectralProfile(loader_path, points, actual)) << image;
+        ASSERT_TRUE(SpectralProfile(casacore_path, points, expected)) << image;
+        ASSERT_TRUE(SpectralProfile(double_path, points, from_double)) << image;
+        ASSERT_EQ(actual.progress(), 1.0);
+        ASSERT_EQ(actual.profiles_size(), 10);
+        ASSERT_EQ(expected.profiles_size(), 10);
+        ASSERT_EQ(from_double.profiles_size(), 10);
+
+        for (int i = 0; i < actual.profiles_size(); ++i) {
+            auto stat = actual.profiles(i).stats_type();
+            ASSERT_EQ(stat, expected.profiles(i).stats_type());
+            auto actual_values = GetSpectralProfileValues<double>(actual.profiles(i));
+            auto expected_values = GetSpectralProfileValues<double>(expected.profiles(i));
+            auto double_values = GetSpectralProfileValues<double>(from_double.profiles(i));
+            ASSERT_EQ(actual_values.size(), expected_values.size()) << image << " stat " << stat;
+            ASSERT_EQ(double_values.size(), actual_values.size()) << image << " stat " << stat;
+            ASSERT_FALSE(actual_values.empty());
+            for (size_t z = 0; z < actual_values.size(); ++z) {
+                auto where = fmt::format("{} stat {} channel {}", image, (int)stat, z);
+                if (std::isnan(actual_values[z])) {
+                    EXPECT_TRUE(std::isnan(double_values[z])) << where << ", 64-bit pixels";
+                } else {
+                    EXPECT_EQ(double_values[z], actual_values[z]) << where << ", 64-bit pixels";
+                }
+                if (std::isnan(expected_values[z]) && (stat == CARTA::StatsType::NumPixels)) {
+                    // Image statistics give no number of pixels when the channels that they read together have no
+                    // valid pixel. The loader gives zero, as the HDF5 and Zarr loaders do.
+                    EXPECT_EQ(actual_values[z], 0.0) << where;
+                } else if (std::isnan(expected_values[z])) {
+                    EXPECT_TRUE(std::isnan(actual_values[z])) << where << ", value " << actual_values[z];
+                } else {
+                    // The stats from squares differ more, because casacore squares the pixels as 32-bit floats
+                    bool from_squares =
+                        (stat == CARTA::StatsType::SumSq) || (stat == CARTA::StatsType::RMS) || (stat == CARTA::StatsType::Sigma);
+                    double tolerance = (from_squares ? 1e-6 : 1e-9) * std::max(1.0, std::fabs(expected_values[z]));
+                    EXPECT_NEAR(actual_values[z], expected_values[z], tolerance) << where;
+                }
+            }
+        }
+    }
+}
+
 class ComputedStokesSpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
 public:
     void SetUp() override {
@@ -206,8 +329,8 @@ public:
         }
         _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(_image_path), "0");
         _csys = _frame->CoordinateSystem();
-        // The tests use 4 x 4 boxes. Only the HDF5 image reads their profiles through the loader.
-        ASSERT_EQ(_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)), GetParam() == "hdf5");
+        // The tests use 4 x 4 boxes. Both images read their profiles through the loader.
+        ASSERT_TRUE(_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
     }
 
     // Sets a box region with corners (x0, y0) and (x1, y1), or moves it there
@@ -307,3 +430,81 @@ TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileAfterQProfileFollowsRegi
 
 INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfileTest, ::testing::Values("fits", "hdf5"),
     [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
+
+// The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit and beam of the test parameter.
+// The FITS image with 64-bit pixels goes through casacore. The HDF5 image, which has swizzled data, and the FITS image
+// with 32-bit pixels go through their loaders.
+class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<FluxDensityCase> {
+public:
+    static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
+        std::map<CARTA::StatsType, std::vector<double>> profiles;
+        // Box with corners (2, 2) and (5, 5)
+        std::vector<float> points = {2, 2, 2, 5, 5, 5, 5, 2};
+        CARTA::SpectralProfileData spectral_data;
+        EXPECT_TRUE(SpectralProfile(image_path, points, spectral_data));
+        for (const auto& profile : spectral_data.profiles()) {
+            profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+        }
+        return profiles;
+    }
+};
+
+TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
+    auto [unit, has_beam, flux_per_sum] = GetParam();
+    bool has_flux = std::isfinite(flux_per_sum);
+    auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam);
+    auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam);
+
+    auto fits_loader_path = fits_path;
+    fits_path = CopyFitsAsGzip(fits_path);
+
+    // The HDF5 image and the FITS image read the profile of a 4 x 4 box through the loader. The gzip copy does not.
+    auto hdf5_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(hdf5_path), "0");
+    ASSERT_TRUE(hdf5_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+    auto fits_loader_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(fits_loader_path), "0");
+    ASSERT_TRUE(fits_loader_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+    auto fits_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(fits_path), "0");
+    ASSERT_FALSE(fits_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+
+    auto fits_profiles = Profiles(fits_path);
+    auto hdf5_profiles = Profiles(hdf5_path);
+    auto fits_loader_profiles = Profiles(fits_loader_path);
+    ASSERT_TRUE(fits_loader_profiles.count(CARTA::StatsType::Sum));
+    ASSERT_TRUE(fits_loader_profiles.count(CARTA::StatsType::FluxDensity));
+    auto fits_loader_sum = fits_loader_profiles.at(CARTA::StatsType::Sum);
+    auto fits_loader_flux = fits_loader_profiles.at(CARTA::StatsType::FluxDensity);
+    ASSERT_EQ(fits_loader_sum.size(), 5);
+    ASSERT_EQ(fits_loader_flux.size(), 5);
+    for (auto stats_type : {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity}) {
+        ASSERT_TRUE(fits_profiles.count(stats_type)) << "FITS profile " << stats_type;
+        ASSERT_TRUE(hdf5_profiles.count(stats_type)) << "HDF5 profile " << stats_type;
+    }
+    auto fits_sum = fits_profiles.at(CARTA::StatsType::Sum);
+    auto hdf5_sum = hdf5_profiles.at(CARTA::StatsType::Sum);
+    auto fits_flux = fits_profiles.at(CARTA::StatsType::FluxDensity);
+    auto hdf5_flux = hdf5_profiles.at(CARTA::StatsType::FluxDensity);
+    ASSERT_EQ(fits_flux.size(), 5);
+    ASSERT_EQ(hdf5_flux.size(), fits_flux.size());
+    ASSERT_EQ(fits_sum.size(), fits_flux.size());
+    ASSERT_EQ(hdf5_sum.size(), fits_flux.size());
+
+    for (size_t z = 0; z < fits_flux.size(); ++z) {
+        auto channel = fmt::format("channel {}", z);
+        ExpectRelativelyNear(hdf5_sum[z], fits_sum[z], 1e-6, channel);
+        ExpectRelativelyNear(fits_loader_sum[z], fits_sum[z], 1e-12, channel + ", FITS loader");
+        if (has_flux) {
+            ExpectRelativelyNear(fits_loader_flux[z], fits_flux[z], 1e-12, channel + ", FITS loader");
+            // Each format against the expected conversion, and against each other
+            ExpectRelativelyNear(fits_flux[z], fits_sum[z] * flux_per_sum, 1e-6, channel + ", FITS");
+            ExpectRelativelyNear(hdf5_flux[z], hdf5_sum[z] * flux_per_sum, 1e-6, channel + ", HDF5");
+            ExpectRelativelyNear(hdf5_flux[z], fits_flux[z], 1e-6, channel);
+        } else {
+            EXPECT_TRUE(std::isnan(fits_flux[z])) << channel;
+            EXPECT_TRUE(std::isnan(fits_loader_flux[z])) << channel << ", FITS loader";
+            EXPECT_TRUE(std::isnan(hdf5_flux[z])) << channel << ", value " << hdf5_flux[z];
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    RegionSpectralProfileTest, FluxDensitySpectralProfileTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);

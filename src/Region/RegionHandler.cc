@@ -1612,6 +1612,53 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     // Get initial region info to cancel profile if it changes
     RegionState initial_region_state = region->GetRegionState();
 
+    // For a point region, these stats are the pixel value, so a loader that reads one pixel per channel can give them.
+    // The other stats of a point, and the other loaders, use image statistics below.
+    auto is_pixel_value = [](CARTA::StatsType stat) {
+        return (stat == CARTA::StatsType::Sum) || (stat == CARTA::StatsType::Mean) || (stat == CARTA::StatsType::Min) ||
+               (stat == CARTA::StatsType::Max) || (stat == CARTA::StatsType::Extrema);
+    };
+    if ((initial_region_state.type == CARTA::RegionType::POINT) && !Stokes::IsComputed(stokes_index) &&
+        !frame->UseLoaderSpectralData(lc_region->shape()) && std::all_of(required_stats.begin(), required_stats.end(), is_pixel_value)) {
+        casacore::IPosition origin = lc_region->boundingBox().start();
+        auto point = Message::Point(origin(0), origin(1));
+        std::vector<float> pixel_profile;
+        bool stopped(false);
+        auto t_partial_profile_start = std::chrono::high_resolution_clock::now();
+
+        // Called by the loader between its reads. Sends partial profiles, and stops the read once it is not wanted.
+        auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
+            if (!RegionFileIdsValid(region_id, file_id) || (region->GetRegionState() != initial_region_state) ||
+                (use_current_stokes && (stokes_index != frame->CurrentStokes())) ||
+                !HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
+                stopped = true;
+                return false;
+            }
+
+            auto t_now = std::chrono::high_resolution_clock::now();
+            bool complete = (channels_done == channels_total);
+            if (complete ||
+                (std::chrono::duration<double, std::milli>(t_now - t_partial_profile_start).count() > TARGET_PARTIAL_REGION_TIME)) {
+                t_partial_profile_start = t_now;
+                for (auto& result : results) {
+                    std::copy(pixel_profile.begin() + z_range.from, pixel_profile.begin() + z_range.to + 1, result.second.begin());
+                }
+                progress = complete ? 1.0 : (float)channels_done / channels_total;
+                partial_results_callback(results, progress);
+            }
+            return true;
+        };
+
+        if (frame->GetLoaderPointSpectralData(pixel_profile, stokes_index, point, read_progress)) {
+            spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
+            return true;
+        }
+
+        if (stopped) {
+            return false;
+        }
+    }
+
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
         // Use cursor spectral profile for point region

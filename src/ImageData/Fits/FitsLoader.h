@@ -7,9 +7,13 @@
 #ifndef CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 #define CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 
+#include <chrono>
+#include <shared_mutex>
+
 #include <fitsio.h>
 
 #include "../FileLoader.h"
+#include "../RegionSpectralPace.h"
 
 namespace carta {
 
@@ -18,10 +22,51 @@ public:
     FitsLoader(const std::string& filename, bool is_gz = false, bool is_http = false);
     ~FitsLoader();
 
+    // Reads the pixel of each channel straight from the file, in parallel, for an uncompressed 32-bit float image.
+    // Returns false for another image, and the caller then reads image slices.
+    bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+        std::mutex& image_mutex, const SpectralReadProgress& progress) override;
+
+    // Region spectral profiles of the same images: the loader reads the bounding box of each channel in parallel and
+    // calculates the stats. Not for a point, whose stats the region handler takes from the cursor read, and not for an
+    // image with a beam per stokes, whose flux density needs the image.
+    bool UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex) override;
+    // Reads for about _region_spectral_time, and the next call continues from there. The channels not read yet are NaN.
+    bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
+        const casacore::IPosition& origin, std::mutex& image_mutex, std::map<CARTA::StatsType, std::vector<double>>& results,
+        float& progress, const SpectralReadWanted& still_wanted) override;
+
 private:
     std::string _unzip_file;
     casacore::uInt _hdu_num;
     bool _is_http;
+
+    // Direct access to the pixels of an uncompressed 32-bit or 64-bit float image, for spectral profiles.
+    // The file descriptor is -1 when the image has another format.
+    int _pixel_fd;
+    off_t _pixel_offset;
+    // 4 or 8
+    int _pixel_bytes;
+    std::shared_mutex _pixel_mutex;
+
+    void OpenPixelFile(unsigned int hdu_num);
+    void ClosePixelFile();
+    // Reads channels [first_z, first_z + num_z) of one pixel. The caller holds _pixel_mutex.
+    bool ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z);
+    // The offset of pixel (x, y, 0, stokes) from the first pixel, in pixels, and the step between channels.
+    // Returns false if the image has no channel axis or the pixel is outside it.
+    bool PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step);
+
+    // How long one GetRegionSpectralData call reads before it returns
+    static constexpr std::chrono::milliseconds _region_spectral_time{250};
+
+    // Flux density of a sum of 1 in each channel, as FluxDensityFactor, for an image with a beam per channel
+    const std::vector<double>& ChannelFluxDensityFactors();
+    std::vector<double> _channel_flux_density_factors;
+    std::once_flag _channel_flux_density_factors_flag;
+
+    // How far the profile of each region has got
+    RegionSpectralPaces _region_spectral_paces;
 
     void AllocateImage(const std::string& hdu) override;
     int GetNumImageHeaders(unsigned int hdu_num, std::string& error);
