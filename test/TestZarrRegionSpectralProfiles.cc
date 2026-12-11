@@ -188,7 +188,7 @@ TEST_F(ZarrRegionSpectralProfilesTest, APointReadStopsOnceNotWanted) {
 // A slow read of a point sends the channels read so far, before the whole profile
 TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
     const int region_id = AddRegion(CARTA::POINT, {Message::Point(2, 2)});
-    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean}));
+    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Mean}));
     _loader->after_cursor_read = [&](const FileLoader::SpectralReadProgress& progress) {
         std::this_thread::sleep_for(std::chrono::milliseconds(TARGET_PARTIAL_REGION_TIME + 100));
         return progress(1, 2);
@@ -201,11 +201,15 @@ TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
 
     // In the partial profile, the channel not read yet is NaN for every statistic
     const auto partial_pixels = Values(messages.front(), CARTA::StatsType::NumPixels);
+    const auto partial_nans = Values(messages.front(), CARTA::StatsType::NanCount);
     const auto partial_mean = Values(messages.front(), CARTA::StatsType::Mean);
     ASSERT_EQ(partial_pixels.size(), 2);
+    ASSERT_EQ(partial_nans.size(), 2);
     ASSERT_EQ(partial_mean.size(), 2);
     EXPECT_EQ(partial_pixels[0], 1.0);
+    EXPECT_EQ(partial_nans[0], 0.0);
     EXPECT_EQ(partial_mean[0], kPixel[0]);
     EXPECT_TRUE(std::isnan(partial_pixels[1])) << partial_pixels[1];
+    EXPECT_TRUE(std::isnan(partial_nans[1])) << partial_nans[1];
     EXPECT_TRUE(std::isnan(partial_mean[1])) << partial_mean[1];
 }
