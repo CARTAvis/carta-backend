@@ -71,7 +71,10 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             if (is_combo_region) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
-                AddTextStyleToProperties(text_properties.style, region_properties);
+                if (text_properties.state.RegionDefined()) {
+                    // A rejected text region has no style to add
+                    AddTextStyleToProperties(text_properties.style, region_properties);
+                }
             } else {
                 region_properties = SetRegion(line);
             }
@@ -129,7 +132,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
 
     // Region name
     std::string region_name(parameters[0]);
-    if (parameters[1] == "point") { // e.g. "circle point" etc.
+    if (parameters.size() > 1 && parameters[1] == "point") { // e.g. "circle point" etc.
         region_name = "point";
     }
     if ((region_name[0] == '+') || (region_name[0] == '-')) {

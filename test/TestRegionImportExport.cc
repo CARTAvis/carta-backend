@@ -487,3 +487,47 @@ TEST_P(Ds9ImportInvalidNumberTest, RejectsTheRegionAndImportsTheRest) {
 INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportInvalidNumberTest,
     ::testing::Values("circle(5,5,1e999)", "circle(5,5,1e-999)", "circle(1e999,5,2)", "ellipse(5,5,1e999,3)", "box(5,5,1e999,3,0)",
         "polygon(1,1,1e999,1,3,3)", "# text(5,5) textangle=1e999 text={a}", "# text(5,5) textangle=abc text={a}"));
+
+class Ds9ImportMalformedLineTest : public ::testing::TestWithParam<std::tuple<std::string, int, std::string>> {};
+
+TEST_P(Ds9ImportMalformedLineTest, ImportsWithoutThrowing) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    auto [line, num_regions, error] = GetParam();
+    std::string contents = "image\n" + line + "\ncircle(5,5,2)\n";
+
+    CARTA::ImportRegionAck import_ack;
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack));
+    EXPECT_TRUE(import_ack.success());
+    EXPECT_EQ(import_ack.regions_size(), num_regions);
+    if (error.empty()) {
+        EXPECT_TRUE(import_ack.message().empty()) << import_ack.message();
+    } else {
+        EXPECT_NE(import_ack.message().find(error), std::string::npos) << import_ack.message();
+    }
+    for (const auto& [region_id, style] : import_ack.region_styles()) {
+        EXPECT_EQ(style.color(), "#2EE6D6"); // an empty color uses the default
+        EXPECT_TRUE(style.name().empty());   // an empty text sets no name
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(EmptyPropertyOrNoParameters, Ds9ImportMalformedLineTest,
+    ::testing::Values(std::make_tuple("circle(5,5,2) text=", 2, ""), std::make_tuple("circle(5,5,2) color=", 2, ""),
+        std::make_tuple("global color=", 1, ""), std::make_tuple("circle(5,5,2) =", 2, ""),
+        std::make_tuple("circle(5,5,2) text =", 1, "circle syntax error"), std::make_tuple("circle", 1, "circle syntax error"),
+        std::make_tuple("ellipse", 1, "ellipse syntax error")));
+
+TEST_F(RegionImportExportTest, Ds9TextboxKeepsStyleWhenTextIsRejected) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "image\n# textbox(5,5,4,2,0) color=red\n# text(5,5) textangle=abc text={a} color=blue\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    EXPECT_TRUE(import_ack.success());
+    ASSERT_EQ(import_ack.region_styles_size(), 1);
+    EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
+    EXPECT_NE(import_ack.message().find("textangle"), std::string::npos) << import_ack.message();
+}
