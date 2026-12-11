@@ -17,6 +17,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 
+#include "Cache/ChannelCache.h"
 #include "Cache/RequirementsCache.h"
 #include "Cache/TileCache.h"
 #include "DataStream/Contouring.h"
@@ -29,7 +30,6 @@
 #include "ImageStats/BasicStatsCalculator.h"
 #include "ImageStats/Histogram.h"
 #include "Region/Region.h"
-#include "Util/Concurrency.h"
 #include "Util/FileSystem.h"
 #include "Util/Image.h"
 #include "Util/Key.h"
@@ -76,6 +76,41 @@ struct ContourSettings {
 static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileType::CASA, "CASA"}, {CARTA::FileType::CRTF, "CRTF"},
     {CARTA::FileType::DS9_REG, "DS9"}, {CARTA::FileType::FITS, "FITS"}, {CARTA::FileType::HDF5, "HDF5"},
     {CARTA::FileType::MIRIAD, "MIRIAD"}, {CARTA::FileType::UNKNOWN, "Unknown"}};
+
+struct DataWrapper {
+    DataWrapper() {}
+    virtual ~DataWrapper() = default;
+    virtual float* data() {
+        return nullptr;
+    }
+    virtual void TryUnlock() {}
+};
+
+struct CachePointerWrapper : public DataWrapper {
+    CachePointerWrapper(float* data, std::unique_ptr<LockWrapper>&& lock_wrapper) : _data(data), _lock_wrapper(std::move(lock_wrapper)) {}
+    float* data() override {
+        return _data;
+    };
+    void TryUnlock() override {
+        if (_lock_wrapper) {
+            _lock_wrapper->Unlock();
+        }
+    }
+
+protected:
+    float* _data;
+    std::unique_ptr<LockWrapper> _lock_wrapper;
+};
+
+struct VectorWrapper : public DataWrapper {
+    VectorWrapper(std::vector<float>&& data_vector) : _data_vector(std::move(data_vector)) {}
+    float* data() override {
+        return _data_vector.data();
+    };
+
+protected:
+    std::vector<float> _data_vector;
+};
 
 class Frame {
 public:
@@ -134,7 +169,7 @@ public:
     inline ContourSettings& GetContourParameters() {
         return _contour_settings;
     };
-    bool ContourImage(ContourCallback& partial_contour_callback, int channel);
+    bool ContourImage(ContourCallback& partial_contour_callback, int z);
 
     // Histograms: image and cube
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
@@ -172,7 +207,6 @@ public:
 
     // Returns data vector
     bool GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance = true);
-    bool GetSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
     // Returns stats_values map for spectral profiles and stats data
     bool GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
@@ -228,17 +262,14 @@ protected:
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
 
-    // Cache image plane data for current z, stokes
-    bool FillImageCache();
-    void InvalidateImageCache();
+    std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
+    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
+    bool CopySlice(const StokesSlicer& stokes_slicer, std::vector<float>& data_vector);
 
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
         int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
-
-    // Fill vector for given z and stokes
-    void GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
@@ -290,19 +321,16 @@ protected:
     // Contour settings
     ContourSettings _contour_settings;
 
-    // Image data cache and mutex
-    size_t _image_cache_size;
-    SharedAlignedDataPtr<float> _image_cache;
-    bool _image_cache_valid;       // cached image data is valid for current z and stokes
-    queuing_rw_mutex _cache_mutex; // allow concurrent reads but lock for write
+    // Image data cache
+    std::shared_ptr<ChannelCache> _channel_cache;
 
     std::mutex _ignore_interrupt_X_mutex;
     std::mutex _ignore_interrupt_Y_mutex;
 
     // Tile data
     bool _use_tile_cache;
-    TileCache _tile_cache;                // cache for full-resolution image tiles
-    std::shared_ptr<TilePool> _tile_pool; // memory allocated for tile data
+    std::shared_ptr<TileCache> _tile_cache; // cache for full-resolution image tiles
+    std::shared_ptr<TilePool> _tile_pool;   // memory allocated for tile data
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;

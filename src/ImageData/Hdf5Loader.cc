@@ -488,10 +488,9 @@ bool Hdf5Loader::GetChunk(std::vector<float>& data, int& data_width, int& data_h
     }
 
     data.resize(data_width * data_height);
-    casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
     try {
-        GetSlice(tmp, StokesSlicer(stokes_source, slicer));
+        GetSlice(StokesSlicer(stokes_source, slicer), data.data());
         data_ok = true;
     } catch (casacore::AipsError& err) {
         std::cerr << "Could not load image tile. AIPS ERROR: " << err.getMesg() << std::endl;
