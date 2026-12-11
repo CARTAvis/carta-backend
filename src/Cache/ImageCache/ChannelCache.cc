@@ -101,6 +101,22 @@ void ChannelCache::Invalidate(int new_z_index, int new_stokes_index, int& return
     returned_stokes_index = new_stokes_index;
 }
 
+void ChannelCache::InvalidateZ(int new_z_index) {
+    // Get write lock
+    queuing_rw_mutex_scoped write_lock(&_data_mutex, true);
+
+    _z_index = new_z_index;
+    _valid = false;
+}
+
+void ChannelCache::InvalidateStokes(int new_stokes_index) {
+    // Get write lock
+    queuing_rw_mutex_scoped write_lock(&_data_mutex, true);
+
+    _stokes_index = new_stokes_index;
+    _valid = false;
+}
+
 LockPtr ChannelCache::HasChannel(int z_index, int stokes_index) {
     // Without locking, check if cache is valid or try to load it (which needs a write lock)
     if (_valid || Load()) {

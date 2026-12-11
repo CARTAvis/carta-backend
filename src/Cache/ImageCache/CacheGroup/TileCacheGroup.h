@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHEGROUP_H_
-#define CARTA_SRC_CACHE_IMAGECACHE_TILECACHEGROUP_H_
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
+#define CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
 
 #include "CacheGroup.h"
 
@@ -15,11 +15,13 @@ class TileCache;
 
 class TileCacheGroup : public CacheGroup {
 public:
-    TileCacheGroup(std::shared_ptr<FileLoader> loader) : _loader(loader), _full_res_cache(loader), _downsampled_cache(loader), _channel_cache(loader), _channel_cache_enabled(false) {}
+    TileCacheGroup(std::shared_ptr<FileLoader> loader)
+        : _loader(loader), _full_res_cache(loader), _downsampled_cache(loader), _channel_cache(loader), _channel_cache_enabled(false) {}
     ~TileCacheGroup();
 
     bool Initialise();
-    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index, bool channel_map = false) override;
+    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) override;
+    void InvalidateChannelMap(int new_z_index) override;
     LockPtr HasChannel(int z_index, int stokes_index) override;
     LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
     LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data) override;
@@ -38,14 +40,11 @@ protected:
     bool _supplementary_cache_enabled;
     queuing_rw_mutex _supplementary_cache_mutex;
 
-    // Channel cache needed for contours (enabled / disabled with contours)
-    std::shared_ptr<ChannelCache> _channel_cache;
-    bool _channel_cache_enabled;
-    int _channel_z_index;
-    int _channel_stokes_index;
+    // Channel cache(s) needed for contours (enabled / disabled with contours)
+    std::shared_ptr<CacheGroup> _channel_cache;
     queuing_rw_mutex _channel_cache_mutex;
 };
 
 } // namespace carta
 
-#endif // CARTA_SRC_CACHE_IMAGECACHE_TILECACHEGROUP_H_
+#endif // CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_

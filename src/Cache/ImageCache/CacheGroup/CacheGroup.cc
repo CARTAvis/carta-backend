@@ -17,7 +17,11 @@ std::shared_ptr<CacheGroup> CacheGroup::GetCache(std::shared_ptr<FileLoader> loa
     return std::make_shared<ChannelCacheGroup>(loader);
 }
 
-void CacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index, bool channel_map) {
+void CacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) {
+    // Must be implemented in subclasses
+}
+
+void CacheGroup::InvalidateChannelMap(int new_z_index) {
     // Must be implemented in subclasses
 }
 

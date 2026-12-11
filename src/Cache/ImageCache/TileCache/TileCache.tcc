@@ -10,8 +10,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_
-#define CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_
+#define CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_
 
 #include <functional>
 
@@ -20,15 +20,12 @@
 
 using namespace carta;
 
-
-<template class Key>
-TilePtr TileCache::Get(Key key) {
+<template class Key> TilePtr TileCache::Get(Key key) {
     // Must be implemented in subclasses
     return nullptr;
 }
 
-<template class Key>
-void TileCache::Reset(int32_t z, int32_t stokes, int capacity) {
+<template class Key> void TileCache::Reset(int32_t z, int32_t stokes, int capacity) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
     if (capacity > 0) {
         _pool->Grow(capacity - _capacity);
@@ -40,14 +37,12 @@ void TileCache::Reset(int32_t z, int32_t stokes, int capacity) {
     _stokes = stokes;
 }
 
-<template class Key>
-TilePtr TileCache::UnsafePeek(Key key) {
+<template class Key> TilePtr TileCache::UnsafePeek(Key key) {
     // Assumes that the tile is in the cache
     return _map.find(key)->second->second;
 }
 
-<template class Key>
-void TileCache::Touch(Key key) {
+<template class Key> void TileCache::Touch(Key key) {
     // Move tile to the front of the queue
     // Assumes that the tile is in the cache
     auto tile = _map.find(key)->second->second;
@@ -56,13 +51,11 @@ void TileCache::Touch(Key key) {
     _map[key] = _queue.begin();
 }
 
-<template class Key>
-TileCache::Key TileCache::ChunkKey(Key tile_key) {
+<template class Key> TileCache::Key TileCache::ChunkKey(Key tile_key) {
     return Key((tile_key.x / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y / CHUNK_SIZE) * CHUNK_SIZE);
 }
 
-<template class Key>
-bool TileCache::LoadChunk(Key chunk_key) {
+<template class Key> bool TileCache::LoadChunk(Key chunk_key) {
     // Acquire pointer to loader -- we're inside Get's mutex lock, so accessing the weak_ptr instance like this should be thread-safe.
     std::shared_ptr<FileLoader> loader = _loader.lock();
     if (!loader) {
@@ -158,4 +151,4 @@ bool TileCache::LoadChunk(Key chunk_key) {
     return true;
 }
 
-#endif // CARTA_SRC_CACHE_IMAGECACHE_FULLRESOLUTIONTILECACHE_TCC_
+#endif // CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_

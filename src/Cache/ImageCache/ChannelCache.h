@@ -33,6 +33,8 @@ public:
     ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
     ~ChannelCache();
     void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index);
+    void InvalidateZ(int new_z_index);
+    void InvalidateStokes(int new_stokes_index);
     void Reset();
     LockPtr HasChannel(int z_index, int stokes_index);
     LockPtr GetChannel(int z_index, int stokes_index, float*& data);
