@@ -456,16 +456,28 @@ TEST(ZarrCasacore, OnlyTheFirstTimeSliceIsRead) {
     EXPECT_FALSE(MakeZarrBeamSet(later_only, 3, 2).beams.has_value()) << "nothing at the first time slice is no beam";
 }
 
-// Planes missing from the table get the null beam, with a note
-TEST(ZarrCasacore, ATableThatCoversSomePlanesSaysSo) {
+// casacore refuses an image whose beam set has a null beam. So a table that misses a plane leaves the image
+// without beams, with a note.
+TEST(ZarrCasacore, ATableThatMissesAPlaneIsIgnored) {
     auto table = EveryPlane(2.0e-5);
     table.pop_back();
     const auto made = MakeZarrBeamSet(table, 3, 2);
-    ASSERT_TRUE(made.beams.has_value());
-    EXPECT_EQ(made.beams->nelements(), 6u) << "one plane has the null beam, so they are not all alike";
+    EXPECT_FALSE(made.beams.has_value());
     ASSERT_EQ(made.notes.size(), 1u);
-    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::beam);
-    EXPECT_EQ(made.notes.front().brief, "table covers 5 of 6 planes");
+    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::none);
+    EXPECT_NE(made.notes.front().detail.find("covers 5 of 6 planes; ignoring the beams"), std::string::npos) << made.notes.front().detail;
+}
+
+// casacore has no heliocentric frame, so HELIOCEN is read as BARY, with a note
+TEST(ZarrCasacore, AHeliocentricFrameIsReadAsBarycentric) {
+    auto descriptor = Described();
+    descriptor.spectral->reference_frame = "HELIOCEN";
+    carta::ZarrCoordinates made;
+    ASSERT_NO_THROW(made = MakeZarrCoordinateSystem(descriptor));
+    EXPECT_EQ(made.coordinates.spectralCoordinate().frequencySystem(), casacore::MFrequency::BARY);
+    ASSERT_EQ(made.notes.size(), 1u);
+    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::spectral_frame);
+    EXPECT_EQ(made.notes.front().brief, "HELIOCEN read as BARY");
 }
 
 TEST(ZarrCasacore, ATableNamingPlanesTheImageLacksIsIgnored) {

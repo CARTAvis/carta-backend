@@ -241,7 +241,8 @@ protected:
         int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
 
     // Fill vector for given z and stokes
-    void GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes);
+    // Returns false if the data cannot be read
+    bool GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();

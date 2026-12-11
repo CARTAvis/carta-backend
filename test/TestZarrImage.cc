@@ -25,16 +25,20 @@
 #include <vector>
 
 #include <casacore/coordinates/Coordinates/ObsInfo.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
 #include <casacore/images/Images/ImageInfo.h>
 #include <casacore/images/Images/SubImage.h>
 #include <casacore/lattices/LRegions/LCBox.h>
 #include <casacore/lattices/LRegions/LCPixelSet.h>
 #include <casacore/lattices/Lattices/LatticeConcat.h>
 #include <casacore/measures/Measures/MPosition.h>
+#include <spdlog/fmt/fmt.h>
+#include <nlohmann/json.hpp>
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
+#include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Zarr/CartaZarrImage.h"
 #include "ImageData/Zarr/ZarrLoader.h"
@@ -99,6 +103,22 @@ std::filesystem::path EditedFixture(const std::string& name, const std::function
     text << std::ifstream(metadata).rdbuf();
     std::ofstream(metadata, std::ios::trunc) << edit(text.str());
     return copy;
+}
+
+// The computed entry `name` of the file info of `store`'s SKY image
+CARTA::HeaderEntry ComputedEntry(const std::filesystem::path& store, const std::string& name) {
+    ZarrStores::Instance().Clear();
+    auto loader = FileLoader::GetLoader(store.string());
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    EXPECT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, store.filename().string(), "SKY", message)) << message;
+    for (const auto& entry : extended_info.computed_entries()) {
+        if (entry.name() == name) {
+            return entry;
+        }
+    }
+    ADD_FAILURE() << "no computed entry " << name;
+    return {};
 }
 
 std::vector<std::string> ListedImages(const std::filesystem::path& store) {
@@ -289,6 +309,51 @@ TEST_F(ZarrImageTest, AUserKeywordIsAHeaderCard) {
     const auto exposure = std::find_if(entries.begin(), entries.end(), [](const auto& entry) { return entry.name() == "EXPOSURE"; });
     ASSERT_NE(exposure, entries.end()) << "the user keyword exposure is not in the header";
     EXPECT_DOUBLE_EQ(exposure->numeric_value(), 12.5);
+}
+
+// A store in the heliocentric frame opens, in the barycentric frame, and the file info says so
+TEST_F(ZarrImageTest, AHeliocentricImageOpensInTheBarycentricFrame) {
+    const auto copy = TestRoot() / "data" / "generated" / "heliocentric.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "frequency" / "zarr.json";
+    std::stringstream text;
+    text << std::ifstream(metadata).rdbuf();
+    std::ofstream(metadata, std::ios::trunc) << std::regex_replace(text.str(), std::regex(R"("frame": "LSRK")"), R"("frame": "HELIOCEN")");
+
+    const auto entry = ComputedEntry(copy, "Spectral frame");
+    EXPECT_EQ(entry.value(), "BARY");
+    EXPECT_EQ(entry.comment(), "HELIOCEN read as BARY");
+    std::filesystem::remove_all(copy);
+}
+
+// The velocity range of an image with optical velocities uses the optical formula, as its velocity
+// definition says
+TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
+    const auto copy = TestRoot() / "data" / "generated" / "optical.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
+    // A velocity coordinate next to the frequency, which names the velocity definition
+    std::filesystem::copy(copy / "frequency", copy / "velocity", std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "velocity" / "zarr.json";
+    std::stringstream text;
+    text << std::ifstream(metadata).rdbuf();
+    auto velocity = nlohmann::json::parse(text.str());
+    velocity["attributes"] = {{"type", "doppler"}, {"units", "m/s"}, {"doppler_type", "optical"}};
+    std::ofstream(metadata, std::ios::trunc) << velocity.dump();
+
+    auto image = ImageThroughLoader(copy);
+    ASSERT_NE(image, nullptr);
+    auto spectral = image->coordinates().spectralCoordinate();
+    ASSERT_EQ(spectral.velocityDoppler(), casacore::MDoppler::Z);
+    double first = 0.0;
+    double last = 0.0;
+    ASSERT_TRUE(spectral.pixelToVelocity(first, 0.0));
+    ASSERT_TRUE(spectral.pixelToVelocity(last, kDepth - 1.0));
+
+    EXPECT_EQ(ComputedEntry(copy, "Velocity definition").value(), "OPTICAL");
+    EXPECT_EQ(ComputedEntry(copy, "Velocity range").value(), fmt::format("[{:.4f}, {:.4f}] (km/s)", first, last));
+    std::filesystem::remove_all(copy);
 }
 
 // XRADIO writes casacore's unset pointing center (0,0) from a CASA image, and the header shows none
@@ -620,6 +685,51 @@ TEST_F(ZarrImageTest, ALoaderReadOfAChunkThatWillNotDecodeFails) {
     const casacore::Slicer whole(casacore::IPosition(4, 0, 0, 1, 0), casacore::IPosition(4, kWidth, kHeight, 1, 1));
     ASSERT_TRUE(loader->GetSlice(data, StokesSlicer(StokesSource(), whole)));
     EXPECT_FLOAT_EQ(data(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
+}
+
+// Statistics over a chunk that cannot be decoded fail. casacore's read throws, but the statistics do not.
+// They often run on a worker thread, where an exception would end the backend.
+TEST_F(ZarrImageTest, StatisticsOverAChunkThatWillNotDecodeFail) {
+    const auto copy = EditedFixture("stats_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    CartaZarrImage image(copy.string());
+    std::map<CARTA::StatsType, std::vector<double>> values;
+    bool ok = true;
+    EXPECT_NO_THROW(ok = CalcStatsValues(values, {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean}, image, true));
+    EXPECT_FALSE(ok);
+    EXPECT_TRUE(values.empty());
+}
+
+// A channel with a chunk that cannot be decoded has no statistics and no tiles, rather than those of zeros.
+// The failure is not cached, and the other channels still read.
+TEST_F(ZarrImageTest, AChannelThatWillNotReadHasNoStatisticsOrTiles) {
+    const auto copy = EditedFixture("frame_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    auto loader = std::shared_ptr<FileLoader>(FileLoader::GetLoader(copy.string()));
+    ASSERT_NE(loader, nullptr);
+    auto frame = std::make_shared<Frame>(0, loader, "");
+    ASSERT_TRUE(frame->IsValid()) << frame->GetErrorMessage();
+    ASSERT_EQ(frame->CurrentZ(), 0);
+
+    BasicStats<float> stats;
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    CARTA::RasterTileData tile_data;
+    bool error = false;
+    EXPECT_FALSE(frame->FillRasterTileData(tile_data, Tile{0, 0, 0}, 1, 0, CARTA::CompressionType::NONE, 0, false, error));
+
+    ASSERT_TRUE(frame->GetBasicStats(1, 1, stats)) << "the same channel in another Stokes reads";
+    std::size_t unflagged = 0;
+    for (int x = 0; x < kWidth; ++x) {
+        for (int y = 0; y < kHeight; ++y) {
+            unflagged += ExpectedFlag(x, y) ? 1 : 0;
+        }
+    }
+    EXPECT_EQ(stats.num_pixels, unflagged);
 }
 
 // Two threads read their own planes of one image. Each thread gets its own pixels and masks.

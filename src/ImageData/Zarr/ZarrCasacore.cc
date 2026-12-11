@@ -38,6 +38,9 @@
 namespace carta {
 namespace {
 
+// The FITS name of the heliocentric frame
+const std::string HELIOCENTRIC = "HELIOCEN";
+
 // Returns the file info value that a diagnostic on `axis` is about.
 ZarrNoteTopic TopicOfAxis(const std::string& axis, ZarrNoteTopic for_direction) {
     if (axis == "frequency") {
@@ -70,6 +73,10 @@ casacore::MDirection::Types DirectionReferenceFrame(const std::string& frame) {
 casacore::MFrequency::Types SpectralReferenceFrame(const std::string& frame) {
     if (frame.empty()) {
         return casacore::MFrequency::LSRK;
+    }
+    // casacore has no heliocentric frame. BARY is the barycentric frame, which differs by less than 0.02 km/s.
+    if (frame == HELIOCENTRIC) {
+        return casacore::MFrequency::BARY;
     }
 
     casacore::MFrequency::Types result = casacore::MFrequency::DEFAULT;
@@ -340,6 +347,10 @@ ZarrCoordinates MakeZarrCoordinateSystem(const carta::zarr::ImageDescriptor& des
         made.coordinates.addCoordinate(MakeDirectionCoordinate(*descriptor.direction));
     }
     made.coordinates.addCoordinate(MakeSpectralCoordinate(*descriptor.spectral));
+    if (descriptor.spectral->reference_frame == HELIOCENTRIC) {
+        made.notes.push_back(ZarrNote{ZarrNoteTopic::spectral_frame, "HELIOCEN read as BARY",
+            "spectral frame HELIOCEN is one casacore cannot hold; it is read as BARY, the barycentric frame"});
+    }
     made.coordinates.addCoordinate(MakeStokesCoordinate(*descriptor.polarization));
     std::optional<casacore::MDirection::Types> direction_type;
     if (descriptor.direction) {
@@ -435,7 +446,6 @@ casacore::ImageInfo::ImageTypes MakeZarrImageType(const std::string& sub_type) {
 ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore::uInt channels, casacore::uInt polarizations) {
     ZarrBeams result;
     // The matrix size comes from the image, because casacore rejects a beam set that does not match the axes.
-    // A plane that is missing from the table keeps the null beam.
     // We set the whole matrix at once, because casacore computes the smallest and largest beams only then.
     casacore::Matrix<casacore::GaussianBeam> beam_matrix(channels, polarizations);
     std::size_t filled = 0;
@@ -478,15 +488,18 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
     if (first == nullptr) {
         return result; // no beam at the first time slice
     }
+    // casacore refuses an image whose beam set has a null beam. So a table that misses a plane is ignored, and
+    // the image opens without beams.
     const auto planes = static_cast<std::size_t>(channels) * polarizations;
     if (filled != planes) {
-        const std::string covers = "covers " + std::to_string(filled) + " of " + std::to_string(planes) + " planes";
-        result.notes.push_back(ZarrNote{ZarrNoteTopic::beam, "table " + covers, "beam table " + covers});
+        result.notes.push_back(ZarrNote{ZarrNoteTopic::none, "beam table ignored",
+            "beam table covers " + std::to_string(filled) + " of " + std::to_string(planes) + " planes; ignoring the beams"});
+        return result;
     }
 
     // The same beam on every plane is a single beam, so that consumers such as ImageMoments do not convolve
     // the cube to a common beam. Beams must be exactly equal.
-    if (every_plane_alike && filled == planes) {
+    if (every_plane_alike) {
         result.beams = casacore::ImageBeamSet(beam_matrix(0, 0));
     } else {
         result.beams = casacore::ImageBeamSet(beam_matrix);

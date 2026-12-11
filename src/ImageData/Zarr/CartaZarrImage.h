@@ -49,7 +49,8 @@ public:
     // The shape of one chunk of the store, in CARTA's order. carta-zarr decodes a whole chunk at a time.
     casacore::IPosition ChunkShape() const;
     // Reads the pixels of `section` into `buffer`, with carta-zarr's read options and progress callback.
-    // The section is in CARTA's order. A pixel that is flagged, absent or not finite becomes NaN.
+    // The section is in CARTA's order. A pixel that is flagged or not finite becomes NaN. A pixel of a chunk that
+    // was never written has the array's fill_value, as Zarr defines it. So it is NaN only if the fill_value is NaN.
     // Returns carta-zarr's error if the read fails.
     // Throws casacore::AipsError if the section is not fixed or does not have the image's rank.
     // It is virtual, so that a test can count the reads of an image.
@@ -70,7 +71,7 @@ public:
     casacore::ImageInterface<float>* cloneII() const override;
 
     // The image always has a mask. The mask is true where a pixel is finite.
-    // carta-zarr reads flagged and absent pixels as NaN, so the mask is false for them.
+    // carta-zarr reads flagged pixels as NaN, so the mask is false for them.
     casacore::Bool isMasked() const override;
     casacore::Bool hasPixelMask() const override;
     // The mask as a read-only lattice. casacore code that needs the whole mask uses it,
