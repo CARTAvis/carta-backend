@@ -23,8 +23,15 @@ using namespace std::string_literals;
 // Allows testing of protected methods in HttpServer without polluting the original class
 class TestHttpServer : public carta::HttpServer {
 public:
-    TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode)
-        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode) {}
+    TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode,
+        bool enable_database = true, std::string url_prefix = "")
+        : carta::HttpServer(
+              session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database, false, true, url_prefix) {}
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigReadOnly);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithUrlPrefix);
+
     FRIEND_TEST(RestApiTest, MissingStartingPrefs);
     FRIEND_TEST(RestApiTest, EmptyStartingPrefs);
     FRIEND_TEST(RestApiTest, MalformedStartingPrefs);
@@ -253,6 +260,31 @@ public:
 private:
     fs::path working_directory;
 };
+
+TEST_F(RestApiTest, RuntimeConfigWithDatabase) {
+    auto runtime_config = _frontend_server->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readWrite"}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigReadOnly) {
+    auto runtime_config = _frontend_server_read_only_mode->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readOnly"}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithoutDatabase) {
+    // Without a database, read-only mode does not matter
+    for (bool read_only_mode : {false, true}) {
+        TestHttpServer server(nullptr, "/", "my_test_key", read_only_mode, false);
+        auto runtime_config = server.GetRuntimeConfig();
+        EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "none"}}));
+    }
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithUrlPrefix) {
+    TestHttpServer server(nullptr, "/", "my_test_key", true, true, "/carta");
+    auto runtime_config = server.GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/carta/api"}, {"database", "readOnly"}}));
+}
 
 TEST_F(RestApiTest, MissingStartingPrefs) {
     auto existing_preferences = _frontend_server->GetExistingPreferences();
