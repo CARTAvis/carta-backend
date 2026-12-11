@@ -55,6 +55,79 @@ fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
 }
 
+fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& file_name) {
+    fs::create_directory(TestRoot() / "data" / "generated");
+    auto copy_path = TestRoot() / "data" / "generated" / file_name;
+    hid_t file_access = H5Pcreate(H5P_FILE_ACCESS);
+    if (H5Pset_libver_bounds(file_access, H5F_LIBVER_V18, H5F_LIBVER_LATEST) < 0) {
+        H5Pclose(file_access);
+        throw std::runtime_error("Cannot set the HDF5 1.8 file format");
+    }
+    hid_t copy_file = H5Fcreate(copy_path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, file_access);
+    hid_t source_file = H5Fopen(source.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    hid_t source_group = H5Gopen2(source_file, "0", H5P_DEFAULT);
+    // A new group, which does not track the creation order of its attributes
+    hid_t copy_group = H5Gcreate2(copy_file, "0", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+
+    // Copy the attributes in their order, then the datasets and groups
+    // The test images have scalar attributes of fixed size only, so a byte buffer holds each value
+    auto copy_attribute = [](hid_t location, const char* name, const H5A_info_t*, void* data) -> herr_t {
+        hid_t attribute = H5Aopen(location, name, H5P_DEFAULT);
+        hid_t type = H5Aget_type(attribute);
+        hid_t space = H5Aget_space(attribute);
+        herr_t status(-1);
+        auto type_class = H5Tget_class(type);
+        if (attribute >= 0 && type >= 0 && space >= 0 && H5Sget_simple_extent_type(space) == H5S_SCALAR &&
+            (type_class == H5T_INTEGER || type_class == H5T_FLOAT || (type_class == H5T_STRING && H5Tis_variable_str(type) == 0))) {
+            std::vector<char> buffer(H5Tget_size(type));
+            if (H5Aread(attribute, type, buffer.data()) >= 0) {
+                hid_t copy = H5Acreate2(*static_cast<hid_t*>(data), name, type, space, H5P_DEFAULT, H5P_DEFAULT);
+                status = (copy >= 0) ? H5Awrite(copy, type, buffer.data()) : -1;
+                H5Aclose(copy);
+            }
+        }
+        H5Sclose(space);
+        H5Tclose(type);
+        H5Aclose(attribute);
+        return status;
+    };
+    herr_t status(-1);
+    if (source_group >= 0 && copy_group >= 0) {
+        status = H5Aiterate2(source_group, H5_INDEX_CRT_ORDER, H5_ITER_INC, nullptr, copy_attribute, &copy_group);
+    }
+    // H5L_info_t and H5Literate, not the 1.12 names, to build with HDF5 1.10
+    auto copy_object = [](hid_t location, const char* name, const H5L_info_t*, void* data) -> herr_t {
+        return H5Ocopy(location, name, *static_cast<hid_t*>(data), name, H5P_DEFAULT, H5P_DEFAULT);
+    };
+    if (status >= 0) {
+        status = H5Literate(source_group, H5_INDEX_NAME, H5_ITER_INC, nullptr, copy_object, &copy_group);
+    }
+
+    H5Gclose(copy_group);
+    H5Gclose(source_group);
+    H5Fclose(source_file);
+    H5Fclose(copy_file);
+    H5Pclose(file_access);
+    if (status < 0) {
+        throw std::runtime_error("Cannot copy " + source.string() + " to " + copy_path.string());
+    }
+    return copy_path;
+}
+
+int CountAttributesWithoutCreationOrder(hid_t group_id) {
+    int count(0);
+    auto count_invalid = [](hid_t, const char*, const H5A_info_t* info, void* data) -> herr_t {
+        if (!info->corder_valid) {
+            ++*static_cast<int*>(data);
+        }
+        return 0;
+    };
+    if (H5Aiterate2(group_id, H5_INDEX_NAME, H5_ITER_INC, nullptr, count_invalid, &count) < 0) {
+        return -1;
+    }
+    return count;
+}
+
 float DataReader::ReadPointXY(hsize_t x, hsize_t y, hsize_t channel, hsize_t stokes) {
     return ReadRegion({x, y, channel, stokes}, {x + 1, y + 1, channel + 1, stokes + 1})[0];
 }

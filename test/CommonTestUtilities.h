@@ -57,6 +57,12 @@ private:
     fitsfile* _imgfile;
 };
 
+// Copies group "0" of an HDF5 image into a new file in the HDF5 1.8 file format, in which more than 8 attributes have no
+// valid creation order (#1732)
+fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& file_name);
+// Counts the attributes of a group which have no valid creation order
+int CountAttributesWithoutCreationOrder(hid_t group_id);
+
 class Hdf5DataReader : public DataReader {
 public:
     Hdf5DataReader(const std::string& imgpath);

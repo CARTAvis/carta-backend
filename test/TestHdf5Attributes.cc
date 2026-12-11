@@ -38,3 +38,28 @@ TEST_F(Hdf5AttributesTest, TestAttributes) {
     EXPECT_EQ((std::string)attributes[9], padded("BSCALE  = 1.000000000000"));
     EXPECT_EQ((std::string)attributes[10], "END");
 }
+
+TEST_F(Hdf5AttributesTest, AttributesWithoutCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18.hdf5");
+
+    casacore::Vector<casacore::String> source_headers, copy_headers;
+    Hdf5DataReader source_reader(source_path);
+    Hdf5Attributes::ReadAttributes(source_reader.GroupId(), source_headers);
+    Hdf5DataReader copy_reader(copy_path);
+    ASSERT_GT(CountAttributesWithoutCreationOrder(copy_reader.GroupId()), 0);
+    Hdf5Attributes::ReadAttributes(copy_reader.GroupId(), copy_headers);
+
+    // The same cards, without empty ones, with SIMPLE first and END last
+    ASSERT_EQ(copy_headers.size(), source_headers.size());
+    EXPECT_EQ((std::string)copy_headers[0], fmt::format("{:<80}", "SIMPLE  = T"));
+    EXPECT_EQ((std::string)copy_headers[copy_headers.size() - 1], "END");
+    std::vector<std::string> source_cards(source_headers.begin(), source_headers.end());
+    std::vector<std::string> copy_cards(copy_headers.begin(), copy_headers.end());
+    for (const auto& card : copy_cards) {
+        EXPECT_FALSE(card.empty());
+    }
+    std::sort(source_cards.begin(), source_cards.end());
+    std::sort(copy_cards.begin(), copy_cards.end());
+    EXPECT_EQ(copy_cards, source_cards);
+}

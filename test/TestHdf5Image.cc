@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "FileList/FileExtInfoLoader.h"
 #include "ImageData/FileLoader.h"
 #include "src/Frame/Frame.h"
 
@@ -136,4 +137,106 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->Depth(), 5);
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
+}
+
+TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_image.hdf5");
+
+    // Open another image first: the backend crashed then, instead of failing (#1732)
+    auto source_loader = carta::FileLoader::GetLoader(source_path);
+    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
+    ASSERT_TRUE(source_frame->IsValid());
+
+    auto copy_loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
+    ASSERT_TRUE(copy_frame->IsValid());
+
+    auto source_csys = source_frame->CoordinateSystem();
+    auto copy_csys = copy_frame->CoordinateSystem();
+    EXPECT_EQ(copy_frame->ImageShape(), source_frame->ImageShape());
+    EXPECT_TRUE(allNear(copy_csys->referenceValue(), source_csys->referenceValue(), 1e-12));
+    EXPECT_TRUE(allNear(copy_csys->increment(), source_csys->increment(), 1e-12));
+    EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
+}
+
+// Adds string attributes to group "0" of an HDF5 image
+static void AddStringAttributes(const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes) {
+    hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+    hid_t group = H5Gopen2(file, "0", H5P_DEFAULT);
+    ASSERT_GE(group, 0);
+    for (const auto& [name, value] : attributes) {
+        hid_t type = H5Tcopy(H5T_C_S1);
+        H5Tset_size(type, value.size() + 1);
+        hid_t space = H5Screate(H5S_SCALAR);
+        hid_t attribute = H5Acreate2(group, name.c_str(), type, space, H5P_DEFAULT, H5P_DEFAULT);
+        EXPECT_GE(H5Awrite(attribute, type, value.c_str()), 0);
+        H5Aclose(attribute);
+        H5Sclose(space);
+        H5Tclose(type);
+    }
+    H5Gclose(group);
+    H5Fclose(file);
+}
+
+static int AttributesWithoutCreationOrder(const fs::path& path) {
+    Hdf5DataReader reader(path);
+    return CountAttributesWithoutCreationOrder(reader.GroupId());
+}
+
+TEST_F(Hdf5ImageTest, StokesWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_iquv.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_iquv_v18.hdf5");
+    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+
+    // The file info sets the Stokes values of the loader from CRVAL, CRPIX and CDELT of the Stokes axis
+    std::vector<int> indices[2];
+    for (auto path : {source_path, copy_path}) {
+        auto loader = carta::FileLoader::GetLoader(path);
+        FileExtInfoLoader ext_info_loader(loader);
+        CARTA::FileInfoExtended file_info;
+        std::string message;
+        ASSERT_TRUE(ext_info_loader.FillFileExtInfo(file_info, path, "0", message)) << message;
+        std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+        ASSERT_TRUE(frame->IsValid());
+        for (auto stokes :
+            {CARTA::PolarizationType::I, CARTA::PolarizationType::Q, CARTA::PolarizationType::U, CARTA::PolarizationType::V}) {
+            int index;
+            ASSERT_TRUE(loader->GetStokesTypeIndex(stokes, index)) << path << " " << stokes;
+            indices[path == copy_path].push_back(index);
+        }
+    }
+    EXPECT_EQ(indices[0], std::vector<int>({0, 1, 2, 3}));
+    EXPECT_EQ(indices[1], indices[0]);
+}
+
+TEST_F(Hdf5ImageTest, DateWithoutAttributeCreationOrder) {
+    auto copy_path = CopyHdf5ImageToV18Format(Hdf5Images() / "noise_10px_10px.hdf5", "noise_10px_10px_v18_date.hdf5");
+    // DATE-OBS sorts after DATE by name
+    AddStringAttributes(copy_path, {{"DATE", "2026-01-02T03:04:05"}, {"DATE-OBS", "2000-01-01T00:00:00"}});
+    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+
+    auto loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+    auto misc_info = loader->GetImage()->miscInfo();
+    ASSERT_TRUE(misc_info.isDefined("h5date"));
+    EXPECT_EQ(misc_info.asString("h5date"), "2026-01-02T03:04:05");
+}
+
+TEST_F(Hdf5ImageTest, LongHeaderCardWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_long.hdf5");
+    // A card of more than 80 characters, whose second 80 characters look like a card
+    std::string object = std::string(69, 'x') + fmt::format("{:<80}", "CRPIX1  = 30");
+    AddStringAttributes(copy_path, {{"OBJECT", object}});
+    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+
+    auto source_loader = carta::FileLoader::GetLoader(source_path);
+    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
+    ASSERT_TRUE(source_frame->IsValid());
+    auto copy_loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
+    ASSERT_TRUE(copy_frame->IsValid());
+    EXPECT_TRUE(allNear(copy_frame->CoordinateSystem()->referencePixel(), source_frame->CoordinateSystem()->referencePixel(), 1e-12));
 }
