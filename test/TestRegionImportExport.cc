@@ -467,3 +467,23 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+class Ds9ImportInvalidNumberTest : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(Ds9ImportInvalidNumberTest, RejectsTheRegionAndImportsTheRest) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "image\n" + GetParam() + "\ncircle(5,5,2)\n";
+
+    CARTA::ImportRegionAck import_ack;
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack));
+    EXPECT_TRUE(import_ack.success());
+    ASSERT_EQ(import_ack.regions_size(), 1);
+    EXPECT_EQ(import_ack.regions().begin()->second.region_type(), CARTA::ELLIPSE); // a DS9 circle is imported as an ellipse
+    EXPECT_FALSE(import_ack.message().empty());
+}
+
+INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportInvalidNumberTest,
+    ::testing::Values("circle(5,5,1e999)", "circle(5,5,1e-999)", "circle(1e999,5,2)", "ellipse(5,5,1e999,3)", "box(5,5,1e999,3,0)",
+        "polygon(1,1,1e999,1,3,3)", "# text(5,5) textangle=1e999 text={a}", "# text(5,5) textangle=abc text={a}"));

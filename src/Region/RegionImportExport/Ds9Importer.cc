@@ -142,7 +142,12 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     if (region_name == "point" || region_name == "text") {
         region_state = ImportPointRegion(parameters, is_annotation);
         if (region_name == "text" && properties.find("textangle") != properties.end()) {
-            region_state.rotation = std::stod(properties["textangle"]);
+            try {
+                region_state.rotation = std::stod(properties["textangle"]);
+            } catch (const std::logic_error& err) { // std::invalid_argument or std::out_of_range
+                _errors.append("text invalid parameter textangle=" + properties["textangle"] + ".\n");
+                region_state = RegionState();
+            }
         }
     } else if (region_name == "ellipse") {
         region_state = ImportEllipseRegion(parameters, is_annotation);
@@ -779,6 +784,9 @@ bool Ds9Importer::Ds9ToCasacoreUnit(const std::string& region_name, std::string&
     } catch (std::invalid_argument& err) {
         std::string invalid_arg(error_prefix + parameter + ", not a numeric value.\n");
         _errors.append(invalid_arg);
+        return valid;
+    } catch (std::out_of_range& err) {
+        _errors.append(error_prefix + parameter + ", out of range.\n");
         return valid;
     }
 
