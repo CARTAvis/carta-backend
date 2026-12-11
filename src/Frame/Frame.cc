@@ -52,6 +52,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
         return;
     }
 
+    // TODO the loader should do this in its own constructor
     try {
         _loader->OpenFile(hdu);
     } catch (casacore::AipsError& err) {
@@ -61,6 +62,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
         return;
     }
 
+    // TODO the loader should do this in its own constructor
     // Get shape and axis values from the loader
     std::string log_message;
     if (!_loader->FindCoordinateAxes(log_message)) {
@@ -74,25 +76,20 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
     _axes = _loader->GetAxes();
     _dims = _loader->GetDims();
 
+    // TODO eliminate this later
+    // TODO chunks implies mipmaps; mipmap size threshold is lower
     _use_tile_cache = _loader->UseTileCache();
 
-    // load full single-channel image cache for loaders that don't use the tile cache and mipmaps
-    if (!(_use_tile_cache && _loader->HasMip(2)) && !_channel_cache->Load()) {
-        _open_image_error = fmt::format("Cannot load image data. Check log.");
+    // set up image cache
+    if (!_image_cache->Initialise()) {
+        _open_image_error = fmt::format("Cannot set up image cache. Check log.");
         _valid = false;
         return;
     }
 
     // set the tile pool capacity
+    // TODO share tile pool between frame and all tile caches
     _tile_pool->Grow(omp_get_max_threads());
-
-    // reset the tile cache if the loader will use it
-    if (_use_tile_cache) {
-        int tiles_x = (_dims.width - 1) / TILE_SIZE + 1;
-        int tiles_y = (_dims.height - 1) / TILE_SIZE + 1;
-        int tile_cache_capacity = std::min(MAX_TILE_CACHE_CAPACITY, 2 * (tiles_x + tiles_y));
-        _tile_cache->Reset(_z_index, _stokes_index, tile_cache_capacity);
-    }
 
     try {
         // Resize stats vectors and load data from image, if the format supports it.
@@ -272,6 +269,7 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
 
                     if (_use_tile_cache) {
                         // invalidate / clear the full resolution tile cache
+                        // TODO this is now merged into cache group Invalidate
                         _tile_cache->Reset(_z_index, _stokes_index);
                     }
                 }
