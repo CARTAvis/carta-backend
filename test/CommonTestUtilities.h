@@ -31,6 +31,10 @@ fs::path Hdf5Images();
 fs::path MixedImages();
 fs::path Issues(std::string issue);
 
+// Writes a velocity cube without a rest frequency in the generated images folder, if it is not there, and returns its path.
+// The spectral axis is CTYPE3 VELO-LSR, and the file has no RESTFRQ or SPECSYS.
+fs::path VelocityCubeWithoutRestFrequency();
+
 class DataReader {
 public:
     virtual std::vector<float> ReadRegion(std::vector<hsize_t> start, std::vector<hsize_t> end) = 0;

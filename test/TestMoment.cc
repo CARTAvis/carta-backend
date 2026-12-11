@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageMoments.h"
 #include "Logger/Logger.h"
+#include "src/Frame/Frame.h"
 
 #include <casacore/images/Images/PagedImage.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
@@ -147,4 +149,34 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     int moment_axis(2);
 
     GenerateMoments(image, moment_axis);
+}
+
+TEST_F(MomentTest, VelocityAxisWithoutRestFrequency) {
+    // The coordinate system of this image has no spectral coordinate
+    auto loader = carta::FileLoader::GetLoader(VelocityCubeWithoutRestFrequency());
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+
+    StokesRegion stokes_region;
+    ASSERT_TRUE(frame->GetImageRegion(0, AxisRange(0, 4), frame->CurrentStokes(), stokes_region));
+
+    CARTA::MomentRequest moment_request;
+    moment_request.add_moments(CARTA::Moment::INTENSITY_WEIGHTED_COORD);
+    moment_request.set_axis(CARTA::MomentAxis::SPECTRAL);
+    moment_request.mutable_spectral_range()->set_min(0);
+    moment_request.mutable_spectral_range()->set_max(4);
+    moment_request.set_mask(CARTA::MomentMask::None);
+
+    CARTA::MomentResponse moment_response;
+    std::vector<GeneratedImage> collapse_results;
+    frame->CalculateMoments(0, [](float) {}, stokes_region, moment_request, moment_response, collapse_results);
+
+    EXPECT_TRUE(moment_response.success()) << moment_response.message();
+    ASSERT_EQ(collapse_results.size(), 1);
+
+    // Channel i holds the value i + 1 at the velocity -10000 + 5000 i m/s
+    std::vector<float> data;
+    GetImageData(collapse_results[0].image, data);
+    ASSERT_FALSE(data.empty());
+    EXPECT_NEAR(data[0], 10000.0 / 3.0, 1e-2);
 }

@@ -35,7 +35,7 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     SetRestFrequency(moment_request);
 
     // Save image rest frequency for restore
-    double image_rest_freq = _image->coordinates().spectralCoordinate().restFrequency(); // Hz
+    double image_rest_freq = GetImageRestFrequency(); // Hz
 
     // Calculate moments
     try {
@@ -202,8 +202,17 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
 }
 
+double MomentGenerator::GetImageRestFrequency() {
+    // casacore makes no spectral coordinate for a velocity axis without a rest frequency, so there is no rest frequency to keep
+    auto csys = _image->coordinates();
+    return csys.hasSpectralAxis() ? csys.spectralCoordinate().restFrequency() : 0.0;
+}
+
 void MomentGenerator::SetImageRestFrequency(double rest_frequency) {
     auto csys = _image->coordinates();
+    if (!csys.hasSpectralAxis()) {
+        return;
+    }
     if (rest_frequency != csys.spectralCoordinate().restFrequency()) {
         casacore::String error;
         casacore::Quantity new_rest_freq(rest_frequency, "Hz");

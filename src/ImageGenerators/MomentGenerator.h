@@ -53,6 +53,7 @@ private:
     void SetPixelRange(const CARTA::MomentRequest& moment_request);
     void SetRestFrequency(const CARTA::MomentRequest& moment_request);
     void ResetImageMoments(const casacore::ImageRegion& image_region);
+    double GetImageRestFrequency();
     void SetImageRestFrequency(double rest_frequency);
     int GetMomentMode(CARTA::Moment moment);
     casacore::String GetMomentSuffix(casacore::Int moment);
