@@ -189,9 +189,9 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             for (std::uint64_t c = 0; c < block.channel_count; ++c) {
                 const auto z = first + static_cast<std::size_t>(block.first_channel + c);
                 const auto counted = block.Totals(0, c);
-                state.SetChannel(
-                    z, {static_cast<double>(counted.num_pixels), static_cast<double>(counted.nan_count), counted.sum, counted.sum_sq,
-                           counted.min, counted.max, counted.sum_sq_dev},
+                state.SetChannel(z,
+                    {static_cast<double>(counted.num_pixels), static_cast<double>(counted.nan_count), counted.sum, counted.sum_sq,
+                        counted.min, counted.max, counted.sum_sq_dev},
                     counted.sum / beam_area);
             }
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);
