@@ -418,7 +418,7 @@ RegionState Ds9Importer::ImportAnnulusRegion(std::vector<std::string>& parameter
             const auto convert_axes = [&](size_t offset, CARTA::Point& axes, double& pixel_angle) {
                 const auto& first = param_quantities[offset];
                 const auto& second = circular ? first : param_quantities[offset + 1];
-                if (circular && first.getUnit() == "pix") {
+                if (circular && (first.getUnit() == "pixel" || first.getUnit() == "pix")) {
                     axes = Message::Point(first.getValue(), first.getValue());
                     pixel_angle = 0;
                     return true;
@@ -448,19 +448,26 @@ RegionState Ds9Importer::ImportAnnulusRegion(std::vector<std::string>& parameter
         if (region_name == "ellipse" && control_points.size() == 3) {
             const auto& outer = control_points[1];
             const auto& inner = control_points[2];
-            if (outer.x() > 0.0 && outer.y() > 0.0 && inner.x() > 0.0 && inner.y() > 0.0) {
+            if (outer.x() > 0.0 && outer.y() > 0.0 && inner.x() > 0.0 && inner.y() > 0.0 && outer.x() > inner.x() &&
+                outer.y() > inner.y()) {
                 const double outer_ratio = outer.x() / outer.y();
                 const double inner_ratio = inner.x() / inner.y();
                 const double ratio_difference = std::abs(outer_ratio - inner_ratio) / std::max(outer_ratio, inner_ratio);
                 if (ratio_difference <= 1e-2) {
-                    const double inner_area = inner.x() * inner.y();
-                    control_points[2].set_x(std::sqrt(inner_area * outer_ratio));
-                    control_points[2].set_y(std::sqrt(inner_area / outer_ratio));
-                    // Report a change above 0.1%: rounding in a written file changes the ratio far less.
-                    if (ratio_difference > 1e-3) {
-                        _errors.append(
-                            fmt::format("Elliptical annulus inner axes changed to ({:.6g}, {:.6g}) to match the outer axis ratio.\n",
-                                control_points[2].x(), control_points[2].y()));
+                    if (ratio_difference > 1e-6) {
+                        const double inner_area = inner.x() * inner.y();
+                        const double new_x = std::sqrt(inner_area * outer_ratio);
+                        const double new_y = std::sqrt(inner_area / outer_ratio);
+                        if (new_x < outer.x() && new_y < outer.y()) {
+                            control_points[2].set_x(new_x);
+                            control_points[2].set_y(new_y);
+                            // Report a change above 0.1%: rounding in a written file changes the ratio far less.
+                            if (ratio_difference > 1e-3) {
+                                _errors.append(fmt::format(
+                                    "Elliptical annulus inner axes changed to ({:.6g}, {:.6g}) to match the outer axis ratio.\n",
+                                    control_points[2].x(), control_points[2].y()));
+                            }
+                        }
                     }
                 } else {
                     _errors.append("Elliptical annulus with different inner/outer axis ratios is not supported.\n");

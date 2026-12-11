@@ -197,6 +197,14 @@ TEST(AnnulusMaskTest, MatchedHoleWithoutPixelCentreSelectsTheOuterEllipse) {
     }
 }
 
+TEST(AnnulusMaskTest, ThinAnnulusWithIdenticalOuterAndInnerPixelsIsEmpty) {
+    auto csys = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
+    const casacore::IPosition shape(2, 20, 20);
+    Region annulus(RegionState(0, CARTA::ANNULUS, {Message::Point(10, 10), Message::Point(0.9, 0.9), Message::Point(0.5, 0.5)}, 0), csys);
+    EXPECT_TRUE(MaskPixels(annulus, 0, csys, shape).empty());
+    EXPECT_TRUE(MaskPixels(annulus, 1, csys, shape).empty());
+}
+
 class RegionTest : public ::testing::Test {
 public:
     static bool SetRegion(carta::RegionHandler& region_handler, int file_id, int& region_id, CARTA::RegionType type,

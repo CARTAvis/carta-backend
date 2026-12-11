@@ -39,25 +39,34 @@ CrtfExporter::CrtfExporter(std::shared_ptr<casacore::CoordinateSystem> coord_sys
     _file_coord_frame = GetImageDirectionFrame(_coord_sys);
 }
 
+bool CrtfExporter::AddPixelAnnulus(CARTA::RegionType region_type, double center_x, double center_y, double outer_x, double outer_y,
+    double inner_x, double inner_y, const CARTA::RegionStyle& region_style, std::string& error) {
+    if (!IsApproximatelyCircular(outer_x, outer_y) || !IsApproximatelyCircular(inner_x, inner_y)) {
+        error = "Ellipse annulus is not supported in CRTF. Please save as DS9 format.";
+        return false;
+    }
+    const double outer_radius = std::sqrt(outer_x * outer_y);
+    const double inner_radius = std::sqrt(inner_x * inner_y);
+    std::string file_line =
+        fmt::format("annulus[[{:.9g}pix, {:.9g}pix], [{:.9g}pix, {:.9g}pix]]", center_x, center_y, inner_radius, outer_radius);
+    if (region_type == CARTA::ANNANNULUS) {
+        file_line = "ann " + file_line;
+    }
+    AddStyle(region_style, file_line);
+    _file_lines.push_back(file_line);
+    return true;
+}
+
 bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::RegionStyle& region_style, std::string& error) {
     if ((region_state.type == CARTA::RegionType::ANNULUS || region_state.type == CARTA::RegionType::ANNANNULUS)) {
-        if (region_state.control_points.size() != 3 ||
-            !IsApproximatelyCircular(region_state.control_points[1].x(), region_state.control_points[1].y()) ||
-            !IsApproximatelyCircular(region_state.control_points[2].x(), region_state.control_points[2].y())) {
+        if (region_state.control_points.size() != 3) {
             error = "Ellipse annulus is not supported in CRTF. Please save as DS9 format.";
             return false;
         }
         const auto& center = region_state.control_points[0];
         const auto& outer = region_state.control_points[1];
         const auto& inner = region_state.control_points[2];
-        std::string file_line =
-            fmt::format("annulus[[{:.9g}pix, {:.9g}pix], [{:.9g}pix, {:.9g}pix]]", center.x(), center.y(), inner.x(), outer.x());
-        if (region_state.type == CARTA::ANNANNULUS) {
-            file_line = "ann " + file_line;
-        }
-        AddStyle(region_style, file_line);
-        _file_lines.push_back(file_line);
-        return true;
+        return AddPixelAnnulus(region_state.type, center.x(), center.y(), outer.x(), outer.y(), inner.x(), inner.y(), region_style, error);
     }
     auto region_type = region_state.type;
     std::vector<CARTA::Point> points = region_state.control_points;
@@ -179,6 +188,12 @@ bool CrtfExporter::AddRegion(CARTA::RegionType region_type, const std::vector<ca
     const casacore::Quantity& rotation, const CARTA::RegionStyle& region_style, std::string& error) {
     if (control_points.empty()) {
         return false;
+    }
+    if ((region_type == CARTA::RegionType::ANNULUS || region_type == CARTA::RegionType::ANNANNULUS) && control_points.size() == 6 &&
+        control_points[2].getUnit() == "pix") {
+        // Print pixel radii directly so close radii are not truncated to 4 decimals by casa::AnnAnnulus::print.
+        return AddPixelAnnulus(region_type, control_points[0].getValue(), control_points[1].getValue(), control_points[2].getValue(),
+            control_points[3].getValue(), control_points[4].getValue(), control_points[5].getValue(), region_style, error);
     }
     // Create casa region then print it
     casa::AnnotationBase* ann_base(nullptr); // symbol, line, and polyline

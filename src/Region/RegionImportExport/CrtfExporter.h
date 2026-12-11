@@ -69,6 +69,22 @@ protected:
 
 private:
     /**
+     * @brief Add CRTF file line for circular annulus in pixel coordinates.
+     * @param region_type Annulus or annotation annulus type
+     * @param center_x Center x coordinate in pixels
+     * @param center_y Center y coordinate in pixels
+     * @param outer_x Outer x radius in pixels
+     * @param outer_y Outer y radius in pixels
+     * @param inner_x Inner x radius in pixels
+     * @param inner_y Inner y radius in pixels
+     * @param region_style Region style parameters
+     * @param[out] error Message describing why the region could not be exported
+     * @return Whether adding the file line is successful
+     */
+    bool AddPixelAnnulus(CARTA::RegionType region_type, double center_x, double center_y, double outer_x, double outer_y, double inner_x,
+        double inner_y, const CARTA::RegionStyle& region_style, std::string& error);
+
+    /**
      * @brief Create casa AnnotationBase or AnnRegion from region parameters.
      * @param[in] region_type Region type
      * @param[in] control_points Region control points

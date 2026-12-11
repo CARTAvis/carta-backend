@@ -351,7 +351,33 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetConvertedLCRegion(int fi
 
         if (ReferenceRegionValid()) {
             std::shared_ptr<const casacore::WCRegion> reference_region = std::atomic_load(&_reference_region);
-            lc_region.reset(reference_region->toLCRegion(*output_csys.get(), output_shape));
+            try {
+                lc_region.reset(reference_region->toLCRegion(*output_csys.get(), output_shape));
+            } catch (const casacore::AipsError& err) {
+                bool handled_empty_hole = false;
+                if ((_region_state.type == CARTA::RegionType::ANNULUS || _region_state.type == CARTA::RegionType::ANNANNULUS)) {
+                    if (auto diff = std::dynamic_pointer_cast<const casacore::WCDifference>(reference_region);
+                        diff && diff->regions().nelements() == 2) {
+                        bool hole_empty = false;
+                        try {
+                            std::unique_ptr<casacore::LCRegion> hole_lc(diff->regions()[1]->toLCRegion(*output_csys.get(), output_shape));
+                        } catch (const casacore::AipsError&) {
+                            hole_empty = true;
+                        }
+                        if (hole_empty) {
+                            handled_empty_hole = true;
+                            try {
+                                lc_region.reset(diff->regions()[0]->toLCRegion(*output_csys.get(), output_shape));
+                            } catch (const casacore::AipsError&) {
+                                // Outer ellipse is also empty or outside this image.
+                            }
+                        }
+                    }
+                }
+                if (!handled_empty_hole && report_error) {
+                    spdlog::error("Error converting region type {} to file {}: {}", _region_state.type, file_id, err.getMesg());
+                }
+            }
         }
     } catch (const casacore::AipsError& err) {
         if (report_error) {
