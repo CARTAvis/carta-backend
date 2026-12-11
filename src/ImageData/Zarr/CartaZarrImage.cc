@@ -125,6 +125,17 @@ casacore::DataType CartaZarrImage::InternalDataType() const {
     }
 }
 
+std::string CartaZarrImage::StoredTypeName() const {
+    switch (_zarr_image->descriptor().stored_type) {
+        case carta::zarr::DataType::uint64:
+            return "uInt64";
+        case carta::zarr::DataType::float16:
+            return "float16";
+        default:
+            return "";
+    }
+}
+
 casacore::Bool CartaZarrImage::doGetSlice(casacore::Array<float>& /*buffer*/, const casacore::Slicer& /*section*/) {
     throw casacore::AipsError("CartaZarrImage::doGetSlice - reading Zarr pixels is not supported yet");
 }

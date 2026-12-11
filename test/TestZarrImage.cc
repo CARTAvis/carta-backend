@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -280,6 +281,66 @@ TEST_F(ZarrImageTest, AUserKeywordIsAHeaderCard) {
     const auto exposure = std::find_if(entries.begin(), entries.end(), [](const auto& entry) { return entry.name() == "EXPOSURE"; });
     ASSERT_NE(exposure, entries.end()) << "the user keyword exposure is not in the header";
     EXPECT_DOUBLE_EQ(exposure->numeric_value(), 12.5);
+}
+
+// A user keyword with the name of a card that casacore writes from the image, such as BMAJ from the beam, is
+// left out. A user keyword with another name stays.
+TEST_F(ZarrImageTest, AUserKeywordDoesNotRepeatACardOfTheImage) {
+    const std::filesystem::path source{std::string(ZARR_XRADIO_FIXTURE) + "/../uniform_beam"};
+    if (!std::filesystem::exists(source)) {
+        GTEST_SKIP() << "xradio fixture not found at " << source;
+    }
+    const auto copy = TestRoot() / "data" / "generated" / "user_bmaj.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(source, copy, std::filesystem::copy_options::recursive);
+    for (const auto& metadata : {copy / "zarr.json", copy / "SKY" / "zarr.json"}) {
+        std::stringstream text;
+        text << std::ifstream(metadata).rdbuf();
+        std::ofstream(metadata, std::ios::trunc) << std::regex_replace(
+            text.str(), std::regex(R"("user": \{)"), R"("user": {"BMAJ": 1.0, "TELESCOP": "user scope", "FIELD": "user field", )");
+    }
+
+    auto loader = FileLoader::GetLoader(copy.string());
+    ASSERT_NE(loader, nullptr);
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    ASSERT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, copy.filename().string(), "SKY", message)) << message;
+    std::map<std::string, std::vector<std::string>> values;
+    for (const auto& entry : extended_info.header_entries()) {
+        values[entry.name()].push_back(entry.value());
+    }
+    ASSERT_EQ(values["BMAJ"].size(), 1);
+    EXPECT_NE(values["BMAJ"][0], "1.000000000000E+00") << "BMAJ is the beam's";
+    EXPECT_EQ(values["TELESCOP"], std::vector<std::string>{"Test scope"});
+    EXPECT_EQ(values["FIELD"], std::vector<std::string>{"user field"});
+    std::filesystem::remove_all(copy);
+}
+
+// The data type is the stored one when casacore has no type for it: float16 is not shown as float
+TEST_F(ZarrImageTest, TheDataTypeIsTheStoredOneWhenCasacoreHasNone) {
+    const std::filesystem::path source{std::string(ZARR_XRADIO_FIXTURE) + "/../uniform_beam"};
+    if (!std::filesystem::exists(source)) {
+        GTEST_SKIP() << "xradio fixture not found at " << source;
+    }
+    for (const auto& [stored, shown] : std::vector<std::pair<std::string, std::string>>{
+             {"float16", "float16"}, {"uint64", "uInt64"}, {"float32", "float"}, {"int16", "Short"}}) {
+        const auto copy = TestRoot() / "data" / "generated" / (stored + ".zarr");
+        std::filesystem::remove_all(copy);
+        std::filesystem::copy(source, copy, std::filesystem::copy_options::recursive);
+        for (const auto& metadata : {copy / "zarr.json", copy / "SKY" / "zarr.json"}) {
+            std::stringstream text;
+            text << std::ifstream(metadata).rdbuf();
+            auto json = nlohmann::json::parse(text.str());
+            auto& sky = json.contains("consolidated_metadata") ? json["consolidated_metadata"]["metadata"]["SKY"] : json;
+            sky["data_type"] = stored;
+            if (stored == "uint64" || stored == "int16") {
+                sky["fill_value"] = 0;
+            }
+            std::ofstream(metadata, std::ios::trunc) << json.dump();
+        }
+        EXPECT_EQ(ComputedEntry(copy, "Data type").value(), shown) << stored;
+        std::filesystem::remove_all(copy);
+    }
 }
 
 // A store in the heliocentric frame opens, in the barycentric frame, and the file info says so
