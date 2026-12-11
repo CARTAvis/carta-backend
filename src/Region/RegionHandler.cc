@@ -158,6 +158,10 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
         import_ack.set_success(false);
         import_ack.set_message("Region import failed: " + err.getMesg());
         return;
+    } catch (const std::exception& err) {
+        import_ack.set_success(false);
+        import_ack.set_message("Region import failed: " + std::string(err.what()));
+        return;
     }
 
     if (!importer) {
