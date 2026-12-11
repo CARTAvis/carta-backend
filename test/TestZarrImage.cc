@@ -679,6 +679,44 @@ TEST_F(ZarrImageTest, AChunkThatWillNotDecodeFailsOnlyItsRead) {
     EXPECT_FLOAT_EQ(pixels(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
 }
 
+// The infinite pixels of a read are NaN already when its progress is reported, so a partial profile shows no infinity
+TEST_F(ZarrImageTest, AnInfinitePixelIsNaNInAPartialRead) {
+    const auto copy = EditedFixture("infinite_partial.zarr", [](const std::string& text) {
+        return std::regex_replace(text, std::regex(R"(,\s*\{\s*"name"\s*:\s*"zstd"\s*,\s*"configuration"\s*:\s*\{[^}]*\}\s*\})"), "");
+    });
+    // The two chunks of Stokes 0 at x 0 and 1, written again uncompressed.
+    // Channel 0 has an infinity at a pixel that is not flagged.
+    ASSERT_TRUE(ExpectedFlag(0, 1));
+    for (int z = 0; z < kDepth; ++z) {
+        std::vector<float> chunk;
+        for (int x = 0; x < 2; ++x) {
+            for (int y = 0; y < kHeight; ++y) {
+                chunk.push_back(z == 0 && x == 0 && y == 1 ? std::numeric_limits<float>::infinity() : ExpectedValue(x, y, z, 0));
+            }
+        }
+        std::ofstream(copy / "SKY" / "c" / "0" / std::to_string(z) / "0" / "0" / "0", std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(chunk.size() * sizeof(float)));
+    }
+
+    auto loader = FileLoader::GetLoader(copy.string());
+    ASSERT_NE(loader, nullptr);
+    loader->OpenFile("");
+    std::vector<float> spectrum;
+    std::mutex image_mutex;
+    std::vector<float> reported;
+    ASSERT_TRUE(loader->GetCursorSpectralData(spectrum, 0, 0, 1, 1, 1, image_mutex, [&](std::size_t done, std::size_t) {
+        if (done > 0 && reported.empty()) {
+            reported.assign(spectrum.begin(), spectrum.begin() + done);
+        }
+        return true;
+    }));
+    ASSERT_FALSE(reported.empty()) << "the read reported no progress";
+    EXPECT_TRUE(std::isnan(reported[0])) << reported[0];
+    ASSERT_EQ(spectrum.size(), kDepth);
+    EXPECT_TRUE(std::isnan(spectrum[0]));
+    EXPECT_FLOAT_EQ(spectrum[1], ExpectedValue(0, 1, 1, 0));
+}
+
 // An infinite pixel reads as NaN, the same as a flagged pixel. Code that skips NaN then never meets an infinity.
 // This holds for the loader and for casacore's own reads of the image.
 TEST_F(ZarrImageTest, AnInfinitePixelReadsAsNaN) {
