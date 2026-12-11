@@ -7,7 +7,9 @@
 //# Hdf5Attributes.cc: get HDF5 header attributes in casacore::Record
 #include "Hdf5Attributes.h"
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
 
 #include <spdlog/fmt/fmt.h>
 
@@ -18,8 +20,13 @@ using namespace carta;
 
 void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::String>& headers) {
     // Reads attributes into FITS-format "name = value" strings
-    int num_attrs = H5Aget_num_attrs(group_hid);
-    headers.resize(num_attrs + 1);
+    struct Card {
+        std::string name;
+        std::string value;
+        bool order_valid;
+        hsize_t order;
+    };
+    std::vector<Card> cards;
 
     auto attr_info = [](hid_t loc_id, const char* name, const H5A_info_t* ainfo, void* opdata) -> herr_t {
         hid_t attr, atype, aspace;
@@ -27,7 +34,7 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         hsize_t sdim[64];
         herr_t ret;
 
-        auto headers = reinterpret_cast<casacore::Vector<casacore::String>*>(opdata);
+        auto cards = reinterpret_cast<std::vector<Card>*>(opdata);
 
         attr = H5Aopen(loc_id, name, H5P_DEFAULT);
         atype = H5Aget_type(attr);
@@ -37,7 +44,7 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
 
         if (rank == 0 || ret == 0) {
             std::string value = Hdf5Attributes::ReadScalar(attr, atype, name);
-            (*headers)(ainfo->corder) = value;
+            cards->push_back({name, value, static_cast<bool>(ainfo->corder_valid), ainfo->corder});
         }
 
         H5Tclose(atype);
@@ -47,9 +54,37 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         return 0;
     };
 
-    // Iterate over the attributes using the order in which they were written
-    H5Aiterate2(group_hid, H5_INDEX_CRT_ORDER, H5_ITER_INC, nullptr, attr_info, &headers);
-    headers(num_attrs) = "END";
+    // Iterate over the attributes by name, which works whether or not the creation order is tracked
+    H5Aiterate2(group_hid, H5_INDEX_NAME, H5_ITER_INC, nullptr, attr_info, &cards);
+
+    bool order_valid = std::all_of(cards.begin(), cards.end(), [](const Card& card) { return card.order_valid; });
+    if (order_valid) {
+        // The order in which they were written
+        std::sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return a.order < b.order; });
+    } else {
+        // An HDF5 1.8 or later file keeps the creation order of more than 8 attributes only when it is tracked (#1732).
+        // Then put the cards which FITS requires first in their FITS order, and the others by name.
+        auto fits_position = [](const std::string& name) -> int {
+            if (name == "SIMPLE") {
+                return 0;
+            } else if (name == "BITPIX") {
+                return 1;
+            } else if (name == "NAXIS") {
+                return 2;
+            } else if (name.rfind("NAXIS", 0) == 0 && name.size() > 5 && std::all_of(name.begin() + 5, name.end(), ::isdigit)) {
+                return 3 + std::stoi(name.substr(5));
+            }
+            return std::numeric_limits<int>::max();
+        };
+        std::stable_sort(
+            cards.begin(), cards.end(), [&](const Card& a, const Card& b) { return fits_position(a.name) < fits_position(b.name); });
+    }
+
+    headers.resize(cards.size() + 1);
+    for (size_t i = 0; i < cards.size(); ++i) {
+        headers(i) = cards[i].value;
+    }
+    headers(cards.size()) = "END";
 }
 
 std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const std::string& name) {

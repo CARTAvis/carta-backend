@@ -137,3 +137,24 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
 }
+
+TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_image.hdf5");
+
+    // Open another image first: the backend crashed then, instead of failing (#1732)
+    auto source_loader = carta::FileLoader::GetLoader(source_path);
+    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
+    ASSERT_TRUE(source_frame->IsValid());
+
+    auto copy_loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
+    ASSERT_TRUE(copy_frame->IsValid());
+
+    auto source_csys = source_frame->CoordinateSystem();
+    auto copy_csys = copy_frame->CoordinateSystem();
+    EXPECT_EQ(copy_frame->ImageShape(), source_frame->ImageShape());
+    EXPECT_TRUE(allNear(copy_csys->referenceValue(), source_csys->referenceValue(), 1e-12));
+    EXPECT_TRUE(allNear(copy_csys->increment(), source_csys->increment(), 1e-12));
+    EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
+}

@@ -241,7 +241,9 @@ void CartaHdf5Image::SetUpImage() {
             if (!date.empty()) {
                 misc_info.define("h5date", date);
             }
-            misc_info.removeField("simple"); // remove redundant header
+            if (misc_info.isDefined("simple")) {
+                misc_info.removeField("simple"); // remove redundant header
+            }
             setMiscInfo(misc_info);
         }
     } catch (casacore::AipsError& err) {
