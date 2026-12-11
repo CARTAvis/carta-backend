@@ -39,6 +39,13 @@ TEST(ZarrContextTest, DataCopyThreadsOfZeroOrLessFollowTheOpenMpThreads) {
     EXPECT_EQ(ZarrContextOptions(2, -1, 1, 0).decode_threads, 1U);
 }
 
+TEST(ZarrContextTest, ThreadCountsAreCapped) {
+    const auto options = ZarrContextOptions(50000, 50000, 1, 8);
+    EXPECT_EQ(options.io_threads, static_cast<unsigned int>(carta::ZARR_MAX_THREADS));
+    EXPECT_EQ(options.decode_threads, static_cast<unsigned int>(carta::ZARR_MAX_THREADS));
+    EXPECT_EQ(ZarrContextOptions(2, 0, 1, 1000).decode_threads, static_cast<unsigned int>(carta::ZARR_MAX_THREADS));
+}
+
 TEST(ZarrContextTest, CacheSizeIsGivenInGibibytes) {
     const auto options = ZarrContextOptions(2, -1, 8, 8);
     ASSERT_TRUE(options.cache_bytes.has_value());
