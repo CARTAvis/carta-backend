@@ -14,6 +14,7 @@
 #include <omp.h>
 
 #include "ImageData/Zarr/ZarrContext.h"
+#include "Main/ProgramSettings.h"
 
 using carta::ZarrContextOptions;
 
@@ -82,7 +83,16 @@ TEST(ZarrContextTest, TheDefaultsAreTheSettingsDefaults) {
     EXPECT_EQ(options.cache_bytes, std::optional<std::size_t>(std::size_t{1} << 30));
 }
 
-TEST(ZarrContextTest, ConfigureThenGetDoesNotThrow) {
+// The context is shared by the whole test program. Each test that configures it puts the default context back,
+// so that later tests read with the default cache and threads.
+class ZarrContextConfigureTest : public ::testing::Test {
+protected:
+    void TearDown() override {
+        carta::ConfigureZarrContext(ZARR_FILE_IO_CONCURRENCY, ZARR_DATA_COPY_CONCURRENCY, ZARR_CACHE_POOL_GIB, omp_get_max_threads());
+    }
+};
+
+TEST_F(ZarrContextConfigureTest, ConfigureThenGetDoesNotThrow) {
     EXPECT_NO_THROW(carta::ConfigureZarrContext(2, 1, 0, 1));
     EXPECT_NO_THROW(carta::GetZarrContext());
 }
