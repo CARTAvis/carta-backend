@@ -219,32 +219,11 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
         return false;
     }
 
-    // Casacore supports "unit-1" and "/unit" syntax so check for both
-    bool per_pixel = flux_unit.contains("pixel-1") || (per_unit == "pixel");
-    bool per_beam = flux_unit.contains("beam-1") || per_unit.contains("beam");
-
-    // Solid angle units, as written after "/" and with a negative exponent
-    const std::vector<std::pair<const char*, const char*>> solid_angle_units = {
-        {"sr", "sr-1"}, {"rad2", "rad-2"}, {"deg2", "deg-2"}, {"arcmin2", "arcmin-2"}, {"arcsec2", "arcsec-2"}};
-    std::string solid_angle_unit;
-    for (const auto& [unit, inverse_unit] : solid_angle_units) {
-        if (per_unit == unit || flux_unit.contains(inverse_unit)) {
-            solid_angle_unit = unit;
-        }
-    }
-
-    // A unit with no "/" and no negative exponent, such as "Jy" or "K"
-    bool no_per_unit = per_unit.empty() && !flux_unit.contains("-");
-    if (no_per_unit && flux_unit.contains("Jy")) {
-        per_pixel = true;
-    } else if (no_per_unit && flux_unit == "K") {
-        solid_angle_unit = "arcsec2";
-    }
-
-    if (!per_pixel && !per_beam && solid_angle_unit.empty()) {
-        spdlog::warn("Cannot compute flux density for image unit {}.", bunit.c_str());
-        return false;
-    }
+    // Casacore supports "unit-1" and "/unit" syntax so check for both.
+    // A Jy unit with no "/" is per pixel only when it has no "unit-1" part, unlike "Jy.beam-1".
+    bool has_inverse_unit = flux_unit.contains("beam-1") || flux_unit.contains("sr-1") || flux_unit.contains("arcsec-2");
+    bool plain_jy = flux_unit.contains("Jy") && per_unit.empty() && !has_inverse_unit;
+    bool per_pixel = flux_unit.contains("pixel-1") || (per_unit == "pixel") || plain_jy;
 
     // Get area for one pixel
     casacore::Quantity area_unit, pixel_area;
@@ -266,15 +245,19 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
                     result.push_back(sum);
                 } else {
                     // Convert pixel area to per_unit
-                    if (per_beam) {
+                    if (flux_unit.contains("beam-1") || per_unit.contains("beam")) {
                         double pixel_area_sr = pixel_area.get("sr").getValue();
                         double beam_area_sr;
                         if (!GetBeamArea(image, i, "sr", beam_area_sr)) {
                             return false;
                         }
                         result.push_back(sum * pixel_area_sr / beam_area_sr);
-                    } else {
-                        result.push_back(sum * pixel_area.get(solid_angle_unit).getValue());
+                    } else if (flux_unit.contains("sr-1") || per_unit == "sr") {
+                        double pixel_area_sr = pixel_area.get("sr").getValue();
+                        result.push_back(sum * pixel_area_sr);
+                    } else if (flux_unit.contains("arcsec-2") || per_unit == "arcsec2" || (flux_unit == "K" && per_unit.empty())) {
+                        double pixel_area_arcsec2 = pixel_area.get("arcsec2").getValue();
+                        result.push_back(sum * pixel_area_arcsec2);
                     }
                 }
             } catch (const casacore::AipsError& err) {
