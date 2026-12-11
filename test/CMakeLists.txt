@@ -75,6 +75,7 @@ set(TEST_SOURCES
         TestZarrCasacore.cc
         TestZarrContext.cc
         TestZarrImage.cc
+        TestZarrRegionSpectralProfiles.cc
         TestZarrStores.cc
         Util/TestUtilCasacore.cc
         Util/TestUtilFile.cc

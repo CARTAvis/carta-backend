@@ -1450,6 +1450,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     std::shared_lock lock(GetActiveTaskMutex());
 
     PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
+    const int start_stokes = CurrentStokes();
 
     Timer t;
     std::vector<SpectralConfig> current_configs;
@@ -1481,7 +1482,12 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
             std::vector<float> spectral_data;
             int xy_count(1);
-            auto wanted = [&]() { return _cursor == start_cursor && IsConnected() && HasSpectralConfig(config); };
+            // A profile of the current Stokes ("z") is not wanted after the current Stokes changes. The profile of the new
+            // Stokes is read instead.
+            auto wanted = [&]() {
+                return _cursor == start_cursor && IsConnected() && HasSpectralConfig(config) &&
+                       (coordinate != "z" || CurrentStokes() == start_stokes);
+            };
             // Called by a loader that reads in steps. Sends partial profiles, and stops the read once it is not wanted.
             bool stopped(false);
             auto t_start_partial = std::chrono::high_resolution_clock::now();
@@ -1494,8 +1500,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                 if (channels_done < channels_total &&
                     std::chrono::duration<double, std::milli>(t_now - t_start_partial).count() > TARGET_PARTIAL_CURSOR_TIME) {
                     t_start_partial = t_now;
-                    auto profile_message =
-                        Message::SpectralProfileData(CurrentStokes(), static_cast<float>(channels_done) / channels_total);
+                    auto profile_message = Message::SpectralProfileData(start_stokes, static_cast<float>(channels_done) / channels_total);
                     Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
                     cb(profile_message);
                 }
@@ -1514,7 +1519,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
             }
             if (loader_read) {
                 // Send final profile message with loader data
-                auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
+                auto profile_message = Message::SpectralProfileData(start_stokes, 1.0);
                 Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
 
                 cb(profile_message);

@@ -8,6 +8,7 @@
 
 #include "RegionHandler.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -27,6 +28,39 @@
 #define LINE_PROFILE_PROGRESS_INTERVAL 500
 
 namespace carta {
+
+namespace {
+
+// Writes in `result` the value of the statistic `type` over a single pixel whose value is `value`.
+// Returns false for a statistic that needs more than the value, such as FluxDensity or Sigma.
+bool PointStatistic(CARTA::StatsType type, double value, double& result) {
+    const bool finite = std::isfinite(value);
+    switch (type) {
+        case CARTA::StatsType::NumPixels:
+            result = finite ? 1.0 : 0.0;
+            return true;
+        case CARTA::StatsType::NanCount:
+            result = finite ? 0.0 : 1.0;
+            return true;
+        case CARTA::StatsType::Sum:
+        case CARTA::StatsType::Mean:
+        case CARTA::StatsType::Min:
+        case CARTA::StatsType::Max:
+        case CARTA::StatsType::Extrema:
+            result = finite ? value : DOUBLE_NAN;
+            return true;
+        case CARTA::StatsType::SumSq:
+            result = finite ? value * value : DOUBLE_NAN;
+            return true;
+        case CARTA::StatsType::RMS:
+            result = finite ? std::fabs(value) : DOUBLE_NAN;
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
 
 RegionHandler::~RegionHandler() {
     RemoveRegion(ALL_REGIONS);
@@ -203,8 +237,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
 // Style strings go into region file lines, where a control character starts a new line and a ; starts a new DS9 region
 static void CleanStyleText(CARTA::RegionStyle& region_style) {
     auto clean = [](std::string text) {
-        std::replace_if(
-            text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
+        std::replace_if(text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
         return text;
     };
     region_style.set_name(clean(region_style.name()));
@@ -1614,19 +1647,21 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
 
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
-        // Use cursor spectral profile for point region
-        if (initial_region_state.type == CARTA::RegionType::POINT) {
+        // Use the cursor spectral profile for a point region, if each statistic follows from the pixel value
+        double unused;
+        const bool point_statistics = std::all_of(
+            required_stats.begin(), required_stats.end(), [&](CARTA::StatsType type) { return PointStatistic(type, 0.0, unused); });
+        if (initial_region_state.type == CARTA::RegionType::POINT && point_statistics) {
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
+            // The pixel values are kept as the Sum, which is the value of a single pixel
             auto get_stokes_profiles_data = [&](ProfilesMap& tmp_results, int tmp_stokes_index) {
                 std::vector<float> tmp_profile;
                 if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point)) {
                     return false;
                 }
-                // Set results; there is only one required stat for point
-                std::vector<double> tmp_data(tmp_profile.begin(), tmp_profile.end());
-                tmp_results[required_stats[0]] = tmp_data;
+                tmp_results[CARTA::StatsType::Sum] = std::vector<double>(tmp_profile.begin(), tmp_profile.end());
                 return true;
             };
 
@@ -1636,16 +1671,25 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) && get_stokes_profiles_data(tmp_results, tmp_stokes_index));
             };
 
+            ProfilesMap values;
             if (Stokes::IsComputed(stokes_index)) { // For computed stokes
-                if (!GetComputedStokesProfiles(results, stokes_index, get_profiles_data)) {
+                if (!GetComputedStokesProfiles(values, stokes_index, get_profiles_data)) {
                     return false;
                 }
             } else { // For regular stokes I, Q, U, or V
-                if (!get_stokes_profiles_data(results, stokes_index)) {
+                if (!get_stokes_profiles_data(values, stokes_index)) {
                     return false;
                 }
             }
 
+            const auto& pixel_values = values[CARTA::StatsType::Sum];
+            for (const auto type : required_stats) {
+                auto& profile = results[type];
+                profile.resize(pixel_values.size());
+                for (size_t z = 0; z < pixel_values.size(); ++z) {
+                    PointStatistic(type, pixel_values[z], profile[z]);
+                }
+            }
             partial_results_callback(results, 1.0);
             return true;
         }
@@ -1692,6 +1736,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                             region_id, z_range, stokes_index, mask, xy_origin, partial_profiles, progress, still_wanted)) {
                         return false;
                     }
+                }
+                // The read can finish after the profile stopped being wanted. Then nothing is sent.
+                if (!still_wanted()) {
+                    return false;
                 }
 
                 // get the time elapse for this step
