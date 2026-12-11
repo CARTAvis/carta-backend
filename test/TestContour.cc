@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
+#include "DataStream/Compression.h"
 #include "ImageData/FileLoader.h"
 #include "Util/Message.h"
 #include "src/Frame/Frame.h"
@@ -179,4 +180,15 @@ TEST_F(ContourTest, BlockAverageHdf5File) {
 
 TEST_F(ContourTest, BlockAverageHdf5FileNaN) {
     GenerateContour(Hdf5Images() / "500x500_nans.hdf5", CARTA::SmoothingMode::BlockAverage);
+}
+
+TEST(ContourEncodingTest, RepeatedHalfTieVerticesRoundTheSameInTheTail) {
+    const std::vector<float> vertices{0.5f, -0.5f, 1.0f, 1.0f, 0.5f, -0.5f};
+    // The first vertex is in a SIMD block and its duplicate is in the tail.
+    std::vector<int32_t> expected{2, -2, 5, 5, 2, -2};
+    carta::EncodeIntegers(expected, true);
+
+    std::vector<int32_t> encoded;
+    carta::RoundAndEncodeVertices(vertices, encoded, 5.0f);
+    EXPECT_EQ(encoded, expected);
 }
