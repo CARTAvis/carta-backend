@@ -1,7 +1,7 @@
 # Code Style
 ## Formatting
 
-Code formatting is enforced by `clang-format`. The `reformat.sh` script found in the `scripts` directory can be used to reformat all source files in the project. Code formatting style is based on the [Google C++ style](https://google.github.io/styleguide/cppguide.html#Formatting), with the following changes:
+Code formatting is enforced by `clang-format` 23.1.2. Running `./scripts/style.py all fix` reformats all source files in the project; see the [FAQ](docs/static/faq.md) for how to install this version and run the script. Code formatting style is based on the [Google C++ style](https://google.github.io/styleguide/cppguide.html#Formatting), with the following changes:
 * 4 spaces used instead of 2
 * Column limit increased to 140 characters
 * Left pointer alignment is enforced
