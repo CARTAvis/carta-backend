@@ -16,8 +16,11 @@
 #include <thread>
 #include <vector>
 
+#include <casacore/images/Images/SubImage.h>
+
 #include "Frame/Frame.h"
 #include "ImageData/Zarr/ZarrLoader.h"
+#include "ImageStats/StatsCalculator.h"
 #include "Region/RegionHandler.h"
 
 #include "CommonTestUtilities.h"
@@ -91,17 +94,24 @@ public:
         return messages;
     }
 
-    // The values of statistic `type` in the last message
-    static std::vector<double> Values(const std::vector<CARTA::SpectralProfileData>& messages, CARTA::StatsType type) {
-        if (!messages.empty()) {
-            for (const auto& profile : messages.back().profiles()) {
-                if (profile.stats_type() == type) {
-                    return GetSpectralProfileValues<double>(profile);
-                }
+    // The values of statistic `type` in `message`
+    static std::vector<double> Values(const CARTA::SpectralProfileData& message, CARTA::StatsType type) {
+        for (const auto& profile : message.profiles()) {
+            if (profile.stats_type() == type) {
+                return GetSpectralProfileValues<double>(profile);
             }
         }
         ADD_FAILURE() << "no profile of " << CARTA::StatsType_Name(type);
         return {};
+    }
+
+    // The values of statistic `type` in the last message
+    static std::vector<double> Values(const std::vector<CARTA::SpectralProfileData>& messages, CARTA::StatsType type) {
+        if (messages.empty()) {
+            ADD_FAILURE() << "no message";
+            return {};
+        }
+        return Values(messages.back(), type);
     }
 
     std::shared_ptr<HookedZarrLoader> _loader;
@@ -134,6 +144,23 @@ TEST_F(ZarrRegionSpectralProfilesTest, APointWithSigmaIsReadAsARegion) {
     ASSERT_FALSE(messages.empty());
     EXPECT_EQ(messages.back().progress(), 1.0f);
     EXPECT_EQ(Values(messages, CARTA::StatsType::Mean), kPixel);
+
+    // Sigma is the one casacore gives over the same pixel
+    auto image = _loader->GetImage();
+    ASSERT_NE(image, nullptr);
+    const auto sigma = Values(messages, CARTA::StatsType::Sigma);
+    ASSERT_EQ(sigma.size(), kPixel.size());
+    for (int z = 0; z < static_cast<int>(kPixel.size()); ++z) {
+        casacore::SubImage<float> pixel(*image, casacore::Slicer(casacore::IPosition(4, 2, 2, z, 0), casacore::IPosition(4, 1, 1, 1, 1)));
+        std::map<CARTA::StatsType, std::vector<double>> expected;
+        ASSERT_TRUE(CalcStatsValues(expected, {CARTA::StatsType::Sigma}, pixel, false));
+        const double value = expected[CARTA::StatsType::Sigma][0];
+        if (std::isnan(value)) {
+            EXPECT_TRUE(std::isnan(sigma[z])) << "z=" << z << " sigma=" << sigma[z];
+        } else {
+            EXPECT_DOUBLE_EQ(sigma[z], value) << "z=" << z;
+        }
+    }
 }
 
 // A profile whose requirements are removed while the loader reads it is not sent
@@ -161,7 +188,7 @@ TEST_F(ZarrRegionSpectralProfilesTest, APointReadStopsOnceNotWanted) {
 // A slow read of a point sends the channels read so far, before the whole profile
 TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
     const int region_id = AddRegion(CARTA::POINT, {Message::Point(2, 2)});
-    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::Mean}));
+    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean}));
     _loader->after_cursor_read = [&](const FileLoader::SpectralReadProgress& progress) {
         std::this_thread::sleep_for(std::chrono::milliseconds(TARGET_PARTIAL_REGION_TIME + 100));
         return progress(1, 2);
@@ -171,4 +198,14 @@ TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
     EXPECT_EQ(messages.front().progress(), 0.5f);
     EXPECT_EQ(messages.back().progress(), 1.0f);
     EXPECT_EQ(Values(messages, CARTA::StatsType::Mean), kPixel);
+
+    // In the partial profile, the channel not read yet is NaN for every statistic
+    const auto partial_pixels = Values(messages.front(), CARTA::StatsType::NumPixels);
+    const auto partial_mean = Values(messages.front(), CARTA::StatsType::Mean);
+    ASSERT_EQ(partial_pixels.size(), 2);
+    ASSERT_EQ(partial_mean.size(), 2);
+    EXPECT_EQ(partial_pixels[0], 1.0);
+    EXPECT_EQ(partial_mean[0], kPixel[0]);
+    EXPECT_TRUE(std::isnan(partial_pixels[1])) << partial_pixels[1];
+    EXPECT_TRUE(std::isnan(partial_mean[1])) << partial_mean[1];
 }

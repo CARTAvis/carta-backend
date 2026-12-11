@@ -1690,8 +1690,13 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     if (!computed_stokes && channels_done < channels_total &&
                         std::chrono::duration<double, std::milli>(t_now - t_latest).count() > TARGET_PARTIAL_REGION_TIME) {
                         t_latest = t_now;
-                        partial_results_callback(point_results(std::vector<double>(tmp_profile.begin(), tmp_profile.end())),
-                            static_cast<float>(channels_done) / channels_total);
+                        // The channels not read yet are NaN for every statistic, as in the partial profiles of a region.
+                        // Otherwise their NumPixels would be 0 and their NanCount 1.
+                        auto partial = point_results(std::vector<double>(tmp_profile.begin(), tmp_profile.end()));
+                        for (auto& [type, profile] : partial) {
+                            std::fill(profile.begin() + std::min(channels_done, profile.size()), profile.end(), DOUBLE_NAN);
+                        }
+                        partial_results_callback(partial, static_cast<float>(channels_done) / channels_total);
                     }
                     return true;
                 };
