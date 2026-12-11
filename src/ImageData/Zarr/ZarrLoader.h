@@ -10,15 +10,13 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "../FileLoader.h"
+#include "../RegionSpectralPace.h"
 #include "Util/Image.h"
-#include "Util/Key.h"
 
 namespace carta {
 
@@ -50,52 +48,9 @@ protected:
     std::chrono::milliseconds _region_spectral_time{TARGET_PARTIAL_REGION_TIME};
     std::uint32_t _region_spectral_channels_per_emit = 0;
 
-    // The key of a profile is the region's bounding box and the channel range. A new key or a new mask starts the
-    // profile again. The pace keeps the mask to compare, because an edited region can keep its bounding box.
-    struct RegionSpectralKey : public Key<int, int, std::int64_t, std::int64_t, std::int64_t, std::int64_t> {
-        RegionSpectralKey() {}
-        RegionSpectralKey(const casacore::IPosition& origin, const casacore::IPosition& mask_shape, const AxisRange& range)
-            : Key({range.from, range.to, mask_shape(0), mask_shape(1), origin(0), origin(1)}) {}
-    };
-
 private:
-    // The progress and statistics of one stokes of a region's profile
-    struct RegionSpectralState {
-        std::size_t channels_done = 0;
-        std::map<CARTA::StatsType, std::vector<double>> stats;
-        // The last read of this stokes by each thread, for the progress
-        struct Read {
-            std::int64_t read_index = -1;
-            std::size_t channels_done = 0;
-        };
-        std::map<std::thread::id, Read> reads;
-    };
-
-    // How far the profiles of one region have got, across all stokes.
-    // A computed stokes, such as Plinear, reads several stokes in turn and reports one progress. So a stokes reads
-    // no further than the furthest one, and every call stops after _region_spectral_time. A call's progress is the
-    // smallest among this stokes and the stokes that this thread read since it last read this one.
-    // The mutex is held for a whole call, so the profiles of one region take turns. Other regions do not wait.
-    struct RegionSpectralPace {
-        std::mutex mutex;
-        RegionSpectralKey key;
-        // The mask that the profile is of. It shares the caller's storage, so it costs no copy.
-        casacore::Array<casacore::Bool> mask;
-        std::size_t channels_done = 0;
-        std::int64_t reads = 0;
-        // The state of each stokes, by stokes index
-        std::map<int, RegionSpectralState> stokes;
-
-        // Whether the profile is of `other_key` and `other_mask`
-        bool IsOf(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask) const;
-        // Starts every stokes of the region again, for `other_key` and `other_mask`
-        void Reset(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask);
-    };
-
-    // Held only while finding or adding a pace. A pace is never erased.
-    std::mutex _region_spectral_paces_mutex;
-    // The pace of each region, by region id
-    std::map<int, RegionSpectralPace> _region_spectral_paces;
+    // How far the profile of each region has got
+    RegionSpectralPaces _region_spectral_paces;
 };
 
 } // namespace carta

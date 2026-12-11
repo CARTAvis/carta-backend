@@ -128,20 +128,6 @@ bool ZarrLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, 
     return std::dynamic_pointer_cast<CartaZarrImage>(_image) != nullptr && _num_dims == 4 && region_shape.size() >= 2;
 }
 
-bool ZarrLoader::RegionSpectralPace::IsOf(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask) const {
-    // The key includes the mask shape. Both masks are contiguous, as GetRegionSpectralData checks.
-    return key == other_key && mask.shape().isEqual(other_mask.shape()) &&
-           std::equal(mask.data(), mask.data() + mask.nelements(), other_mask.data());
-}
-
-void ZarrLoader::RegionSpectralPace::Reset(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask) {
-    key = other_key;
-    mask.reference(other_mask);
-    channels_done = 0;
-    reads = 0;
-    stokes.clear();
-}
-
 // Reads a region's profile in runs of whole channels. A call returns after _region_spectral_time,
 // and the next call continues from there. The channels not read yet are NaN.
 bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
@@ -165,34 +151,13 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const double beam_area = CalculateBeamArea();
     const bool has_flux = !std::isnan(beam_area);
 
-    const RegionSpectralKey key(origin, mask_shape, range);
-    auto& pace = [&]() -> RegionSpectralPace& {
-        std::scoped_lock regions_lock(_region_spectral_paces_mutex);
-        return _region_spectral_paces[region_id];
-    }();
+    auto& pace = _region_spectral_paces.Of(region_id);
     std::scoped_lock lock(pace.mutex);
-    if (!pace.IsOf(key, mask_array)) {
-        // Start every stokes again. Otherwise a stokes finished for an earlier key would report a computed stokes as finished.
-        pace.Reset(key, mask_array);
-    }
-    auto [found, added] = pace.stokes.try_emplace(stokes);
-    auto& state = found->second;
-    if (added) {
-        for (const auto stat : {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum, CARTA::StatsType::Mean,
-                 CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
-                 CARTA::StatsType::Extrema}) {
-            state.stats[stat] = std::vector<double>(channels, DOUBLE_NAN);
-        }
-        if (has_flux) {
-            state.stats[CARTA::StatsType::FluxDensity] = std::vector<double>(channels, DOUBLE_NAN);
-        }
-    }
-    const auto thread = std::this_thread::get_id();
-    const auto previous_read = state.reads.count(thread) ? state.reads[thread].read_index : -1;
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, has_flux);
 
     if (state.channels_done < channels) {
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
-        const auto last = state.channels_done < pace.channels_done ? pace.channels_done : channels;
+        const auto last = pace.ReadLimit(state, channels);
 
         static_assert(sizeof(casacore::Bool) == sizeof(std::uint8_t), "a casacore Bool must be one byte to lend a mask");
         const carta::zarr::RegionMask region{static_cast<std::uint64_t>(origin(0)), static_cast<std::uint64_t>(origin(1)),
@@ -216,17 +181,6 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         options.control.cancellation_requested = [&]() { return still_wanted && !still_wanted(); };
         const auto deadline = std::chrono::steady_clock::now() + _region_spectral_time;
         bool paused(false);
-        auto& num_pixels = state.stats[CARTA::StatsType::NumPixels];
-        auto& nan_count = state.stats[CARTA::StatsType::NanCount];
-        auto& sum = state.stats[CARTA::StatsType::Sum];
-        auto& sum_sq = state.stats[CARTA::StatsType::SumSq];
-        auto& min = state.stats[CARTA::StatsType::Min];
-        auto& max = state.stats[CARTA::StatsType::Max];
-        auto& mean = state.stats[CARTA::StatsType::Mean];
-        auto& rms = state.stats[CARTA::StatsType::RMS];
-        auto& sigma = state.stats[CARTA::StatsType::Sigma];
-        auto& extrema = state.stats[CARTA::StatsType::Extrema];
-        auto* flux_density = has_flux ? &state.stats[CARTA::StatsType::FluxDensity] : nullptr;
         const auto store = [&](const carta::zarr::SpectralBlock& block) {
             if (!block.complete) {
                 // Partial sums. The same channels come again, complete.
@@ -235,25 +189,10 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             for (std::uint64_t c = 0; c < block.channel_count; ++c) {
                 const auto z = first + static_cast<std::size_t>(block.first_channel + c);
                 const auto counted = block.Totals(0, c);
-                const double n = counted.num_pixels;
-                num_pixels[z] = n;
-                nan_count[z] = counted.nan_count;
-                if (n == 0.0) {
-                    // For a channel with no valid pixel, the other statistics stay NaN.
-                    continue;
-                }
-                sum[z] = counted.sum;
-                sum_sq[z] = counted.sum_sq;
-                min[z] = counted.min;
-                max[z] = counted.max;
-                mean[z] = counted.sum / n;
-                rms[z] = std::sqrt(counted.sum_sq / n);
-                // Sigma from the centered moment. The formula sum_sq - sum^2 / n loses a small spread about a large mean.
-                sigma[z] = n > 1.0 ? std::sqrt(counted.sum_sq_dev / (n - 1.0)) : 0.0;
-                extrema[z] = std::abs(counted.min) > std::abs(counted.max) ? counted.min : counted.max;
-                if (flux_density) {
-                    (*flux_density)[z] = counted.sum / beam_area;
-                }
+                state.SetChannel(
+                    z, {static_cast<double>(counted.num_pixels), static_cast<double>(counted.nan_count), counted.sum, counted.sum_sq,
+                           counted.min, counted.max, counted.sum_sq_dev},
+                    counted.sum / beam_area);
             }
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);
             if (state.channels_done < last && std::chrono::steady_clock::now() >= deadline) {
@@ -270,22 +209,13 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             if (reduced.error().code != carta::zarr::ErrorCode::cancelled) {
                 spdlog::warn("Could not reduce a region over the spectrum of a Zarr image: {}", reduced.error().message);
             }
-            pace.channels_done = std::max(pace.channels_done, state.channels_done);
+            pace.Advance(state);
             return false;
         }
-        pace.channels_done = std::max(pace.channels_done, state.channels_done);
     }
 
     results = state.stats;
-    state.reads[thread] = {++pace.reads, state.channels_done};
-    auto done = state.channels_done;
-    for (const auto& [other_stokes, other] : pace.stokes) {
-        const auto read = other.reads.find(thread);
-        if (read != other.reads.end() && read->second.read_index > previous_read) {
-            done = std::min(done, read->second.channels_done);
-        }
-    }
-    progress = static_cast<float>(done) / static_cast<float>(channels);
+    progress = pace.End(state, channels);
     return true;
 }
 
