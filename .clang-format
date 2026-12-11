@@ -22,8 +22,3 @@ AllowShortLoopsOnASingleLine: false
 AlignAfterOpenBracket: DontAlign
 AccessModifierOffset: -4
 IncludeBlocks: Preserve
-
-# Keep comments such as "//#" as they are, as clang-format 14 did; newer versions insert a space
-SpacesInLineCommentPrefix:
-  Minimum: 0
-  Maximum: -1
