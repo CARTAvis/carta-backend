@@ -400,8 +400,7 @@ TEST_F(PvGeneratorTest, PvImageInvalidSpectralRange) {
             }
             CARTA::PvResponse pv_response;
             carta::GeneratedImage pv_image;
-            region_handler.CalculatePvImage(
-                pv_request, frame, [](float) {}, pv_response, pv_image);
+            region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
             EXPECT_FALSE(pv_response.success()) << z_min << " to " << z_max << (is_preview ? " preview" : "");
             EXPECT_EQ(pv_image.image.get(), nullptr);
             EXPECT_FALSE(pv_response.message().empty());

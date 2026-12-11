@@ -21,8 +21,8 @@ namespace carta {
  */
 template <typename... T>
 struct Key {
-    Key(){};
-    Key(std::tuple<T...> as_tuple) : as_tuple(as_tuple){};
+    Key() {};
+    Key(std::tuple<T...> as_tuple) : as_tuple(as_tuple) {};
     virtual ~Key() = default;
 
     /** @brief Generic function for creating a hash for a key object.
@@ -63,37 +63,37 @@ struct Key {
 
 /** @brief A key containing a pair of (X, Y) coordinates. */
 struct CoordinatesKey : public Key<int, int> {
-    CoordinatesKey(){};
-    CoordinatesKey(int x, int y) : Key({x, y}), x(x), y(y){};
+    CoordinatesKey() {};
+    CoordinatesKey(int x, int y) : Key({x, y}), x(x), y(y) {};
     int x;
     int y;
 };
 
 /** @brief A key containing a polarization index and a Z index. */
 struct ChannelKey : public Key<int, int> {
-    ChannelKey(){};
-    ChannelKey(int stokes_index, int z_index) : Key({stokes_index, z_index}), stokes_index(stokes_index), z_index(z_index){};
+    ChannelKey() {};
+    ChannelKey(int stokes_index, int z_index) : Key({stokes_index, z_index}), stokes_index(stokes_index), z_index(z_index) {};
     int stokes_index;
     int z_index;
 };
 
 /** @brief A key containing a file ID and a region ID. */
 struct FileRegionKey : public Key<int, int> {
-    FileRegionKey(){};
-    FileRegionKey(int file_id, int region_id) : Key({file_id, region_id}), file_id(file_id), region_id(region_id){};
+    FileRegionKey() {};
+    FileRegionKey(int file_id, int region_id) : Key({file_id, region_id}), file_id(file_id), region_id(region_id) {};
     int file_id;
     int region_id;
 };
 
 /** @brief A key containing a file ID, a region ID, a polarization index, and a Z index. */
 struct FileRegionChannelKey : public Key<int, int, int, int> {
-    FileRegionChannelKey(){};
+    FileRegionChannelKey() {};
     FileRegionChannelKey(int file_id, int region_id, int stokes_index, int z_index = -1)
         : Key({file_id, region_id, stokes_index, z_index}),
           file_id(file_id),
           region_id(region_id),
           stokes_index(stokes_index),
-          z_index(z_index){};
+          z_index(z_index) {};
     int file_id;
     int region_id;
     int stokes_index;
