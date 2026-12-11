@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added Zarr cursor and region spectral profiles that are sent in parts while they are read ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
 ### Changed
-* Read cursor and region spectral profiles of uncompressed 32-bit float FITS images directly from the file, in parallel.
+* Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel.
 
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).

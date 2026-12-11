@@ -41,10 +41,12 @@ private:
     casacore::uInt _hdu_num;
     bool _is_http;
 
-    // Direct access to the pixels of an uncompressed 32-bit float image, for spectral profiles.
+    // Direct access to the pixels of an uncompressed 32-bit or 64-bit float image, for spectral profiles.
     // The file descriptor is -1 when the image has another format.
     int _pixel_fd;
     off_t _pixel_offset;
+    // 4 or 8
+    int _pixel_bytes;
     std::shared_mutex _pixel_mutex;
 
     void OpenPixelFile(unsigned int hdu_num);

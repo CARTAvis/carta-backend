@@ -35,6 +35,8 @@ fs::path Issues(std::string issue);
 // what casacore gives for the same pixels.
 fs::path CopyFitsAsDouble(const fs::path& image_path);
 // A FITS image with 32-bit pixels and the header of a 3D FITS image, with another shape and pixels that all differ
+// A gzip copy of a FITS image, which goes through casacore and not through the pixel reads of the FITS loader
+fs::path CopyFitsAsGzip(const fs::path& image_path);
 fs::path CopyFitsWithShape(const fs::path& image_path, int width, int height, int depth);
 // Copies a FITS or HDF5 image to the generated folder, sets its BUNIT to `unit` and its pixels to FLUX_TEST_PIXEL_ARCSEC
 // arcsec square. Removes BMAJ, BMIN and BPA unless `keep_beam`. Returns the path of the copy.

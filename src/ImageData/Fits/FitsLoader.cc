@@ -26,8 +26,34 @@
 
 namespace carta {
 
+namespace {
+// A pixel of the file, which is big-endian. A 64-bit pixel becomes a 32-bit float, as when casacore reads the image.
+template <int PixelBytes>
+float FilePixel(const unsigned char* bytes) {
+    uint32_t high;
+    memcpy(&high, bytes, sizeof(high));
+    high = ntohl(high);
+    if constexpr (PixelBytes == 4) {
+        float value;
+        memcpy(&value, &high, sizeof(value));
+        return value;
+    } else {
+        uint32_t low;
+        memcpy(&low, bytes + 4, sizeof(low));
+        const uint64_t bits = ((uint64_t)high << 32) | ntohl(low);
+        double value;
+        memcpy(&value, &bits, sizeof(value));
+        return static_cast<float>(value);
+    }
+}
+
+float FilePixel(const unsigned char* bytes, int pixel_bytes) {
+    return (pixel_bytes == 8) ? FilePixel<8>(bytes) : FilePixel<4>(bytes);
+}
+} // namespace
+
 FitsLoader::FitsLoader(const std::string& filename, bool is_gz, bool is_http)
-    : FileLoader(filename, "", is_gz, is_http), _is_http(is_http), _pixel_fd(-1), _pixel_offset(0) {}
+    : FileLoader(filename, "", is_gz, is_http), _is_http(is_http), _pixel_fd(-1), _pixel_offset(0), _pixel_bytes(4) {}
 
 FitsLoader::~FitsLoader() {
     ClosePixelFile();
@@ -167,7 +193,7 @@ void FitsLoader::ClosePixelFile() {
 
 void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
     // Find where the pixels start, if they can be read without cfitsio or casacore:
-    // an uncompressed local file with 32-bit float pixels and no scaling.
+    // an uncompressed local file with 32-bit or 64-bit float pixels and no scaling.
     ClosePixelFile();
 
     if (_is_gz || _is_http) {
@@ -188,7 +214,7 @@ void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
     if (usable) {
         fits_get_img_type(fptr, &bitpix, &status);
         fits_get_img_dim(fptr, &naxis, &status);
-        usable = (status == 0) && (bitpix == FLOAT_IMG) && (naxis == _image_shape.size());
+        usable = (status == 0) && ((bitpix == FLOAT_IMG) || (bitpix == DOUBLE_IMG)) && (naxis == _image_shape.size());
     }
 
     if (usable) {
@@ -216,6 +242,7 @@ void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
         std::unique_lock lock(_pixel_mutex);
         _pixel_fd = open(_filename.c_str(), O_RDONLY);
         _pixel_offset = data_start;
+        _pixel_bytes = (bitpix == DOUBLE_IMG) ? 8 : 4;
     }
 }
 
@@ -225,11 +252,10 @@ bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step,
     bool ok(true);
 #pragma omp parallel for reduction(&& : ok) if (num_z >= 64)
     for (int i = 0; i < num_z; ++i) {
-        uint32_t value;
-        off_t offset = _pixel_offset + (first_pixel + z_step * i) * sizeof(value);
-        if (pread(_pixel_fd, &value, sizeof(value), offset) == sizeof(value)) {
-            value = ntohl(value); // FITS is big-endian
-            memcpy(data + i, &value, sizeof(value));
+        unsigned char bytes[8];
+        off_t offset = _pixel_offset + (first_pixel + z_step * i) * _pixel_bytes;
+        if (pread(_pixel_fd, bytes, _pixel_bytes, offset) == _pixel_bytes) {
+            data[i] = FilePixel(bytes, _pixel_bytes);
         } else {
             ok = false;
         }
@@ -589,9 +615,10 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // between them, and keep the pixels of the box: a read for each row is much slower, with a cold or a warm file cache.
     // A read has a limit, so that a narrow region in a wide image does not need a buffer as large as its rows.
     const size_t box_pixels = (size_t)width * height;
-    const size_t max_read_pixels = 1024 * 1024;
-    const int rows_per_read = (width == image_width) ? height : std::clamp((int)(max_read_pixels / image_width), 1, height);
-    const size_t read_pixels = (width == image_width) ? 0 : (size_t)(rows_per_read - 1) * image_width + width;
+    const size_t pixel_bytes = _pixel_bytes;
+    const size_t max_read_bytes = 4 << 20;
+    const int rows_per_read = (width == image_width) ? height : std::clamp((int)(max_read_bytes / (image_width * pixel_bytes)), 1, height);
+    const size_t read_bytes_max = (width == image_width) ? 0 : ((size_t)(rows_per_read - 1) * image_width + width) * pixel_bytes;
     const casacore::Bool* mask_data = mask_array.data();
 
     // Reads channels [first, first + count) of the range and sets their stats. Each thread has its own buffer.
@@ -599,22 +626,23 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         bool ok(true);
 #pragma omp parallel reduction(&& : ok)
         {
-            std::vector<uint32_t> buffer(box_pixels), rows(read_pixels);
+            std::vector<unsigned char> buffer(box_pixels * pixel_bytes), rows(read_bytes_max);
+            std::vector<float> values(box_pixels);
 #pragma omp for schedule(dynamic)
             for (size_t i = 0; i < count; ++i) {
                 const size_t z = first + i;
-                const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * sizeof(uint32_t);
+                const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * pixel_bytes;
                 if (width == image_width) {
-                    const ssize_t box_bytes = box_pixels * sizeof(uint32_t);
+                    const ssize_t box_bytes = box_pixels * pixel_bytes;
                     ok = ok && (pread(_pixel_fd, buffer.data(), box_bytes, box_offset) == box_bytes);
                 } else {
                     for (int row = 0; ok && (row < height); row += rows_per_read) {
                         const int num_rows = std::min(rows_per_read, height - row);
-                        const ssize_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * sizeof(uint32_t);
-                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) ==
-                             read_bytes;
+                        const ssize_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
+                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * pixel_bytes) == read_bytes;
                         for (int i = 0; ok && (i < num_rows); ++i) {
-                            memcpy(&buffer[(size_t)(row + i) * width], &rows[(size_t)i * image_width], width * sizeof(uint32_t));
+                            memcpy(&buffer[(size_t)(row + i) * width * pixel_bytes], &rows[(size_t)i * image_width * pixel_bytes],
+                                width * pixel_bytes);
                         }
                     }
                 }
@@ -622,20 +650,19 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     continue;
                 }
 
-                // Convert the pixels of the region in place, and count them
+                // Convert the pixels of the region, and count them
                 double n(0), nans(0), total(0), total_sq(0);
                 double lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
                 for (int row = 0; row < height; ++row) {
-                    uint32_t* pixels = &buffer[(size_t)row * width];
+                    const unsigned char* bytes = &buffer[(size_t)row * width * pixel_bytes];
+                    float* pixels = &values[(size_t)row * width];
                     const casacore::Bool* in_region = mask_data + (size_t)row * width;
                     for (int column = 0; column < width; ++column) {
                         if (!in_region[column]) {
                             continue;
                         }
-                        uint32_t bits = ntohl(pixels[column]); // FITS is big-endian
-                        float pixel;
-                        memcpy(&pixel, &bits, sizeof(pixel));
-                        memcpy(&pixels[column], &pixel, sizeof(pixel));
+                        const float pixel = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
+                        pixels[column] = pixel;
                         if (std::isfinite(pixel)) {
                             const double value(pixel);
                             ++n;
@@ -658,12 +685,11 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 const double average = total / n;
                 double total_sq_deviation(0);
                 for (int row = 0; row < height; ++row) {
-                    const uint32_t* pixels = &buffer[(size_t)row * width];
+                    const float* pixels = &values[(size_t)row * width];
                     const casacore::Bool* in_region = mask_data + (size_t)row * width;
                     for (int column = 0; column < width; ++column) {
                         if (in_region[column]) {
-                            float pixel;
-                            memcpy(&pixel, &pixels[column], sizeof(pixel));
+                            const float pixel = pixels[column];
                             if (std::isfinite(pixel)) {
                                 total_sq_deviation += (pixel - average) * (pixel - average);
                             }

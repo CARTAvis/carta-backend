@@ -55,6 +55,30 @@ TEST_P(FitsCursorSpectralProfileTest, LoaderPointDataMatchesImageSlice) {
     }
 }
 
+TEST_P(FitsCursorSpectralProfileTest, LoaderReads64BitPixelsAs32BitFloats) {
+    // A copy with 64-bit pixels gives the profile of the image, and of a slice of the copy, which casacore reads as floats
+    auto path = FitsImages() / GetParam();
+    auto double_path = CopyFitsAsDouble(path);
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    std::shared_ptr<FileLoader> double_loader(FileLoader::GetLoader(double_path));
+    Frame frame(0, loader, "0");
+    Frame double_frame(0, double_loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    ASSERT_TRUE(double_frame.IsValid());
+
+    std::mutex image_mutex;
+    AxisRange all_z(0, frame.Depth() - 1);
+    for (int stokes = 0; stokes < frame.NumStokes(); ++stokes) {
+        for (auto [x, y] : std::vector<std::pair<int, int>>{{0, 0}, {3, 7}, {9, 9}}) {
+            std::vector<float> expected, actual;
+            ASSERT_TRUE(loader->GetCursorSpectralData(expected, stokes, x, 1, y, 1, image_mutex, {}));
+            ASSERT_TRUE(double_loader->GetCursorSpectralData(actual, stokes, x, 1, y, 1, image_mutex, {}));
+            ExpectSameValues(actual, expected);
+            ExpectSameValues(actual, SliceProfile(double_frame, double_loader, x, y, stokes, all_z));
+        }
+    }
+}
+
 TEST_P(FitsCursorSpectralProfileTest, LoaderReportsProgressAndStopsWhenAskedTo) {
     auto path = FitsImages() / GetParam();
     std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));

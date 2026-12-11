@@ -15,6 +15,7 @@
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/SubImage.h>
 #include <lattices/Lattices/MaskedLatticeIterator.h>
+#include <zlib.h>
 
 #include "CommonTestUtilities.h"
 #include "Logger/Logger.h"
@@ -98,6 +99,21 @@ fs::path CopyFitsAsDouble(const fs::path& image_path) {
     }
     if (output) {
         fits_close_file(output, &close_status);
+    }
+    return copy_path;
+}
+
+fs::path CopyFitsAsGzip(const fs::path& image_path) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}.fits.gz", image_path.stem().string());
+    fs::remove(copy_path);
+
+    std::ifstream input(image_path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    gzFile output = gzopen(copy_path.c_str(), "wb");
+    EXPECT_NE(output, nullptr);
+    if (output) {
+        EXPECT_EQ(gzwrite(output, bytes.data(), bytes.size()), bytes.size());
+        gzclose(output);
     }
     return copy_path;
 }
