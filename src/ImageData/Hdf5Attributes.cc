@@ -55,7 +55,9 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
     };
 
     // Iterate over the attributes by name, which works whether or not the creation order is tracked
-    H5Aiterate2(group_hid, H5_INDEX_NAME, H5_ITER_INC, nullptr, attr_info, &cards);
+    if (H5Aiterate2(group_hid, H5_INDEX_NAME, H5_ITER_INC, nullptr, attr_info, &cards) < 0) {
+        throw casacore::HDF5Error("Cannot read the attributes of the image header");
+    }
 
     bool order_valid = std::all_of(cards.begin(), cards.end(), [](const Card& card) { return card.order_valid; });
     if (order_valid) {
@@ -63,21 +65,36 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         std::sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return a.order < b.order; });
     } else {
         // An HDF5 1.8 or later file keeps the creation order of more than 8 attributes only when it is tracked (#1732).
-        // Then put the cards which FITS requires first in their FITS order, and the others by name.
-        auto fits_position = [](const std::string& name) -> int {
-            if (name == "SIMPLE") {
+        // Then put the cards which FITS requires first in their FITS order, then the axis types, which some readers need
+        // before the other axis keywords, and the others by name. Cards longer than 80 characters go last, so that they
+        // do not shift the 80-character records of the cards after them.
+        auto axis_number = [](const std::string& name, const std::string& prefix) -> int {
+            // 1 to 999 for prefix1 to prefix999, otherwise 0
+            size_t digits = name.size() - prefix.size();
+            if (name.rfind(prefix, 0) != 0 || digits < 1 || digits > 3 || name[prefix.size()] == '0' ||
+                !std::all_of(name.begin() + prefix.size(), name.end(), ::isdigit)) {
+                return 0;
+            }
+            return std::stoi(name.substr(prefix.size()));
+        };
+        auto fits_position = [&](const Card& card) -> int {
+            const std::string& name = card.name;
+            if (card.value.size() > 80) {
+                return std::numeric_limits<int>::max();
+            } else if (name == "SIMPLE") {
                 return 0;
             } else if (name == "BITPIX") {
                 return 1;
             } else if (name == "NAXIS") {
                 return 2;
-            } else if (name.rfind("NAXIS", 0) == 0 && name.size() > 5 && std::all_of(name.begin() + 5, name.end(), ::isdigit)) {
-                return 3 + std::stoi(name.substr(5));
+            } else if (int axis = axis_number(name, "NAXIS")) {
+                return 2 + axis;
+            } else if (int axis = axis_number(name, "CTYPE")) {
+                return 1002 + axis;
             }
-            return std::numeric_limits<int>::max();
+            return std::numeric_limits<int>::max() - 1;
         };
-        std::stable_sort(
-            cards.begin(), cards.end(), [&](const Card& a, const Card& b) { return fits_position(a.name) < fits_position(b.name); });
+        std::stable_sort(cards.begin(), cards.end(), [&](const Card& a, const Card& b) { return fits_position(a) < fits_position(b); });
     }
 
     headers.resize(cards.size() + 1);

@@ -67,26 +67,35 @@ fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& fil
     hid_t copy_group = H5Gcreate2(copy_file, "0", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
 
     // Copy the attributes in their order, then the datasets and groups
+    // The test images have fixed-size attributes only, so a byte buffer holds each value
     auto copy_attribute = [](hid_t location, const char* name, const H5A_info_t*, void* data) -> herr_t {
         hid_t attribute = H5Aopen(location, name, H5P_DEFAULT);
         hid_t type = H5Aget_type(attribute);
         hid_t space = H5Aget_space(attribute);
-        std::vector<char> buffer(H5Tget_size(type) * H5Sget_simple_extent_npoints(space));
-        H5Aread(attribute, type, buffer.data());
-        hid_t copy = H5Acreate2(*static_cast<hid_t*>(data), name, type, space, H5P_DEFAULT, H5P_DEFAULT);
-        herr_t status = H5Awrite(copy, type, buffer.data());
-        H5Aclose(copy);
+        herr_t status(-1);
+        if (attribute >= 0 && type >= 0 && space >= 0 && H5Tdetect_class(type, H5T_VLEN) == 0 && H5Tis_variable_str(type) == 0) {
+            std::vector<char> buffer(H5Tget_size(type) * H5Sget_simple_extent_npoints(space));
+            if (H5Aread(attribute, type, buffer.data()) >= 0) {
+                hid_t copy = H5Acreate2(*static_cast<hid_t*>(data), name, type, space, H5P_DEFAULT, H5P_DEFAULT);
+                status = (copy >= 0) ? H5Awrite(copy, type, buffer.data()) : -1;
+                H5Aclose(copy);
+            }
+        }
         H5Sclose(space);
         H5Tclose(type);
         H5Aclose(attribute);
         return status;
     };
-    herr_t status = H5Aiterate2(source_group, H5_INDEX_CRT_ORDER, H5_ITER_INC, nullptr, copy_attribute, &copy_group);
-    auto copy_object = [](hid_t location, const char* name, const H5L_info2_t*, void* data) -> herr_t {
+    herr_t status(-1);
+    if (source_group >= 0 && copy_group >= 0) {
+        status = H5Aiterate2(source_group, H5_INDEX_CRT_ORDER, H5_ITER_INC, nullptr, copy_attribute, &copy_group);
+    }
+    // H5L_info_t and H5Literate, not the 1.12 names, to build with HDF5 1.10
+    auto copy_object = [](hid_t location, const char* name, const H5L_info_t*, void* data) -> herr_t {
         return H5Ocopy(location, name, *static_cast<hid_t*>(data), name, H5P_DEFAULT, H5P_DEFAULT);
     };
     if (status >= 0) {
-        status = H5Literate2(source_group, H5_INDEX_NAME, H5_ITER_INC, nullptr, copy_object, &copy_group);
+        status = H5Literate(source_group, H5_INDEX_NAME, H5_ITER_INC, nullptr, copy_object, &copy_group);
     }
 
     H5Gclose(copy_group);
@@ -108,7 +117,9 @@ int CountAttributesWithoutCreationOrder(hid_t group_id) {
         }
         return 0;
     };
-    H5Aiterate2(group_id, H5_INDEX_NAME, H5_ITER_INC, nullptr, count_invalid, &count);
+    if (H5Aiterate2(group_id, H5_INDEX_NAME, H5_ITER_INC, nullptr, count_invalid, &count) < 0) {
+        return -1;
+    }
     return count;
 }
 

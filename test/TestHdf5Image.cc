@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "FileList/FileExtInfoLoader.h"
 #include "ImageData/FileLoader.h"
 #include "src/Frame/Frame.h"
 
@@ -157,4 +158,56 @@ TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
     EXPECT_TRUE(allNear(copy_csys->referenceValue(), source_csys->referenceValue(), 1e-12));
     EXPECT_TRUE(allNear(copy_csys->increment(), source_csys->increment(), 1e-12));
     EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
+}
+
+TEST_F(Hdf5ImageTest, StokesWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_iquv.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_iquv_v18.hdf5");
+
+    // The file info sets the Stokes values of the loader from CRVAL, CRPIX and CDELT of the Stokes axis
+    std::vector<int> indices[2];
+    for (auto path : {source_path, copy_path}) {
+        auto loader = carta::FileLoader::GetLoader(path);
+        FileExtInfoLoader ext_info_loader(loader);
+        CARTA::FileInfoExtended file_info;
+        std::string message;
+        ASSERT_TRUE(ext_info_loader.FillFileExtInfo(file_info, path, "0", message)) << message;
+        std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+        ASSERT_TRUE(frame->IsValid());
+        for (auto stokes :
+            {CARTA::PolarizationType::I, CARTA::PolarizationType::Q, CARTA::PolarizationType::U, CARTA::PolarizationType::V}) {
+            int index;
+            ASSERT_TRUE(loader->GetStokesTypeIndex(stokes, index)) << path << " " << stokes;
+            indices[path == copy_path].push_back(index);
+        }
+    }
+    EXPECT_EQ(indices[1], indices[0]);
+}
+
+TEST_F(Hdf5ImageTest, DateWithoutAttributeCreationOrder) {
+    auto copy_path = CopyHdf5ImageToV18Format(Hdf5Images() / "noise_10px_10px.hdf5", "noise_10px_10px_v18_date.hdf5");
+    auto add_string = [](hid_t group, const std::string& name, const std::string& value) {
+        hid_t type = H5Tcopy(H5T_C_S1);
+        H5Tset_size(type, value.size() + 1);
+        hid_t space = H5Screate(H5S_SCALAR);
+        hid_t attribute = H5Acreate2(group, name.c_str(), type, space, H5P_DEFAULT, H5P_DEFAULT);
+        EXPECT_GE(H5Awrite(attribute, type, value.c_str()), 0);
+        H5Aclose(attribute);
+        H5Sclose(space);
+        H5Tclose(type);
+    };
+    hid_t file = H5Fopen(copy_path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+    hid_t group = H5Gopen2(file, "0", H5P_DEFAULT);
+    // DATE-OBS sorts after DATE by name
+    add_string(group, "DATE", "2026-01-02T03:04:05");
+    add_string(group, "DATE-OBS", "2000-01-01T00:00:00");
+    H5Gclose(group);
+    H5Fclose(file);
+
+    auto loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+    auto misc_info = loader->GetImage()->miscInfo();
+    ASSERT_TRUE(misc_info.isDefined("h5date"));
+    EXPECT_EQ(misc_info.asString("h5date"), "2026-01-02T03:04:05");
 }

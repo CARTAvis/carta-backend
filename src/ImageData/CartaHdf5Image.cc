@@ -176,27 +176,24 @@ void CartaHdf5Image::SetUpImage() {
             // extract HDF5 headers for MiscInfo
             casacore::String schema, converter, converter_version, date;
             for (auto& header : _fits_header_strings) {
+                // Match the keyword exactly, as the cards may not be in the order they were written in (#1732)
                 std::vector<std::string> kw_value;
-                if (header.contains("SCHEMA_VERSION")) {
-                    SplitString(header, '=', kw_value);
-                    schema = kw_value[1];
-                    schema.trim();
-                    schema.gsub("'", "");
-                } else if (header.contains("HDF5_CONVERTER=")) {
-                    SplitString(header, '=', kw_value);
-                    converter = kw_value[1];
-                    converter.trim();
-                    converter.gsub("'", "");
-                } else if (header.contains("HDF5_CONVERTER_VERSION")) {
-                    SplitString(header, '=', kw_value);
-                    converter_version = kw_value[1];
-                    converter_version.trim();
-                    converter_version.gsub("'", "");
-                } else if (header.contains("DATE")) {
-                    SplitString(header, '=', kw_value);
-                    date = kw_value[1];
-                    date.trim();
-                    date.gsub("'", "");
+                SplitString(header, '=', kw_value);
+                if (kw_value.size() < 2) {
+                    continue;
+                }
+                casacore::String keyword(kw_value[0]), value(kw_value[1]);
+                keyword.trim();
+                value.trim();
+                value.gsub("'", "");
+                if (keyword == "SCHEMA_VERSION") {
+                    schema = value;
+                } else if (keyword == "HDF5_CONVERTER") {
+                    converter = value;
+                } else if (keyword == "HDF5_CONVERTER_VERSION") {
+                    converter_version = value;
+                } else if (keyword == "DATE") {
+                    date = value;
                 }
             }
 
