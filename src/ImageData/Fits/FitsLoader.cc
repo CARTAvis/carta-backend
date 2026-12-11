@@ -10,7 +10,9 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include <casacore/casa/OS/HostInfo.h>
 #include <casacore/images/Images/FITSImage.h>
@@ -575,34 +577,13 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
     const double* flux_factors = channel_beams ? ChannelFluxDensityFactors().data() : nullptr;
 
-    const std::vector<int> key = {(int)origin(0), (int)origin(1), width, height, range.from, range.to};
-    auto& pace = [&]() -> RegionSpectralPace& {
-        std::scoped_lock paces_lock(_region_spectral_paces_mutex);
-        return _region_spectral_paces[region_id];
-    }();
-    std::scoped_lock pace_lock(pace.mutex);
-    // An edited region can keep its bounding box, so compare the mask too
-    if ((pace.key != key) || !pace.mask.shape().isEqual(mask_shape) ||
-        !std::equal(pace.mask.data(), pace.mask.data() + pace.mask.nelements(), mask_array.data())) {
-        // Start every stokes again. Otherwise a stokes finished for an earlier region would report a computed stokes as finished.
-        pace.key = key;
-        pace.mask.assign(mask_array);
-        pace.channels_done = 0;
-        pace.reads = 0;
-        pace.stokes.clear();
-    }
+    // No flux density when the image unit gives none
+    const bool has_flux = channel_beams ? std::any_of(flux_factors, flux_factors + depth, [](double factor) { return !std::isnan(factor); })
+                                        : !std::isnan(flux_factor);
 
-    auto [found, added] = pace.stokes.try_emplace(stokes);
-    auto& state = found->second;
-    if (added) {
-        for (const auto stat : {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum, CARTA::StatsType::Mean,
-                 CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
-                 CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity}) {
-            state.stats[stat] = std::vector<double>(channels, DOUBLE_NAN);
-        }
-    }
-    const auto thread = std::this_thread::get_id();
-    const long previous_read = state.reads.count(thread) ? state.reads[thread].first : -1;
+    auto& pace = _region_spectral_paces.Of(region_id);
+    std::scoped_lock pace_lock(pace.mutex);
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, has_flux);
 
     // The rows of the bounding box are an image width apart in the file. Read several rows in one read, with the pixels
     // between them, and keep the pixels of the box: a read for each row is much slower, with a cold or a warm file cache.
@@ -612,18 +593,6 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const int rows_per_read = (width == image_width) ? height : std::clamp((int)(max_read_pixels / image_width), 1, height);
     const size_t read_pixels = (width == image_width) ? 0 : (size_t)(rows_per_read - 1) * image_width + width;
     const casacore::Bool* mask_data = mask_array.data();
-
-    auto& num_pixels = state.stats[CARTA::StatsType::NumPixels];
-    auto& nan_count = state.stats[CARTA::StatsType::NanCount];
-    auto& sum = state.stats[CARTA::StatsType::Sum];
-    auto& mean = state.stats[CARTA::StatsType::Mean];
-    auto& rms = state.stats[CARTA::StatsType::RMS];
-    auto& sigma = state.stats[CARTA::StatsType::Sigma];
-    auto& sum_sq = state.stats[CARTA::StatsType::SumSq];
-    auto& min = state.stats[CARTA::StatsType::Min];
-    auto& max = state.stats[CARTA::StatsType::Max];
-    auto& extrema = state.stats[CARTA::StatsType::Extrema];
-    auto& flux_density = state.stats[CARTA::StatsType::FluxDensity];
 
     // Reads channels [first, first + count) of the range and sets their stats. Each thread has its own buffer.
     auto read_channels = [&](size_t first, size_t count) {
@@ -679,10 +648,8 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     }
                 }
 
-                num_pixels[z] = n;
-                nan_count[z] = nans;
                 if (n == 0) {
-                    // For a channel with no valid pixel, the other stats stay NaN
+                    state.SetChannel(z, {0, nans, 0, 0, 0, 0, 0}, DOUBLE_NAN);
                     continue;
                 }
 
@@ -703,15 +670,8 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     }
                 }
 
-                sum[z] = total;
-                sum_sq[z] = total_sq;
-                min[z] = lowest;
-                max[z] = highest;
-                mean[z] = average;
-                rms[z] = std::sqrt(total_sq / n);
-                sigma[z] = n > 1 ? std::sqrt(total_sq_deviation / (n - 1)) : 0.0;
-                extrema[z] = std::abs(lowest) > std::abs(highest) ? lowest : highest;
-                flux_density[z] = total * (flux_factors ? flux_factors[range.from + z] : flux_factor);
+                state.SetChannel(z, {n, nans, total, total_sq, lowest, highest, total_sq_deviation},
+                    total * (flux_factors ? flux_factors[range.from + z] : flux_factor));
             }
         }
         return ok;
@@ -719,7 +679,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
 
     if (state.channels_done < channels) {
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
-        const size_t last = state.channels_done < pace.channels_done ? pace.channels_done : channels;
+        const size_t last = pace.ReadLimit(state, channels);
         const auto deadline = std::chrono::steady_clock::now() + _region_spectral_time;
         // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted
         size_t step = std::clamp<size_t>(((size_t)1 << 22) / box_pixels, 1, 4096);
@@ -732,7 +692,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 return false;
             }
             state.channels_done += count;
-            pace.channels_done = std::max(pace.channels_done, state.channels_done);
+            pace.Advance(state);
 
             if (still_wanted && !still_wanted()) {
                 // The finished channels are kept
@@ -749,15 +709,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     }
 
     results = state.stats;
-    state.reads[thread] = {++pace.reads, state.channels_done};
-    size_t done = state.channels_done;
-    for (const auto& [other_stokes, other] : pace.stokes) {
-        const auto read = other.reads.find(thread);
-        if ((read != other.reads.end()) && (read->second.first > previous_read)) {
-            done = std::min(done, read->second.second);
-        }
-    }
-    progress = (float)done / channels;
+    progress = pace.End(state, channels);
     return true;
 }
 

@@ -67,6 +67,7 @@ set(TEST_SOURCES
         TestRegionImportExport.cc
         TestRegionMatched.cc
         TestRegionSpatialProfiles.cc
+        TestRegionSpectralPace.cc
         TestRegionSpectralProfiles.cc
         TestRegionStats.cc
         TestRestApi.cc
