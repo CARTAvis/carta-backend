@@ -234,8 +234,10 @@ carta::zarr::Result<std::size_t> CartaZarrImage::Read(casacore::Array<float>& bu
     // and every reader of the image sees only NaN.
     std::size_t replaced = 0;
     const auto replace_infinite = [&](std::size_t written) {
-        std::replace_if(storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
-        replaced = std::max(replaced, written);
+        if (written > replaced) {
+            std::replace_if(storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+            replaced = written;
+        }
     };
     // The pixels written so far are the first ones in the buffer. They are given to `progress` with no infinity either.
     carta::zarr::ProgressCallback without_infinities;

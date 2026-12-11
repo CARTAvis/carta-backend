@@ -679,8 +679,9 @@ TEST_F(ZarrImageTest, AChunkThatWillNotDecodeFailsOnlyItsRead) {
     EXPECT_FLOAT_EQ(pixels(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
 }
 
-// The infinite pixels of a read are NaN already when its progress is reported, so a partial profile shows no infinity
-TEST_F(ZarrImageTest, AnInfinitePixelIsNaNInAPartialRead) {
+// The infinite pixels of a read are NaN already when its progress is reported, so a partial profile shows no infinity.
+// This read of two channels reports once, with both channels.
+TEST_F(ZarrImageTest, AnInfinitePixelIsNaNWhenTheReadReportsProgress) {
     const auto copy = EditedFixture("infinite_partial.zarr", [](const std::string& text) {
         return std::regex_replace(text, std::regex(R"(,\s*\{\s*"name"\s*:\s*"zstd"\s*,\s*"configuration"\s*:\s*\{[^}]*\}\s*\})"), "");
     });
