@@ -1645,6 +1645,13 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     // Get initial region info to cancel profile if it changes
     RegionState initial_region_state = region->GetRegionState();
 
+    // Whether the profile is still wanted. It is checked between the loader's calls, and by the loader during a read.
+    const auto still_wanted = [&]() {
+        return RegionFileIdsValid(region_id, file_id) && region->GetRegionState() == initial_region_state &&
+               !(use_current_stokes && (stokes_index != frame->CurrentStokes())) &&
+               HasSpectralRequirements(region_id, file_id, coordinate, required_stats);
+    };
+
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
         // Use the cursor spectral profile for a point region, if each statistic follows from the pixel value
@@ -1655,10 +1662,40 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
+            // The required statistics of the pixel values
+            auto point_results = [&](const std::vector<double>& pixel_values) {
+                ProfilesMap point_profiles;
+                for (const auto type : required_stats) {
+                    auto& profile = point_profiles[type];
+                    profile.resize(pixel_values.size());
+                    for (size_t z = 0; z < pixel_values.size(); ++z) {
+                        PointStatistic(type, pixel_values[z], profile[z]);
+                    }
+                }
+                return point_profiles;
+            };
+
             // The pixel values are kept as the Sum, which is the value of a single pixel
+            const bool computed_stokes = Stokes::IsComputed(stokes_index);
+            auto t_latest = std::chrono::high_resolution_clock::now();
             auto get_stokes_profiles_data = [&](ProfilesMap& tmp_results, int tmp_stokes_index) {
                 std::vector<float> tmp_profile;
-                if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point)) {
+                // Stops the read once the profile is not wanted. For a Stokes that is not computed, it also sends the
+                // channels read so far. The channels not read yet are NaN.
+                auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
+                    if (!still_wanted()) {
+                        return false;
+                    }
+                    auto t_now = std::chrono::high_resolution_clock::now();
+                    if (!computed_stokes && channels_done < channels_total &&
+                        std::chrono::duration<double, std::milli>(t_now - t_latest).count() > TARGET_PARTIAL_REGION_TIME) {
+                        t_latest = t_now;
+                        partial_results_callback(point_results(std::vector<double>(tmp_profile.begin(), tmp_profile.end())),
+                            static_cast<float>(channels_done) / channels_total);
+                    }
+                    return true;
+                };
+                if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point, read_progress)) {
                     return false;
                 }
                 tmp_results[CARTA::StatsType::Sum] = std::vector<double>(tmp_profile.begin(), tmp_profile.end());
@@ -1672,7 +1709,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             };
 
             ProfilesMap values;
-            if (Stokes::IsComputed(stokes_index)) { // For computed stokes
+            if (computed_stokes) { // For computed stokes
                 if (!GetComputedStokesProfiles(values, stokes_index, get_profiles_data)) {
                     return false;
                 }
@@ -1682,15 +1719,11 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 }
             }
 
-            const auto& pixel_values = values[CARTA::StatsType::Sum];
-            for (const auto type : required_stats) {
-                auto& profile = results[type];
-                profile.resize(pixel_values.size());
-                for (size_t z = 0; z < pixel_values.size(); ++z) {
-                    PointStatistic(type, pixel_values[z], profile[z]);
-                }
+            // The read can finish after the profile stopped being wanted. Then nothing is sent.
+            if (!still_wanted()) {
+                return false;
             }
-            partial_results_callback(results, 1.0);
+            partial_results_callback(point_results(values[CARTA::StatsType::Sum]), 1.0);
             return true;
         }
 
@@ -1704,13 +1737,6 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             // start the timer
             auto t_start = std::chrono::high_resolution_clock::now();
             auto t_latest = t_start;
-
-            // Whether the profile is still wanted. It is checked between the loader's calls, and by the loader during a read.
-            const auto still_wanted = [&]() {
-                return RegionFileIdsValid(region_id, file_id) && region->GetRegionState() == initial_region_state &&
-                       !(use_current_stokes && (stokes_index != frame->CurrentStokes())) &&
-                       HasSpectralRequirements(region_id, file_id, coordinate, required_stats);
-            };
 
             // Get partial profiles until complete (do once if cached)
             while (progress < 1.0) {

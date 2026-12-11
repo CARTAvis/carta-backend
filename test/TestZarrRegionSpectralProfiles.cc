@@ -6,12 +6,14 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "Frame/Frame.h"
@@ -26,7 +28,8 @@ namespace {
 
 const std::filesystem::path kZarrFixture{ZARR_PIXEL_FIXTURE};
 
-// A Zarr loader that runs `after_read` after each region spectral read
+// A Zarr loader that runs `after_read` after each region spectral read, and `after_cursor_read` after each
+// cursor spectral read. `after_cursor_read` is given the read's progress callback.
 class HookedZarrLoader : public ZarrLoader {
 public:
     explicit HookedZarrLoader(const std::string& filename) : ZarrLoader(filename) {
@@ -44,7 +47,16 @@ public:
         return read;
     }
 
+    bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+        std::mutex& image_mutex, const SpectralReadProgress& progress) override {
+        if (!ZarrLoader::GetCursorSpectralData(data, stokes, cursor_x, count_x, cursor_y, count_y, image_mutex, progress)) {
+            return false;
+        }
+        return !after_cursor_read || after_cursor_read(progress);
+    }
+
     std::function<void()> after_read;
+    std::function<bool(const SpectralReadProgress&)> after_cursor_read;
 };
 
 class ZarrRegionSpectralProfilesTest : public ::testing::Test {
@@ -130,4 +142,33 @@ TEST_F(ZarrRegionSpectralProfilesTest, AProfileNotWantedWhenTheReadEndsIsNotSent
     ASSERT_TRUE(Require(region_id, {CARTA::StatsType::Mean}));
     _loader->after_read = [&]() { _handler.SetSpectralRequirements(region_id, 0, _frame, {}); };
     EXPECT_TRUE(Fill(region_id).empty());
+}
+
+// The read of a point stops once the point's profile is not wanted, and nothing is sent
+TEST_F(ZarrRegionSpectralProfilesTest, APointReadStopsOnceNotWanted) {
+    const int region_id = AddRegion(CARTA::POINT, {Message::Point(2, 2)});
+    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::Mean}));
+    bool answer = true;
+    _loader->after_cursor_read = [&](const FileLoader::SpectralReadProgress& progress) {
+        _handler.SetSpectralRequirements(region_id, 0, _frame, {});
+        answer = progress(1, 2);
+        return answer;
+    };
+    EXPECT_TRUE(Fill(region_id).empty());
+    EXPECT_FALSE(answer);
+}
+
+// A slow read of a point sends the channels read so far, before the whole profile
+TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
+    const int region_id = AddRegion(CARTA::POINT, {Message::Point(2, 2)});
+    ASSERT_TRUE(Require(region_id, {CARTA::StatsType::Mean}));
+    _loader->after_cursor_read = [&](const FileLoader::SpectralReadProgress& progress) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(TARGET_PARTIAL_REGION_TIME + 100));
+        return progress(1, 2);
+    };
+    const auto messages = Fill(region_id);
+    ASSERT_EQ(messages.size(), 2);
+    EXPECT_EQ(messages.front().progress(), 0.5f);
+    EXPECT_EQ(messages.back().progress(), 1.0f);
+    EXPECT_EQ(Values(messages, CARTA::StatsType::Mean), kPixel);
 }
