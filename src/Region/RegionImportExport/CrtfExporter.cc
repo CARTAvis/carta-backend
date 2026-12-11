@@ -4,14 +4,20 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# CrtfExporter.cc: export regions in CRTF format
+// # CrtfExporter.cc: export regions in CRTF format
 
 #include "CrtfExporter.h"
 
+#include <spdlog/spdlog.h>
+
 #include <spdlog/fmt/fmt.h>
+
+#include <algorithm>
+#include <cmath>
 
 #include <casacore/casa/Quanta/QMath.h>
 #include <casacore/coordinates/Coordinates/StokesCoordinate.h>
+#include <imageanalysis/Annotations/AnnAnnulus.h>
 #include <imageanalysis/Annotations/AnnCenterBox.h>
 #include <imageanalysis/Annotations/AnnCircle.h>
 #include <imageanalysis/Annotations/AnnEllipse.h>
@@ -33,7 +39,35 @@ CrtfExporter::CrtfExporter(std::shared_ptr<casacore::CoordinateSystem> coord_sys
     _file_coord_frame = GetImageDirectionFrame(_coord_sys);
 }
 
-bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::RegionStyle& region_style) {
+bool CrtfExporter::AddPixelAnnulus(CARTA::RegionType region_type, double center_x, double center_y, double outer_x, double outer_y,
+    double inner_x, double inner_y, const CARTA::RegionStyle& region_style, std::string& error) {
+    if (!IsApproximatelyCircular(outer_x, outer_y) || !IsApproximatelyCircular(inner_x, inner_y)) {
+        error = "Ellipse annulus is not supported in CRTF. Please save as DS9 format.";
+        return false;
+    }
+    const double outer_radius = std::sqrt(outer_x * outer_y);
+    const double inner_radius = std::sqrt(inner_x * inner_y);
+    std::string file_line =
+        fmt::format("annulus[[{:.9g}pix, {:.9g}pix], [{:.9g}pix, {:.9g}pix]]", center_x, center_y, inner_radius, outer_radius);
+    if (region_type == CARTA::ANNANNULUS) {
+        file_line = "ann " + file_line;
+    }
+    AddStyle(region_style, file_line);
+    _file_lines.push_back(file_line);
+    return true;
+}
+
+bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::RegionStyle& region_style, std::string& error) {
+    if ((region_state.type == CARTA::RegionType::ANNULUS || region_state.type == CARTA::RegionType::ANNANNULUS)) {
+        if (region_state.control_points.size() != 3) {
+            error = "Ellipse annulus is not supported in CRTF. Please save as DS9 format.";
+            return false;
+        }
+        const auto& center = region_state.control_points[0];
+        const auto& outer = region_state.control_points[1];
+        const auto& inner = region_state.control_points[2];
+        return AddPixelAnnulus(region_state.type, center.x(), center.y(), outer.x(), outer.y(), inner.x(), inner.y(), region_style, error);
+    }
     auto region_type = region_state.type;
     std::vector<CARTA::Point> points = region_state.control_points;
     float rotation = region_state.rotation;
@@ -151,15 +185,20 @@ bool CrtfExporter::AddRegion(const RegionState& region_state, const CARTA::Regio
 }
 
 bool CrtfExporter::AddRegion(CARTA::RegionType region_type, const std::vector<casacore::Quantity>& control_points,
-    const casacore::Quantity& rotation, const CARTA::RegionStyle& region_style) {
+    const casacore::Quantity& rotation, const CARTA::RegionStyle& region_style, std::string& error) {
     if (control_points.empty()) {
         return false;
     }
-
+    if ((region_type == CARTA::RegionType::ANNULUS || region_type == CARTA::RegionType::ANNANNULUS) && control_points.size() == 6 &&
+        control_points[2].getUnit() == "pix") {
+        // Print pixel radii directly so close radii are not truncated to 4 decimals by casa::AnnAnnulus::print.
+        return AddPixelAnnulus(region_type, control_points[0].getValue(), control_points[1].getValue(), control_points[2].getValue(),
+            control_points[3].getValue(), control_points[4].getValue(), control_points[5].getValue(), region_style, error);
+    }
     // Create casa region then print it
     casa::AnnotationBase* ann_base(nullptr); // symbol, line, and polyline
     casa::AnnRegion* ann_region(nullptr);    // all other regions
-    if (!GetAnnRegion(region_type, control_points, rotation, region_style, ann_base, ann_region)) {
+    if (!GetAnnRegion(region_type, control_points, rotation, region_style, ann_base, ann_region, error)) {
         return false;
     }
 
@@ -186,7 +225,9 @@ bool CrtfExporter::AddRegion(CARTA::RegionType region_type, const std::vector<ca
 
 bool CrtfExporter::ExportRegions(const std::string& filename, std::string& error) {
     if (_file_lines.empty()) {
-        error = "Export region failed: no regions to export.";
+        if (error.empty()) {
+            error = "Export region failed: no regions to export.";
+        }
         return false;
     }
 
@@ -202,7 +243,9 @@ bool CrtfExporter::ExportRegions(const std::string& filename, std::string& error
 
 bool CrtfExporter::ExportRegions(std::vector<std::string>& contents, std::string& error) {
     if (_file_lines.empty()) {
-        error = "Export region failed: no regions to export.";
+        if (error.empty()) {
+            error = "Export region failed: no regions to export.";
+        }
         return false;
     }
     // Append header and regions to contents vector
@@ -215,7 +258,7 @@ bool CrtfExporter::ExportRegions(std::vector<std::string>& contents, std::string
 
 bool CrtfExporter::GetAnnRegion(CARTA::RegionType region_type, const std::vector<casacore::Quantity>& control_points,
     const casacore::Quantity& rotation, const CARTA::RegionStyle& region_style, casa::AnnotationBase*& ann_base,
-    casa::AnnRegion*& ann_region) {
+    casa::AnnRegion*& ann_region, std::string& error) {
     auto stokes_types = GetStokesTypes();
     bool require_region(false); // can be outside image
 
@@ -283,6 +326,38 @@ bool CrtfExporter::GetAnnRegion(CARTA::RegionType region_type, const std::vector
                 } else {
                     ann_region = new casa::AnnCircle(cx, cy, bmaj, *_coord_sys, _image_shape, stokes_types, require_region);
                 }
+                break;
+            }
+            case CARTA::RegionType::ANNULUS:
+            case CARTA::RegionType::ANNANNULUS: {
+                if (control_points.size() != 6) {
+                    return false;
+                }
+                auto outer_x = control_points[2];
+                auto outer_y = control_points[3];
+                auto inner_x = control_points[4];
+                auto inner_y = control_points[5];
+                outer_y.convert(outer_x.getUnit());
+                inner_y.convert(inner_x.getUnit());
+                // The projection stretches a circle drawn away from the reference pixel, by 1 - cos(distance) on TAN and SIN
+                // images. Write such a ring as a circle of the same area while its sky axes differ by less than 1%. Pixel axes
+                // keep the 0.1% tolerance of a circle drawn in the viewer.
+                const double circle_tolerance = outer_x.getUnit() == "pix" ? 1e-3 : 1e-2;
+                const auto axis_difference = [](const casacore::Quantity& first, const casacore::Quantity& second) {
+                    const double larger = std::max(first.getValue(), second.getValue());
+                    return larger > 0 ? std::abs(first.getValue() - second.getValue()) / larger : INFINITY;
+                };
+                const double difference = std::max(axis_difference(outer_x, outer_y), axis_difference(inner_x, inner_y));
+                if (!(difference < circle_tolerance)) {
+                    error = fmt::format("Ellipse annulus is not supported in CRTF: its axes differ by {:.2g}%. Please save as DS9 format.",
+                        difference * 100);
+                    spdlog::warn("Elliptical annulus regions are not supported in CRTF format");
+                    return false;
+                }
+                const casacore::Quantity outer_radius(std::sqrt(outer_x.getValue() * outer_y.getValue()), outer_x.getUnit());
+                const casacore::Quantity inner_radius(std::sqrt(inner_x.getValue() * inner_y.getValue()), inner_x.getUnit());
+                ann_region = new casa::AnnAnnulus(control_points[0], control_points[1], inner_radius, outer_radius, *_coord_sys,
+                    _image_shape, stokes_types, require_region);
                 break;
             }
             case CARTA::RegionType::POLYGON:
