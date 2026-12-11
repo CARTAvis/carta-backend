@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <regex>
 
 #include <spdlog/fmt/fmt.h>
 #include <cxxopts/cxxopts.hpp>
@@ -24,8 +25,12 @@ using json = nlohmann::json;
 
 namespace carta {
 
-// Reads a number of GiB, such as 2.5. Text after the number, such as "512MiB", is refused.
+// Reads a number of GiB, such as 2.5 or 1e-1. Anything else, such as "512MiB", " 2" or "0x10", is refused.
 double ParseGib(const std::string& text) {
+    static const std::regex decimal(R"([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)");
+    if (!std::regex_match(text, decimal)) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
     std::size_t end = 0;
     double value;
     try {
