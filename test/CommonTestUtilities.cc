@@ -117,10 +117,15 @@ std::vector<FluxDensityCase> FluxDensityCases() {
     double arcsec_rad = M_PI / (180.0 * 3600.0);
     double per_beam = pixel_arcsec2 / beam_arcsec2;
     double per_sr = pixel_arcsec2 * arcsec_rad * arcsec_rad;
+    double per_deg2 = pixel_arcsec2 / (3600.0 * 3600.0);
+    double per_arcmin2 = pixel_arcsec2 / (60.0 * 60.0);
     double nan = std::numeric_limits<double>::quiet_NaN();
     return {{"Jy/beam", true, per_beam}, {"Jy.beam-1", true, per_beam}, {"Jy/pixel", true, 1.0}, {"Jy/arcsec2", true, pixel_arcsec2},
-        {"Jy.arcsec-2", true, pixel_arcsec2}, {"MJy/sr", true, per_sr}, {"Jy.sr-1", true, per_sr}, {"K", true, pixel_arcsec2},
-        {"km/s", true, nan}, {"", true, nan}, {"K", false, pixel_arcsec2}, {"Jy/beam", false, nan}};
+        {"Jy.arcsec-2", true, pixel_arcsec2}, {"Jy/arcmin2", true, per_arcmin2}, {"Jy.arcmin-2", true, per_arcmin2},
+        {"Jy/deg2", true, per_deg2}, {"Jy.deg-2", true, per_deg2}, {"MJy/sr", true, per_sr}, {"Jy.sr-1", true, per_sr},
+        {"Jy/rad2", true, per_sr}, {"Jy.rad-2", true, per_sr}, {"K", true, pixel_arcsec2}, {"Jy/s", true, nan}, {"Jy.s-1", true, nan},
+        {"Jy/Hz", true, nan}, {"Jy.Hz-1", true, nan}, {"km/s", true, nan}, {"", true, nan}, {"K", false, pixel_arcsec2},
+        {"Jy/beam", false, nan}};
 }
 
 void PrintTo(const FluxDensityCase& flux_case, std::ostream* os) {
