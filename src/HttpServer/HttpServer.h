@@ -43,7 +43,7 @@ public:
     static std::string GetFileUrlString(std::vector<std::string> files);
 
 protected:
-    nlohmann::json GetRuntimeConfig();
+    nlohmann::json GetRuntimeConfig() const;
     nlohmann::json GetExistingPreferences();
     std::string_view UpdatePreferencesFromString(const std::string& buffer);
     std::string_view ClearPreferencesFromString(const std::string& buffer);
