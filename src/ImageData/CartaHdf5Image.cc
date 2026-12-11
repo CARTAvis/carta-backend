@@ -17,6 +17,7 @@
 #include <casacore/images/Images/ImageFITSConverter.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/Lattices/HDF5Lattice.h>
+#include <spdlog/fmt/fmt.h>
 
 #include "../Logger/Logger.h"
 #include "Util/String.h"
@@ -192,7 +193,7 @@ void CartaHdf5Image::SetUpImage() {
                     converter = value;
                 } else if (keyword == "HDF5_CONVERTER_VERSION") {
                     converter_version = value;
-                } else if (keyword == "DATE") {
+                } else if (keyword == "HDF5_DATE" || (keyword == "DATE" && date.empty())) {
                     date = value;
                 }
             }
@@ -205,8 +206,18 @@ void CartaHdf5Image::SetUpImage() {
             unsigned int which_rep(0);
             casacore::IPosition image_shape(shape());
             bool drop_stokes(false); // need csys shape to match lattice shape
+            // WCSLIB reads the header as records of 80 characters. Leave out longer cards, so that the rest of a long value is
+            // not read as another card.
+            std::vector<casacore::String> fits_cards;
+            for (const auto& header : _fits_header_strings) {
+                if (header.size() == 80) {
+                    fits_cards.push_back(header);
+                }
+            }
+            fits_cards.push_back(fmt::format("{:<80}", "END"));
+            casacore::Vector<casacore::String> fits_header(fits_cards);
             casacore::CoordinateSystem coordinate_system = casacore::ImageFITSConverter::getCoordinateSystem(
-                stokes_fits_value, unused_headers_rec, _fits_header_strings, log, which_rep, image_shape, drop_stokes);
+                stokes_fits_value, unused_headers_rec, fits_header, log, which_rep, image_shape, drop_stokes);
             setCoordinateInfo(coordinate_system);
 
             // set image units

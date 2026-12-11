@@ -26,62 +26,66 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         bool order_valid;
         hsize_t order;
     };
-    std::vector<Card> cards;
+    struct Cards {
+        std::vector<Card> cards;
+        std::string error;
+    } cards;
 
     auto attr_info = [](hid_t loc_id, const char* name, const H5A_info_t* ainfo, void* opdata) -> herr_t {
-        hid_t attr, atype, aspace;
-        int rank;
-        hsize_t sdim[64];
-        herr_t ret;
+        auto cards = reinterpret_cast<Cards*>(opdata);
+        hid_t attr = H5Aopen(loc_id, name, H5P_DEFAULT);
+        hid_t atype = H5Aget_type(attr);
+        hid_t aspace = H5Aget_space(attr);
+        herr_t status(0);
 
-        auto cards = reinterpret_cast<std::vector<Card>*>(opdata);
-
-        attr = H5Aopen(loc_id, name, H5P_DEFAULT);
-        atype = H5Aget_type(attr);
-        aspace = H5Aget_space(attr);
-        rank = H5Sget_simple_extent_ndims(aspace);
-        ret = H5Sget_simple_extent_dims(aspace, sdim, nullptr);
-
-        if (rank == 0 || ret == 0) {
-            std::string value = Hdf5Attributes::ReadScalar(attr, atype, name);
-            cards->push_back({name, value, static_cast<bool>(ainfo->corder_valid), ainfo->corder});
+        if (attr < 0 || atype < 0 || aspace < 0) {
+            cards->error = fmt::format("Cannot open attribute {}", name);
+            status = -1;
+        } else if (H5Sget_simple_extent_ndims(aspace) == 0) {
+            // Do not throw through the HDF5 library
+            try {
+                std::string value = Hdf5Attributes::ReadScalar(attr, atype, name);
+                cards->cards.push_back({name, value, static_cast<bool>(ainfo->corder_valid), ainfo->corder});
+            } catch (const casacore::AipsError& err) {
+                cards->error = err.getMesg();
+                status = -1;
+            }
         }
 
         H5Tclose(atype);
         H5Sclose(aspace);
         H5Aclose(attr);
-
-        return 0;
+        return status;
     };
 
     // Iterate over the attributes by name, which works whether or not the creation order is tracked
     if (H5Aiterate2(group_hid, H5_INDEX_NAME, H5_ITER_INC, nullptr, attr_info, &cards) < 0) {
-        throw casacore::HDF5Error("Cannot read the attributes of the image header");
+        throw casacore::HDF5Error(cards.error.empty() ? "Cannot read the attributes of the image header" : cards.error);
     }
 
-    bool order_valid = std::all_of(cards.begin(), cards.end(), [](const Card& card) { return card.order_valid; });
+    auto& card_list = cards.cards;
+    bool order_valid = std::all_of(card_list.begin(), card_list.end(), [](const Card& card) { return card.order_valid; });
     if (order_valid) {
         // The order in which they were written
-        std::sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return a.order < b.order; });
+        std::sort(card_list.begin(), card_list.end(), [](const Card& a, const Card& b) { return a.order < b.order; });
     } else {
         // An HDF5 1.8 or later file keeps the creation order of more than 8 attributes only when it is tracked (#1732).
         // Then put the cards which FITS requires first in their FITS order, then the axis types, which some readers need
-        // before the other axis keywords, and the others by name. Cards longer than 80 characters go last, so that they
-        // do not shift the 80-character records of the cards after them.
+        // before the other axis keywords, and the others by name.
         auto axis_number = [](const std::string& name, const std::string& prefix) -> int {
             // 1 to 999 for prefix1 to prefix999, otherwise 0
-            size_t digits = name.size() - prefix.size();
-            if (name.rfind(prefix, 0) != 0 || digits < 1 || digits > 3 || name[prefix.size()] == '0' ||
-                !std::all_of(name.begin() + prefix.size(), name.end(), ::isdigit)) {
+            if (name.rfind(prefix, 0) != 0) {
                 return 0;
             }
-            return std::stoi(name.substr(prefix.size()));
+            std::string digits = name.substr(prefix.size());
+            if (digits.empty() || digits.size() > 3 || digits[0] == '0' ||
+                !std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; })) {
+                return 0;
+            }
+            return std::stoi(digits);
         };
-        auto fits_position = [&](const Card& card) -> int {
-            const std::string& name = card.name;
-            if (card.value.size() > 80) {
-                return std::numeric_limits<int>::max();
-            } else if (name == "SIMPLE") {
+        auto fits_position = [&](const std::string& name) -> int {
+            if (name == "SIMPLE") {
                 return 0;
             } else if (name == "BITPIX") {
                 return 1;
@@ -92,16 +96,17 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
             } else if (int axis = axis_number(name, "CTYPE")) {
                 return 1002 + axis;
             }
-            return std::numeric_limits<int>::max() - 1;
+            return std::numeric_limits<int>::max();
         };
-        std::stable_sort(cards.begin(), cards.end(), [&](const Card& a, const Card& b) { return fits_position(a) < fits_position(b); });
+        std::stable_sort(card_list.begin(), card_list.end(),
+            [&](const Card& a, const Card& b) { return fits_position(a.name) < fits_position(b.name); });
     }
 
-    headers.resize(cards.size() + 1);
-    for (size_t i = 0; i < cards.size(); ++i) {
-        headers(i) = cards[i].value;
+    headers.resize(card_list.size() + 1);
+    for (size_t i = 0; i < card_list.size(); ++i) {
+        headers(i) = card_list[i].value;
     }
-    headers(cards.size()) = "END";
+    headers(card_list.size()) = "END";
 }
 
 std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const std::string& name) {
@@ -114,14 +119,18 @@ std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const 
             if (((sz == 1) && (H5Tget_sign(data_type_id) == H5T_SGN_NONE)) || ((sz == 4) && (H5Tget_sign(data_type_id) == H5T_SGN_2))) {
                 casacore::Bool value;
                 casacore::HDF5DataType data_type((casacore::Bool*)0);
-                H5Aread(attr_id, data_type.getHidMem(), &value);
+                if (H5Aread(attr_id, data_type.getHidMem(), &value) < 0) {
+                    throw casacore::HDF5Error("Cannot read attribute " + name);
+                }
                 std::string value_string = (value ? "T" : "F");
                 std::string key_value = fmt::format("{:<8}= {}", name, value_string);
                 return fmt::format("{:<80}", key_value);
             } else {
                 casacore::Int64 value;
                 casacore::HDF5DataType data_type((casacore::Int64*)0);
-                H5Aread(attr_id, data_type.getHidMem(), &value);
+                if (H5Aread(attr_id, data_type.getHidMem(), &value) < 0) {
+                    throw casacore::HDF5Error("Cannot read attribute " + name);
+                }
                 std::string key_value = fmt::format("{:<8}= {}", name, std::to_string(value));
                 return fmt::format("{:<80}", key_value);
             }
@@ -129,7 +138,9 @@ std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const 
         case H5T_FLOAT: {
             casacore::Double value;
             casacore::HDF5DataType data_type((casacore::Double*)0);
-            H5Aread(attr_id, data_type.getHidMem(), &value);
+            if (H5Aread(attr_id, data_type.getHidMem(), &value) < 0) {
+                throw casacore::HDF5Error("Cannot read attribute " + name);
+            }
             std::string key_value = fmt::format("{:<8}= {:#.13G}", name, value);
             return fmt::format("{:<80}", key_value);
         } break;
@@ -137,7 +148,9 @@ std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const 
             casacore::String value;
             value.resize(sz + 1);
             casacore::HDF5DataType data_type(value);
-            H5Aread(attr_id, data_type.getHidMem(), const_cast<char*>(value.c_str()));
+            if (H5Aread(attr_id, data_type.getHidMem(), const_cast<char*>(value.c_str())) < 0) {
+                throw casacore::HDF5Error("Cannot read attribute " + name);
+            }
             value.resize(std::strlen(value.c_str()));
             std::string value_string(value);
             std::string key_value = fmt::format("{:<8}= '{}'", name, value_string);

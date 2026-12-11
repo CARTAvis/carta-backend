@@ -59,7 +59,10 @@ fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& fil
     fs::create_directory(TestRoot() / "data" / "generated");
     auto copy_path = TestRoot() / "data" / "generated" / file_name;
     hid_t file_access = H5Pcreate(H5P_FILE_ACCESS);
-    H5Pset_libver_bounds(file_access, H5F_LIBVER_V18, H5F_LIBVER_LATEST);
+    if (H5Pset_libver_bounds(file_access, H5F_LIBVER_V18, H5F_LIBVER_LATEST) < 0) {
+        H5Pclose(file_access);
+        throw std::runtime_error("Cannot set the HDF5 1.8 file format");
+    }
     hid_t copy_file = H5Fcreate(copy_path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, file_access);
     hid_t source_file = H5Fopen(source.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     hid_t source_group = H5Gopen2(source_file, "0", H5P_DEFAULT);
@@ -67,14 +70,16 @@ fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& fil
     hid_t copy_group = H5Gcreate2(copy_file, "0", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
 
     // Copy the attributes in their order, then the datasets and groups
-    // The test images have fixed-size attributes only, so a byte buffer holds each value
+    // The test images have scalar attributes of fixed size only, so a byte buffer holds each value
     auto copy_attribute = [](hid_t location, const char* name, const H5A_info_t*, void* data) -> herr_t {
         hid_t attribute = H5Aopen(location, name, H5P_DEFAULT);
         hid_t type = H5Aget_type(attribute);
         hid_t space = H5Aget_space(attribute);
         herr_t status(-1);
-        if (attribute >= 0 && type >= 0 && space >= 0 && H5Tdetect_class(type, H5T_VLEN) == 0 && H5Tis_variable_str(type) == 0) {
-            std::vector<char> buffer(H5Tget_size(type) * H5Sget_simple_extent_npoints(space));
+        auto type_class = H5Tget_class(type);
+        if (attribute >= 0 && type >= 0 && space >= 0 && H5Sget_simple_extent_type(space) == H5S_SCALAR &&
+            (type_class == H5T_INTEGER || type_class == H5T_FLOAT || (type_class == H5T_STRING && H5Tis_variable_str(type) == 0))) {
+            std::vector<char> buffer(H5Tget_size(type));
             if (H5Aread(attribute, type, buffer.data()) >= 0) {
                 hid_t copy = H5Acreate2(*static_cast<hid_t*>(data), name, type, space, H5P_DEFAULT, H5P_DEFAULT);
                 status = (copy >= 0) ? H5Awrite(copy, type, buffer.data()) : -1;
