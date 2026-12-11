@@ -4,45 +4,65 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-/* This file is part of the CARTA Image Viewer: https://github.com/CARTAvis/carta-backend
-   Copyright 2018- Academia Sinica Institute of Astronomy and Astrophysics (ASIAA),
-   Associated Universities, Inc. (AUI) and the Inter-University Institute for Data Intensive Astronomy (IDIA)
-   SPDX-License-Identifier: GPL-3.0-or-later
-*/
-
-#ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_
-#define CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_
+#include "TileCache.h"
 
 #include <functional>
 
-#include "TileCache.h"
 #include "Util/Image.h"
 
 using namespace carta;
 
-<template class Key> TilePtr TileCache::Get(Key key) {
-    // Must be implemented in subclasses
+void TileCache::SetCapacity(int capacity) {
+    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
+    if (capacity > 0) {
+        if (auto pool = _pool.lock()) {
+            pool->Grow(capacity - _capacity);
+        }
+        _capacity = capacity;
+    }
+}
+
+void TileCache::Reset() {
+    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
+    if (auto pool = _pool.lock()) {
+        _pool->Grow(-_capacity);
+    }
+    _capacity = 0;
+    _map.clear();
+    _queue.clear();
+}
+
+TilePtr TileCache::GetTile(Key key) {
+    // Will be loaded or retrieved from cache
+    bool valid(1);
+
+    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
+
+    if (_map.find(key) == _map.end() && key.mip == 1) { // Not in cache and a full-resolution tile
+        // Load 2x2 chunk of tiles from image
+        valid = LoadChunk(ChunkKey(key));
+    } else {
+        Touch(key);
+    }
+
+    if (valid) {
+        return UnsafePeek(key);
+    }
+
     return nullptr;
 }
 
-<template class Key> void TileCache::Reset(int32_t z, int32_t stokes, int capacity) {
+void TileCache::PutTile(Key key, TilePtr tile) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
-    if (capacity > 0) {
-        _pool->Grow(capacity - _capacity);
-        _capacity = capacity;
-    }
-    _map.clear();
-    _queue.clear();
-    _z = z;
-    _stokes = stokes;
+    Insert(key, tile);
 }
 
-<template class Key> TilePtr TileCache::UnsafePeek(Key key) {
+TilePtr TileCache::UnsafePeek(Key key) {
     // Assumes that the tile is in the cache
     return _map.find(key)->second->second;
 }
 
-<template class Key> void TileCache::Touch(Key key) {
+void TileCache::Touch(Key key) {
     // Move tile to the front of the queue
     // Assumes that the tile is in the cache
     auto tile = _map.find(key)->second->second;
@@ -51,14 +71,37 @@ using namespace carta;
     _map[key] = _queue.begin();
 }
 
-<template class Key> TileCache::Key TileCache::ChunkKey(Key tile_key) {
-    return Key((tile_key.x / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y / CHUNK_SIZE) * CHUNK_SIZE);
+void TileCache::Insert(Key key, TilePtr tile) {
+    // If the tile is not in the map
+    if (_map.find(key) == _map.end()) { // add if not found
+        // Evict oldest tile if necessary
+        if (_map.size() == _capacity) {
+            _map.erase(_queue.back().first);
+            _queue.pop_back();
+        }
+
+        // Insert the new tile
+        _queue.push_front(std::make_pair(key, tile));
+        _map[key] = _queue.begin();
+
+    } else { // touch the tile
+        Touch(key);
+    }
 }
 
-<template class Key> bool TileCache::LoadChunk(Key chunk_key) {
-    // Acquire pointer to loader -- we're inside Get's mutex lock, so accessing the weak_ptr instance like this should be thread-safe.
-    std::shared_ptr<FileLoader> loader = _loader.lock();
+TileCache::Key TileCache::ChunkKey(Key tile_key) {
+    return Key((tile_key.x_min / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y_min / CHUNK_SIZE) * CHUNK_SIZE, tile_key.z_index, tile_key.stokes_index, tile_key.mip);
+}
+
+bool TileCache::LoadChunk(Key chunk_key) {
+    // Acquire pointers to loader and pool -- we're inside Get's mutex lock, so accessing the weak_ptr instances like this should be thread-safe.
+    auto loader = _loader.lock();
     if (!loader) {
+        return false;
+    }
+
+    auto pool = _pool.lock();
+    if (!pool) {
         return false;
     }
 
@@ -66,11 +109,12 @@ using namespace carta;
     int data_width;
     int data_height;
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
+    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x_min, chunk_key.y_min, chunk_key.z_index, chunk_key.stokes_index)) {
         return false;
     };
 
     // split the chunk into four tiles
+    // TODO it should be possible to do this much more cleanly with a casacore slice -- but would it be faster?
     std::vector<TilePtr> tiles;
     std::vector<int> tile_widths;
     std::vector<int> tile_heights;
@@ -79,7 +123,7 @@ using namespace carta;
         for (int tile_col = 0; tile_col < 2; tile_col++) {
             tile_widths.push_back(std::max(0, std::min(TILE_SIZE, data_width - tile_col * TILE_SIZE)));
             tile_heights.push_back(std::max(0, std::min(TILE_SIZE, data_height - tile_row * TILE_SIZE)));
-            tiles.push_back(_pool->Pull());
+            tiles.push_back(pool->Pull());
             tiles.back()->resize(tile_widths.back() * tile_heights.back());
         }
     }
@@ -123,26 +167,11 @@ using namespace carta;
     std::vector<std::pair<int, int>> offsets = {{0, 0}, {TILE_SIZE, 0}, {0, TILE_SIZE}, {TILE_SIZE, TILE_SIZE}};
     auto tile_offset = offsets.begin();
     for (auto& t : tiles) {
-        Key key(chunk_key.x + tile_offset->first, chunk_key.y + tile_offset->second);
+        Key key(chunk_key.x_min + tile_offset->first, chunk_key.y_min + tile_offset->second);
 
-        if (key.x < chunk_key.x + data_width && key.y < chunk_key.y + data_height) {
+        if (key.x_min < chunk_key.x_min + data_width && key.y_min < chunk_key.y_min + data_height) {
             // this tile is within the bounds of the image
-
-            // If the tile is not in the map
-            if (_map.find(key) == _map.end()) { // add if not found
-                // Evict oldest tile if necessary
-                if (_map.size() == _capacity) {
-                    _map.erase(_queue.back().first);
-                    _queue.pop_back();
-                }
-
-                // Insert the new tile
-                _queue.push_front(std::make_pair(key, t));
-                _map[key] = _queue.begin();
-
-            } else { // touch the tile
-                Touch(key);
-            }
+            Insert(key, t);
         }
 
         std::advance(tile_offset, 1);
@@ -150,5 +179,3 @@ using namespace carta;
 
     return true;
 }
-
-#endif // CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_TILECACHE_TCC_

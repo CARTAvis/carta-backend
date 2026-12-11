@@ -61,17 +61,6 @@ struct Key {
     std::tuple<T...> as_tuple;
 };
 
-/** @brief A key containing a pair of (X, Y) coordinates.
- * @details This key is used in the cache for full-resolution tiles for a single channel. The X and Y components are interpreted as the
- * minimum X and Y coordinates of the tile.
- */
-struct CoordinatesKey : public Key<int, int> {
-    CoordinatesKey(){};
-    CoordinatesKey(int x, int y) : Key({x, y}), x(x), y(y){};
-    int x;
-    int y;
-};
-
 /** @brief A key containing a polarization index and a Z index. */
 struct ChannelKey : public Key<int, int> {
     ChannelKey(){};
@@ -81,15 +70,15 @@ struct ChannelKey : public Key<int, int> {
 };
 
 /** @brief A key containing a mip and indices for X, Y, Z, and polarization.
- * @details This key is used in mixed tile caches. The X and Y components are interpreted as the minimum X and Y coordinates of the tile.
+ * @details This key is used in tile caches. The X and Y components are interpreted as the minimum X and Y coordinates of the tile.
  * @note The components are ordered differently in the constructor parameters and in the internal representation.
  */
-struct CoordinatesChannelMipKey : public Key<int, int, int, int, int> {
-    CoordinatesChannelMipKey(){};
-    CoordinatesChannelMipKey(int x, int y, int z_index, int stokes_index, int mip)
-        : Key({mip, stokes_index, z_index, x, y}), x(x), y(y), z_index(z_index), stokes_index(stokes_index), mip(mip){};
-    int x;
-    int y;
+struct TileKey : public Key<int, int, int, int, int> {
+    TileKey(){};
+    TileKey(int x_min, int y_min, int z_index, int stokes_index, int mip)
+        : Key({mip, stokes_index, z_index, x_min, y_min}), x_min(x_min), y_min(y_min), z_index(z_index), stokes_index(stokes_index), mip(mip){};
+    int x_min;
+    int y_min;
     int z_index;
     int stokes_index;
     int mip;
@@ -122,14 +111,6 @@ struct FileRegionChannelKey : public Key<int, int, int, int> {
 
 namespace std {
 
-/** @brief Hash for carta::CoordinatesKey */
-template <>
-struct hash<carta::CoordinatesKey> {
-    std::size_t operator()(const carta::CoordinatesKey& k) const {
-        return k.CombinedHash();
-    }
-};
-
 /** @brief Hash for carta::ChannelKey */
 template <>
 struct hash<carta::ChannelKey> {
@@ -138,10 +119,10 @@ struct hash<carta::ChannelKey> {
     }
 };
 
-/** @brief Hash for carta::CoordinatesChannelMipKey */
+/** @brief Hash for carta::TileKey */
 template <>
-struct hash<carta::CoordinatesChannelMipKey> {
-    std::size_t operator()(const carta::CoordinatesChannelMipKey& k) const {
+struct hash<carta::TileKey> {
+    std::size_t operator()(const carta::TileKey& k) const {
         return k.CombinedHash();
     }
 };

@@ -55,4 +55,8 @@ TilePtr CacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, i
     return nullptr;
 }
 
+void CacheGroup::PutTile(int z_index, int stokes_index, int mip, int x_min, int y_min, TilePtr tile) {
+    // Must be implemented in subclasses
+}
+
 } // namespace carta

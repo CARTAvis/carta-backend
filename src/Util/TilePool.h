@@ -24,20 +24,25 @@ using TilePtr = std::shared_ptr<std::vector<float>>;
 struct TilePool : std::enable_shared_from_this<TilePool> {
     /** @brief Constructor */
     TilePool() : _capacity(4) {}
+
     /** @brief Grow the capacity of the pool.
-     *  @param size the size increment to be added
+     *  @param size the size increment to be added.
+     *  @details The increment may be negative.
      */
     void Grow(int size);
+
     /** @brief Request a tile object from the pool.
      *  @return A tile object.
      *  @details If the pool is empty, a new tile object will be created.
      */
     TilePtr Pull();
+
     /** @brief Return a tile object to the pool.
      *  @param unique_tile a unique pointer to a tile object
      *  @details This function is called from the custom deleter which is attached to tile objects obtained from this pool.
      */
     [[maybe_unused]] void Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept;
+
     /** @brief Check if the pool is full.
      *  @return Whether the pool has reached capacity.
      *  @details This function is called from the custom deleter which is attached to tile objects obtained from this pool.
@@ -52,8 +57,10 @@ private:
 
     /** @brief The mutex used by functions which modify the stack. */
     std::mutex _tile_pool_mutex;
+
     /** @brief The stack where reusable tile objects are stored. */
     std::stack<TilePtr> _stack;
+
     /** @brief The maximum number of items which may be stored in the stack.
      *  @details When capacity is reached, discarded tile objects are really deleted instead of being returned to the pool.
      */
@@ -65,12 +72,15 @@ private:
          * @details If the pool has been deleted, discarded tiles will also be deleted.
          */
         std::weak_ptr<TilePool> _pool;
+
         /** @brief Default constructor */
         TilePtrDeleter() noexcept = default;
+
         /** @brief Constructor used by the pool
          * @param pool a reference to the pool
          */
         explicit TilePtrDeleter(std::weak_ptr<TilePool>&& pool) noexcept : _pool(std::move(pool)) {}
+
         /** @brief Operator which performs the deletion
          *  @details If the pool has reached capacity or been deleted, the object is deleted. Otherwise it is returned to the pool.
          */
