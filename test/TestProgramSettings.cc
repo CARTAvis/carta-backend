@@ -397,6 +397,10 @@ TEST_F(ProgramSettingsTest, AZarrCacheWithAUnitOnTheCommandLineIsRefused) {
     EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=512MiB"), cxxopts::OptionException);
     EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=inf"), cxxopts::OptionException);
     EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=abc"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=0x10"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=1e999"), cxxopts::OptionException);
+    EXPECT_EQ(SettingsFromString("carta_backend --zarr_cache=.5").zarr_cache_pool_gib, 0.5);
+    EXPECT_EQ(SettingsFromString("carta_backend --zarr_cache=2e-1").zarr_cache_pool_gib, 0.2);
 }
 
 // An integer setting outside the range of int is ignored. It is not wrapped, for example from 4294967297 to 1.
