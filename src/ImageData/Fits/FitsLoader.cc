@@ -18,9 +18,9 @@
 #include <casacore/images/Images/FITSImage.h>
 
 #include "CartaFitsImage.h"
-#include "ImageStats/StatsCalculator.h"
 #include "CompressedFits.h"
 #include "FitsUtil.h"
+#include "ImageStats/StatsCalculator.h"
 #include "Util/Casacore.h"
 #include "Util/FileSystem.h"
 
@@ -611,7 +611,8 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     for (int row = 0; ok && (row < height); row += rows_per_read) {
                         const int num_rows = std::min(rows_per_read, height - row);
                         const ssize_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * sizeof(uint32_t);
-                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) == read_bytes;
+                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * sizeof(uint32_t)) ==
+                             read_bytes;
                         for (int i = 0; ok && (i < num_rows); ++i) {
                             memcpy(&buffer[(size_t)(row + i) * width], &rows[(size_t)i * image_width], width * sizeof(uint32_t));
                         }

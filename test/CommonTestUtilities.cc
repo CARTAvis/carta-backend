@@ -103,8 +103,7 @@ fs::path CopyFitsAsDouble(const fs::path& image_path) {
 }
 
 fs::path CopyFitsWithShape(const fs::path& image_path, int width, int height, int depth) {
-    auto copy_path =
-        TestRoot() / "data" / "generated" / fmt::format("{}_{}x{}x{}.fits", image_path.stem().string(), width, height, depth);
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}_{}x{}x{}.fits", image_path.stem().string(), width, height, depth);
     fs::remove(copy_path);
 
     std::vector<LONGLONG> naxes = {width, height, depth};

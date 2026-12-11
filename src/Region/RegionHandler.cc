@@ -1637,7 +1637,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
 
             auto t_now = std::chrono::high_resolution_clock::now();
             bool complete = (channels_done == channels_total);
-            if (complete || (std::chrono::duration<double, std::milli>(t_now - t_partial_profile_start).count() > TARGET_PARTIAL_REGION_TIME)) {
+            if (complete ||
+                (std::chrono::duration<double, std::milli>(t_now - t_partial_profile_start).count() > TARGET_PARTIAL_REGION_TIME)) {
                 t_partial_profile_start = t_now;
                 for (auto& result : results) {
                     std::copy(pixel_profile.begin() + z_range.from, pixel_profile.begin() + z_range.to + 1, result.second.begin());

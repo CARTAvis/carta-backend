@@ -61,8 +61,8 @@ TEST(RegionSpectralPaceTest, SetChannelWithNoOrOnePixel) {
     state.SetChannel(0, {0, 6, 0, 0, 0, 0, 0}, 1.0);
     EXPECT_EQ(state.stats[CARTA::StatsType::NumPixels][0], 0);
     EXPECT_EQ(state.stats[CARTA::StatsType::NanCount][0], 6);
-    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq,
-             CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema}) {
+    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma,
+             CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema}) {
         EXPECT_TRUE(std::isnan(state.stats[stat][0])) << stat;
     }
 
