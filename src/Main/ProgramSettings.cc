@@ -6,8 +6,11 @@
 
 #include "ProgramSettings.h"
 
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 
 #include <spdlog/fmt/fmt.h>
 #include <cxxopts/cxxopts.hpp>
@@ -20,6 +23,21 @@
 using json = nlohmann::json;
 
 namespace carta {
+
+// Reads a number of GiB, such as 2.5. Text after the number, such as "512MiB", is refused.
+double ParseGib(const std::string& text) {
+    std::size_t end = 0;
+    double value;
+    try {
+        value = std::stod(text, &end);
+    } catch (const std::exception&) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
+    if (end != text.size() || !std::isfinite(value)) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
+    return value;
+}
 
 template <class T>
 void applyOptionalArgument(T& val, const string& argument_name, const cxxopts::ParseResult& results) {
@@ -92,7 +110,17 @@ void ProgramSettings::SetSettingsFromJSON(const json& j) {
         if (!j.contains(key)) {
             continue;
         }
-        *elem = j[key];
+        // A value outside the range of int is ignored. Otherwise 4294967297 would become 1.
+        const auto& value = j[key];
+        const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
+        const bool too_small =
+            value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
+        if (too_large || too_small) {
+            warning_msgs.push_back(
+                fmt::format("Option {} has the value {}, which is out of range, and will be ignored.", key, value.dump()));
+            continue;
+        }
+        *elem = value;
     }
 
     for (const auto& [key, elem] : double_keys_map) {
@@ -153,9 +181,9 @@ void ProgramSettings::ApplyCommandLineSettings(int argc, char** argv) {
         ("host", "only listen on the specified interface (IP address or hostname)", cxxopts::value<string>(), "<interface>")
         ("p,port", fmt::format("manually set the HTTP and WebSocket port (default: {} or nearest available port)", DEFAULT_SOCKET_PORT), cxxopts::value<std::vector<int>>(), "<port>")
         ("t,omp_threads", "manually set OpenMP thread pool count", cxxopts::value<int>(), "<threads>")
-        ("zarr_io", "thread pool size for Zarr file IO operations (0: min(4, omp_threads); suggested values: 2 for limited resources, 4 for general use, 8 for large parallel filesystems with 16+ CPU cores)", cxxopts::value<int>(), "<threads>")
-        ("zarr_decode", "thread pool size for Zarr data copy/decode operations (0: max(1, omp_threads))", cxxopts::value<int>(), "<threads>")
-        ("zarr_cache", "in-memory chunk cache size for Zarr stores in GiB, such as 2.5 (0 disables caching)", cxxopts::value<double>(), "<GiB>")
+        ("zarr_io", "thread pool size for Zarr file IO operations (0: min(4, omp_threads); suggested values: 2 for limited resources, 4 for general use, 8 for large parallel filesystems with 16+ CPU cores; at most 256)", cxxopts::value<int>(), "<threads>")
+        ("zarr_decode", "thread pool size for Zarr data copy/decode operations (0: max(1, omp_threads); at most 256)", cxxopts::value<int>(), "<threads>")
+        ("zarr_cache", "in-memory chunk cache size for Zarr stores in GiB, such as 2.5 (0 disables caching)", cxxopts::value<string>(), "<GiB>")
         ("top_level_folder", "set top-level folder for data files", cxxopts::value<string>(), "<dir>")
         ("frontend_folder", "set folder from which frontend files are served", cxxopts::value<string>(), "<dir>")
         ("exit_timeout", "number of seconds to stay alive after last session exits", cxxopts::value<int>(), "<sec>")
@@ -228,6 +256,7 @@ Zarr images are read through carta-zarr. 'zarr_io' (default 0)
 sets the thread pool size for file IO operations; zero uses min(4, the number
 of OpenMP threads). Suggested values are 2 for limited resources, 4 for general
 use, or 8 for large parallel filesystems with 16 or more CPU cores.
+'zarr_io' and 'zarr_decode' are capped at 256 threads.
 'zarr_decode' (default 0) sets the thread pool size for data
 copy/decode operations; if set to zero, it defaults to max(1, the number of
 OpenMP threads). 'zarr_cache' sets an in-memory chunk cache size in GiB,
@@ -303,7 +332,9 @@ global configuration files, respectively.
     applyOptionalArgument(omp_thread_count, "omp_threads", result);
     applyOptionalArgument(zarr_file_io_concurrency, "zarr_io", result);
     applyOptionalArgument(zarr_data_copy_concurrency, "zarr_decode", result);
-    applyOptionalArgument(zarr_cache_pool_gib, "zarr_cache", result);
+    if (result.count("zarr_cache")) {
+        zarr_cache_pool_gib = ParseGib(result["zarr_cache"].as<string>());
+    }
     applyOptionalArgument(wait_time, "exit_timeout", result);
     applyOptionalArgument(init_wait_time, "initial_timeout", result);
 
@@ -353,7 +384,7 @@ global configuration files, respectively.
     }
     for (const auto& [key, elem] : double_keys_map) {
         if (result.count(key)) {
-            command_line_settings[key] = result[key].as<double>();
+            command_line_settings[key] = *elem;
         }
     }
     for (const auto& [key, elem] : bool_keys_map) {
