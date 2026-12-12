@@ -406,12 +406,31 @@ TEST_F(ProgramSettingsTest, AZarrCacheWithAUnitOnTheCommandLineIsRefused) {
 
 // An integer setting outside the range of int is ignored. It is not wrapped, for example from 4294967297 to 1.
 TEST_F(ProgramSettingsTest, AnIntegerOutOfRangeInAFileIsIgnored) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-int-range-{}.json", ::getpid());
+    std::ofstream(path) << R"({"zarr_decode": 4294967297, "zarr_io": -4294967297, "verbosity": 2})";
     carta::ProgramSettings settings;
-    settings.SetSettingsFromJSON(nlohmann::json::parse(R"({"zarr_decode": 4294967297, "zarr_io": -4294967297, "verbosity": 2})"));
+    settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+    fs::remove(path);
     EXPECT_EQ(settings.zarr_data_copy_concurrency, 0);
     EXPECT_EQ(settings.zarr_file_io_concurrency, 0);
     EXPECT_EQ(settings.verbosity, 2);
     EXPECT_EQ(settings.warning_msgs.size(), 2);
+}
+
+// A user value out of range does not replace a valid system value. The files are merged as ApplyJSONSettings merges them.
+TEST_F(ProgramSettingsTest, AUserIntegerOutOfRangeKeepsTheSystemValue) {
+    const auto system_path = fs::temp_directory_path() / fmt::format("carta-int-system-{}.json", ::getpid());
+    const auto user_path = fs::temp_directory_path() / fmt::format("carta-int-user-{}.json", ::getpid());
+    std::ofstream(system_path) << R"({"zarr_decode": 2, "omp_threads": 3})";
+    std::ofstream(user_path) << R"({"zarr_decode": 4294967297, "omp_threads": -4294967297})";
+    carta::ProgramSettings settings;
+    auto merged = settings.JSONSettingsFromFile(system_path);
+    merged.merge_patch(settings.JSONSettingsFromFile(user_path));
+    settings.SetSettingsFromJSON(merged);
+    fs::remove(system_path);
+    fs::remove(user_path);
+    EXPECT_EQ(settings.zarr_data_copy_concurrency, 2);
+    EXPECT_EQ(settings.omp_thread_count, 3);
 }
 
 // A Zarr setting of the wrong type in a settings file is refused, rather than converted
