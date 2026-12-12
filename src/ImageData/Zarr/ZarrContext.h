@@ -30,7 +30,7 @@ carta::zarr::ContextOptions DefaultZarrContextOptions();
 // opened. If carta-zarr refuses the options, the backend's defaults are used.
 void ConfigureZarrContext(int file_io_concurrency, int data_copy_concurrency, double cache_pool_gib, int omp_thread_count);
 
-// Returns the context that every open Zarr image shares, with its thread pools and its chunk cache.
+// Returns the context that every Zarr image open for display shares, with its thread pools and its chunk cache.
 // An image holds the pointer while it is open. The backend itself keeps only a weak pointer, so the context
 // and its cache are freed when the last image closes. The next call then makes a new one.
 std::shared_ptr<const carta::zarr::Context> GetZarrContext();
