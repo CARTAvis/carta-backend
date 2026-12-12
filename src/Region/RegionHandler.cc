@@ -8,6 +8,7 @@
 
 #include "RegionHandler.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -27,6 +28,39 @@
 #define LINE_PROFILE_PROGRESS_INTERVAL 500
 
 namespace carta {
+
+namespace {
+
+// Writes in `result` the value of the statistic `type` over a single pixel whose value is `value`.
+// Returns false for a statistic that needs more than the value, such as FluxDensity or Sigma.
+bool PointStatistic(CARTA::StatsType type, double value, double& result) {
+    const bool finite = std::isfinite(value);
+    switch (type) {
+        case CARTA::StatsType::NumPixels:
+            result = finite ? 1.0 : 0.0;
+            return true;
+        case CARTA::StatsType::NanCount:
+            result = finite ? 0.0 : 1.0;
+            return true;
+        case CARTA::StatsType::Sum:
+        case CARTA::StatsType::Mean:
+        case CARTA::StatsType::Min:
+        case CARTA::StatsType::Max:
+        case CARTA::StatsType::Extrema:
+            result = finite ? value : DOUBLE_NAN;
+            return true;
+        case CARTA::StatsType::SumSq:
+            result = finite ? value * value : DOUBLE_NAN;
+            return true;
+        case CARTA::StatsType::RMS:
+            result = finite ? std::fabs(value) : DOUBLE_NAN;
+            return true;
+        default:
+            return false;
+    }
+}
+
+} // namespace
 
 RegionHandler::~RegionHandler() {
     RemoveRegion(ALL_REGIONS);
@@ -203,8 +237,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
 // Style strings go into region file lines, where a control character starts a new line and a ; starts a new DS9 region
 static void CleanStyleText(CARTA::RegionStyle& region_style) {
     auto clean = [](std::string text) {
-        std::replace_if(
-            text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
+        std::replace_if(text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
         return text;
     };
     region_style.set_name(clean(region_style.name()));
@@ -1612,21 +1645,65 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     // Get initial region info to cancel profile if it changes
     RegionState initial_region_state = region->GetRegionState();
 
+    // Whether the profile is still wanted. It is checked between the loader's calls, and by the loader during a read.
+    const auto still_wanted = [&]() {
+        return RegionFileIdsValid(region_id, file_id) && region->GetRegionState() == initial_region_state &&
+               !(use_current_stokes && (stokes_index != frame->CurrentStokes())) &&
+               HasSpectralRequirements(region_id, file_id, coordinate, required_stats);
+    };
+
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
-        // Use cursor spectral profile for point region
-        if (initial_region_state.type == CARTA::RegionType::POINT) {
+        // Use the cursor spectral profile for a point region, if each statistic follows from the pixel value
+        double unused;
+        const bool point_statistics = std::all_of(
+            required_stats.begin(), required_stats.end(), [&](CARTA::StatsType type) { return PointStatistic(type, 0.0, unused); });
+        if (initial_region_state.type == CARTA::RegionType::POINT && point_statistics) {
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
+            // The required statistics of the pixel values
+            auto point_results = [&](const std::vector<double>& pixel_values) {
+                ProfilesMap point_profiles;
+                for (const auto type : required_stats) {
+                    auto& profile = point_profiles[type];
+                    profile.resize(pixel_values.size());
+                    for (size_t z = 0; z < pixel_values.size(); ++z) {
+                        PointStatistic(type, pixel_values[z], profile[z]);
+                    }
+                }
+                return point_profiles;
+            };
+
+            // The pixel values are kept as the Sum, which is the value of a single pixel
+            const bool computed_stokes = Stokes::IsComputed(stokes_index);
+            auto t_latest = std::chrono::high_resolution_clock::now();
             auto get_stokes_profiles_data = [&](ProfilesMap& tmp_results, int tmp_stokes_index) {
                 std::vector<float> tmp_profile;
-                if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point)) {
+                // Stops the read once the profile is not wanted. For a Stokes that is not computed, it also sends the
+                // channels read so far. The channels not read yet are NaN.
+                auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
+                    if (!still_wanted()) {
+                        return false;
+                    }
+                    auto t_now = std::chrono::high_resolution_clock::now();
+                    if (!computed_stokes && channels_done < channels_total &&
+                        std::chrono::duration<double, std::milli>(t_now - t_latest).count() > TARGET_PARTIAL_REGION_TIME) {
+                        t_latest = t_now;
+                        // The channels not read yet are NaN for every statistic, as in the partial profiles of a region.
+                        // Otherwise their NumPixels would be 0 and their NanCount 1.
+                        auto partial = point_results(std::vector<double>(tmp_profile.begin(), tmp_profile.end()));
+                        for (auto& [type, profile] : partial) {
+                            std::fill(profile.begin() + std::min(channels_done, profile.size()), profile.end(), DOUBLE_NAN);
+                        }
+                        partial_results_callback(partial, static_cast<float>(channels_done) / channels_total);
+                    }
+                    return true;
+                };
+                if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point, read_progress)) {
                     return false;
                 }
-                // Set results; there is only one required stat for point
-                std::vector<double> tmp_data(tmp_profile.begin(), tmp_profile.end());
-                tmp_results[required_stats[0]] = tmp_data;
+                tmp_results[CARTA::StatsType::Sum] = std::vector<double>(tmp_profile.begin(), tmp_profile.end());
                 return true;
             };
 
@@ -1636,17 +1713,22 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) && get_stokes_profiles_data(tmp_results, tmp_stokes_index));
             };
 
-            if (Stokes::IsComputed(stokes_index)) { // For computed stokes
-                if (!GetComputedStokesProfiles(results, stokes_index, get_profiles_data)) {
+            ProfilesMap values;
+            if (computed_stokes) { // For computed stokes
+                if (!GetComputedStokesProfiles(values, stokes_index, get_profiles_data)) {
                     return false;
                 }
             } else { // For regular stokes I, Q, U, or V
-                if (!get_stokes_profiles_data(results, stokes_index)) {
+                if (!get_stokes_profiles_data(values, stokes_index)) {
                     return false;
                 }
             }
 
-            partial_results_callback(results, 1.0);
+            // The read can finish after the profile stopped being wanted. Then nothing is sent.
+            if (!still_wanted()) {
+                return false;
+            }
+            partial_results_callback(point_results(values[CARTA::StatsType::Sum]), 1.0);
             return true;
         }
 
@@ -1663,19 +1745,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
 
             // Get partial profiles until complete (do once if cached)
             while (progress < 1.0) {
-                // Cancel if region or frame is closing
-                if (!RegionFileIdsValid(region_id, file_id)) {
-                    return false;
-                }
-
-                // Cancel if region, current stokes, or spectral requirements changed
-                if (region->GetRegionState() != initial_region_state) {
-                    return false;
-                }
-                if (use_current_stokes && (stokes_index != frame->CurrentStokes())) {
-                    return false;
-                }
-                if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
+                if (!still_wanted()) {
                     return false;
                 }
 
@@ -1683,7 +1753,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 auto get_profiles_data = [&](ProfilesMap& tmp_results, std::string tmp_coordinate) {
                     int tmp_stokes_index;
                     return (frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) &&
-                            frame->GetLoaderSpectralData(region_id, z_range, tmp_stokes_index, mask, xy_origin, tmp_results, progress));
+                            frame->GetLoaderSpectralData(
+                                region_id, z_range, tmp_stokes_index, mask, xy_origin, tmp_results, progress, still_wanted));
                 };
 
                 ProfilesMap partial_profiles;
@@ -1692,9 +1763,14 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                         return false;
                     }
                 } else { // For regular stokes I, Q, U, or V
-                    if (!frame->GetLoaderSpectralData(region_id, z_range, stokes_index, mask, xy_origin, partial_profiles, progress)) {
+                    if (!frame->GetLoaderSpectralData(
+                            region_id, z_range, stokes_index, mask, xy_origin, partial_profiles, progress, still_wanted)) {
                         return false;
                     }
+                }
+                // The read can finish after the profile stopped being wanted. Then nothing is sent.
+                if (!still_wanted()) {
+                    return false;
                 }
 
                 // get the time elapse for this step

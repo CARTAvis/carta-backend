@@ -222,20 +222,35 @@ casacore::IPosition CartaZarrImage::doNiceCursorShape(casacore::uInt max_pixels)
     return cursor;
 }
 
-carta::zarr::Result<std::size_t> CartaZarrImage::Read(casacore::Array<float>& buffer, const casacore::Slicer& section) const {
+carta::zarr::Result<std::size_t> CartaZarrImage::Read(casacore::Array<float>& buffer, const casacore::Slicer& section,
+    const carta::zarr::ReadOptions& options, const carta::zarr::ProgressCallback& progress) const {
     if (!section.isFixed() || section.ndim() != _shape.size()) {
         throw casacore::AipsError("CartaZarrImage::Read - the section must be fixed and have the image's rank");
     }
     buffer.resize(section.length());
     bool delete_storage(false);
     float* storage = buffer.getStorage(delete_storage);
-    auto read = _zarr_image->Read(
-        RequestFor(section, _zarr_image->descriptor().axes.size()), {storage, static_cast<std::size_t>(buffer.nelements())});
+    // The mask is false for every pixel that is not finite. So we set infinite pixels to NaN as well,
+    // and every reader of the image sees only NaN.
+    std::size_t replaced = 0;
+    const auto replace_infinite = [&](std::size_t written) {
+        if (written > replaced) {
+            std::replace_if(storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+            replaced = written;
+        }
+    };
+    // The pixels written so far are the first ones in the buffer. They are given to `progress` with no infinity either.
+    carta::zarr::ProgressCallback without_infinities;
+    if (progress) {
+        without_infinities = [&](std::size_t written, std::size_t total) {
+            replace_infinite(std::min<std::size_t>(written, buffer.nelements()));
+            return progress(written, total);
+        };
+    }
+    auto read = _zarr_image->Read(RequestFor(section, _zarr_image->descriptor().axes.size()),
+        {storage, static_cast<std::size_t>(buffer.nelements())}, options, without_infinities);
     if (read) {
-        // The mask is false for every pixel that is not finite. So we set infinite pixels to NaN as well,
-        // and every reader of the image sees only NaN.
-        std::replace_if(
-            storage, storage + buffer.nelements(), [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+        replace_infinite(buffer.nelements());
     }
     buffer.putStorage(storage, delete_storage);
     return read;
