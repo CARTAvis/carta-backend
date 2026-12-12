@@ -283,11 +283,11 @@ Zarr images are read through carta-zarr. 'zarr_io' (default 0)
 sets the thread pool size for file IO operations; zero uses min(4, the number
 of OpenMP threads). Suggested values are 2 for limited resources, 4 for general
 use, or 8 for large parallel filesystems with 16 or more CPU cores.
-'zarr_io' and 'zarr_decode' are capped at 256 threads.
 'zarr_decode' (default 0) sets the thread pool size for data
 copy/decode operations; if set to zero, it defaults to max(1, the number of
-OpenMP threads). 'zarr_cache' sets an in-memory chunk cache size in GiB,
-which may be fractional, such as 2.5 (default 1; zero disables caching).
+OpenMP threads). 'zarr_io' and 'zarr_decode' are capped at 256 threads.
+'zarr_cache' sets an in-memory chunk cache size in GiB, which may be
+fractional, such as 2.5 (default 1; zero disables caching).
 
 Logs are written both to the terminal and to a log file, '{}/log/carta.log' 
 in the user's home directory. Logging to the file can be disabled with 'no_log'. 
