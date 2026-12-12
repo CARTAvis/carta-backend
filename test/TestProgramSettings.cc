@@ -431,6 +431,20 @@ TEST_F(ProgramSettingsTest, AUserIntegerOutOfRangeKeepsTheSystemValue) {
     fs::remove(user_path);
     EXPECT_EQ(settings.zarr_data_copy_concurrency, 2);
     EXPECT_EQ(settings.omp_thread_count, 3);
+    EXPECT_EQ(settings.warning_msgs.size(), 2);
+}
+
+// A port out of range is ignored, whether it is one number or in a list
+TEST_F(ProgramSettingsTest, APortOutOfRangeInAFileIsIgnored) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-port-range-{}.json", ::getpid());
+    for (const auto* text : {R"({"port": 4294967297})", R"({"port": [3003, 4294967297]})"}) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_TRUE(settings.port.empty()) << text;
+        EXPECT_EQ(settings.warning_msgs.size(), 1) << text;
+    }
+    fs::remove(path);
 }
 
 // A Zarr setting of the wrong type in a settings file is refused, rather than converted
