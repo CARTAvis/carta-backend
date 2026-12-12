@@ -27,10 +27,11 @@ namespace {
 // A cache pool that keeps nothing, so a read does not evict chunks from the shared cache.
 // Returns nothing if there is no shared cache, or if the pool cannot be made. Then the read uses the default pool.
 std::optional<carta::zarr::CachePool> PoolThatKeepsNothing(const CartaZarrImage& image) {
-    if (ZarrCacheBytes() == 0) {
+    const auto* context = image.SharedContext();
+    if (ZarrCacheBytes() == 0 || !context) {
         return std::nullopt;
     }
-    auto pool = image.SharedContext().CreateCachePool(0);
+    auto pool = context->CreateCachePool(0);
     if (!pool) {
         spdlog::warn("A spectrum reads through the session's cache: {}", pool.error().message);
         return std::nullopt;

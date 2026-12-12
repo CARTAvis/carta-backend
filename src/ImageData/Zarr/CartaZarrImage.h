@@ -64,9 +64,9 @@ public:
     const carta::zarr::Image& ZarrImage() const {
         return *_zarr_image;
     }
-    // The shared context the image reads through. Only an image opened for ZarrUse::display has one.
-    const carta::zarr::Context& SharedContext() const {
-        return *_zarr_context;
+    // The shared context the image reads through. Null for an image opened for ZarrUse::file_info.
+    const carta::zarr::Context* SharedContext() const {
+        return _zarr_context.get();
     }
     void doPutSlice(const casacore::Array<float>& buffer, const casacore::IPosition& where, const casacore::IPosition& stride) override;
     const casacore::LatticeRegion* getRegionPtr() const override;
