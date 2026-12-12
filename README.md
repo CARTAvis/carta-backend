@@ -107,7 +107,7 @@ The backend build depends on the following libraries (this is not an exhaustive 
 
 We recommend using our [Dockerfiles](Dockerfiles) as a guideline for installing these dependencies on RPM-based and Debian-based distributions. We provide packaged versions of dependencies missing from officially supported distributions.
 
-carta-zarr is not packaged yet, and the Dockerfiles do not install it. Build and install it from source as its [README](https://github.com/CARTAvis/carta-zarr#readme) describes. CMake looks for it in `/opt/carta-zarr`. If you install it elsewhere, pass its install prefix to CMake with `-DCARTA_ZARR_ROOT=<prefix>`.
+carta-zarr is not packaged yet, and the Dockerfiles do not install it. Build and install it from source as its [README](https://github.com/CARTAvis/carta-zarr#readme) describes. CMake looks for it in `/opt/carta-zarr` and in its standard search paths. If you install it elsewhere, pass its install prefix to CMake with `-DCARTA_ZARR_ROOT=<prefix>`.
 
 [^1]: If you build `zfp` from source, enable AVX extensions for the best performance.
 
