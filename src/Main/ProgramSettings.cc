@@ -101,6 +101,23 @@ json ProgramSettings::JSONSettingsFromFile(const std::string& json_file_path) {
         }
     }
 
+    // An integer outside the range of int is ignored. Otherwise 4294967297 would become 1. We remove it here, before
+    // the files are merged, so that a value from the user file does not replace a valid value from the system file.
+    for (const auto& [key, elem] : int_keys_map) {
+        if (!j.is_object() || !j.contains(key)) {
+            continue;
+        }
+        const auto& value = j[key];
+        const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
+        const bool too_small =
+            value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
+        if (too_large || too_small) {
+            warning_msgs.push_back(fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.",
+                key, json_file_path, value.dump()));
+            j.erase(key);
+        }
+    }
+
     for (const auto& [name, msg] : deprecated_options) {
         if (j.contains(name)) {
             AddDeprecationWarning(name, json_file_path);
@@ -115,17 +132,7 @@ void ProgramSettings::SetSettingsFromJSON(const json& j) {
         if (!j.contains(key)) {
             continue;
         }
-        // A value outside the range of int is ignored. Otherwise 4294967297 would become 1.
-        const auto& value = j[key];
-        const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
-        const bool too_small =
-            value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
-        if (too_large || too_small) {
-            warning_msgs.push_back(
-                fmt::format("Option {} has the value {}, which is out of range, and will be ignored.", key, value.dump()));
-            continue;
-        }
-        *elem = value;
+        *elem = j[key];
     }
 
     for (const auto& [key, elem] : double_keys_map) {
