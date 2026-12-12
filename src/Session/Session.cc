@@ -25,6 +25,7 @@
 #include "FileList/FitsHduList.h"
 #include "ImageData/Fits/CompressedFits.h"
 #include "ImageData/Fits/FitsLoader.h"
+#include "ImageData/Zarr/ZarrLoader.h"
 #include "ImageGenerators/ImageGenerator.h"
 #include "Logger/Logger.h"
 #include "OnMessageTask.h"
@@ -189,15 +190,13 @@ bool Session::FillExtendedFileInfo(std::map<std::string, CARTA::FileInfoExtended
         }
 
         // FileInfoExtended
-        auto loader = _loaders.Get(fullname);
+        // A Zarr image reads only metadata here, so it does not need the shared context. The loader is not kept,
+        // because opening the image for display uses the shared context.
+        auto loader = (file_info.type() == CARTA::FileType::ZARR) ? std::make_shared<ZarrLoader>(fullname, ZarrUse::file_info)
+                                                                  : _loaders.Get(fullname);
         if (!loader) {
             message = "Unsupported format.";
             return file_info_ok;
-        }
-        // The file browser does not keep a Zarr loader. Its open image would keep the shared chunk cache in
-        // memory after every displayed image has closed. See GetZarrContext.
-        if (file_info.type() == CARTA::FileType::ZARR) {
-            _loaders.Remove(fullname);
         }
         loader->SetAipsBeamSupport(support_aips_beam);
         FileExtInfoLoader ext_info_loader(loader);
@@ -595,7 +594,7 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                 err_message = frame->GetErrorMessage();
             }
         } else if (file_info.type() == CARTA::FileType::ZARR) {
-            // Its open image would keep the shared chunk cache in memory; see FillExtendedFileInfo
+            // Its open image would keep the shared chunk cache in memory after every displayed image has closed
             _loaders.Remove(fullname);
         }
     }
