@@ -10,15 +10,19 @@
 #include <string>
 
 #include "../FileLoader.h"
+#include "ZarrStores.h"
 
 namespace carta {
 
 class ZarrLoader : public FileLoader {
 public:
-    explicit ZarrLoader(const std::string& filename);
+    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::display);
 
 protected:
     void AllocateImage(const std::string& hdu) override;
+
+private:
+    ZarrUse _use;
 };
 
 } // namespace carta

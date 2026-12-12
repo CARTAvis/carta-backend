@@ -51,9 +51,15 @@ std::string CanonicalPath(const std::string& path) {
 // The names of Zarr v2 and v3 metadata files
 constexpr std::array<const char*, 5> METADATA_FILES{"zarr.json", ".zgroup", ".zarray", ".zattrs", ".zmetadata"};
 
-// Whether the store or a node just below its root has a metadata file that is not a regular file, such as a
-// named pipe. Reading a named pipe waits until something writes to it, so the file list would hang.
-bool HasSpecialMetadataFile(const fs::path& store) {
+struct MetadataFiles {
+    // The folder has a Zarr metadata file at its root
+    bool any = false;
+    // The store or a node just below its root has a metadata file that is not a regular file, such as a
+    // named pipe. Reading a named pipe waits until something writes to it, so the file list would hang.
+    bool special = false;
+};
+
+MetadataFiles FindMetadataFiles(const fs::path& store) {
     std::error_code error;
     bool has_metadata = false;
     const auto is_special = [&](const fs::path& folder) {
@@ -69,19 +75,19 @@ bool HasSpecialMetadataFile(const fs::path& store) {
         return false;
     };
     if (is_special(store)) {
-        return true;
+        return {true, true};
     }
     // A folder without metadata at its root is not a store. Its subfolders are not read, which keeps the file
     // list fast.
     if (!has_metadata) {
-        return false;
+        return {false, false};
     }
     for (fs::directory_iterator it(store, error), end; !error && it != end; it.increment(error)) {
         if (it->is_directory(error) && is_special(it->path())) {
-            return true;
+            return {true, true};
         }
     }
-    return false;
+    return {true, false};
 }
 
 // Whether the node of image `id` has its own metadata file. Consolidated metadata in the root can name an
@@ -221,7 +227,10 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::Probe(const std::string& path)
     }
 
     // Opened without the lock, since it walks the store; if two callers open the same path, the later one is kept
-    auto probe = ProbeUncached(key);
+    auto [probe, keep] = ProbeUncached(key);
+    if (!keep) {
+        return probe;
+    }
 
     std::scoped_lock lock(_mutex);
     if (_records.find(key) == _records.end()) {
@@ -235,17 +244,21 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::Probe(const std::string& path)
     return probe;
 }
 
-std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::string& path) {
+ZarrStores::Probed ZarrStores::ProbeUncached(const std::string& path) {
     auto probe = std::make_shared<ZarrStoreProbe>();
     probe->path = path;
     std::error_code error;
     // Only a directory can be a store
     if (!fs::is_directory(fs::path(path), error)) {
-        return probe;
+        return {probe, false};
     }
-    if (HasSpecialMetadataFile(fs::path(path))) {
+    const auto metadata = FindMetadataFiles(fs::path(path));
+    if (!metadata.any) {
+        return {probe, false};
+    }
+    if (metadata.special) {
         spdlog::debug("Not reading {}: a Zarr metadata file in it is not a regular file", path);
-        return probe;
+        return {probe, true};
     }
 
     auto dataset = carta::zarr::Dataset::Open(GetZarrProbeContext(), path);
@@ -253,7 +266,7 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
         const auto code = dataset.error().code;
         // Nothing there, or not Zarr
         if (code == carta::zarr::ErrorCode::not_found || code == carta::zarr::ErrorCode::not_zarr) {
-            return probe;
+            return {probe, true};
         }
         // A store that would not open is listed as an image if the XRADIO profile recognizes it as a malformed one. It is
         // also listed if it names a schema version carta-zarr is not tested with, because that schema may name its images
@@ -263,7 +276,7 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
             probe->is_zarr = true;
             probe->why_not_openable = dataset.error().message;
         }
-        return probe;
+        return {probe, true};
     }
 
     probe->is_zarr = true;
@@ -283,9 +296,10 @@ std::shared_ptr<const ZarrStoreProbe> ZarrStores::ProbeUncached(const std::strin
         spdlog::debug("Not offering Zarr image {} in {}: {}", refused.id, path, refused.reason);
     }
     probe->offered = std::move(offer.ids);
+    probe->refused = std::move(offer.refused);
     probe->why_not_openable = std::move(offer.why_not_openable);
     probe->dataset = std::move(dataset.value());
-    return probe;
+    return {probe, true};
 }
 
 ZarrStoreSize ZarrStoreProbe::Size() const {
@@ -311,7 +325,7 @@ ZarrStoreSize ZarrStoreProbe::Size() const {
     return size;
 }
 
-std::optional<ZarrOpenedImage> ZarrStoreProbe::OpenImage(const std::string& id, std::string& reason) const {
+std::optional<ZarrOpenedImage> ZarrStoreProbe::OpenImage(const std::string& id, std::string& reason, ZarrUse use) const {
     if (!dataset) {
         reason = "Failed to open XRADIO dataset: " + (why_not_openable.empty() ? std::string("not an image store") : why_not_openable);
         return std::nullopt;
@@ -322,14 +336,28 @@ std::optional<ZarrOpenedImage> ZarrStoreProbe::OpenImage(const std::string& id, 
     }
     // With no id, open the first offered image. The file list also shows that image first.
     const auto& image_id = id.empty() ? offered.front() : id;
-
-    auto context = GetZarrContext();
-    auto shared = carta::zarr::Dataset::Open(*context, path);
-    if (!shared) {
-        reason = "Failed to open XRADIO dataset: " + shared.error().message;
+    if (std::find(offered.begin(), offered.end(), image_id) == offered.end()) {
+        reason = "XRADIO image '" + image_id + "' is not offered";
+        const auto found =
+            std::find_if(refused.begin(), refused.end(), [&](const ZarrOffer::Refused& entry) { return entry.id == image_id; });
+        if (found != refused.end()) {
+            reason += ": " + found->reason;
+        }
         return std::nullopt;
     }
-    auto image = shared->OpenImage(image_id);
+
+    std::shared_ptr<const carta::zarr::Context> context;
+    std::optional<carta::zarr::Dataset> shared;
+    if (use == ZarrUse::display) {
+        context = GetZarrContext();
+        auto opened = carta::zarr::Dataset::Open(*context, path);
+        if (!opened) {
+            reason = "Failed to open XRADIO dataset: " + opened.error().message;
+            return std::nullopt;
+        }
+        shared = std::move(opened.value());
+    }
+    auto image = (shared ? *shared : *dataset).OpenImage(image_id);
     if (!image) {
         reason = "Failed to open XRADIO image '" + image_id + "': " + image.error().message;
         return std::nullopt;

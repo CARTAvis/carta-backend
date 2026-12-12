@@ -12,14 +12,14 @@
 
 namespace carta {
 
-ZarrLoader::ZarrLoader(const std::string& filename) : FileLoader(filename) {}
+ZarrLoader::ZarrLoader(const std::string& filename, ZarrUse use) : FileLoader(filename), _use(use) {}
 
 void ZarrLoader::AllocateImage(const std::string& hdu) {
     if (_image && hdu == _hdu) {
         return;
     }
 
-    auto image = std::make_shared<CartaZarrImage>(_filename, hdu);
+    auto image = std::make_shared<CartaZarrImage>(_filename, hdu, _use);
     _image = image;
     _hdu = hdu;
     _image_shape = image->shape();

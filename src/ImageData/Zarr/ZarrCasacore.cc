@@ -476,6 +476,7 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
                     " a beam casacore refuses (" + std::string(error.getMesg()) + "); ignoring the beams"});
             return result;
         }
+        // carta-zarr reports each plane exactly once, so this counts the planes that have a beam.
         ++filled;
 
         if (first == nullptr) {

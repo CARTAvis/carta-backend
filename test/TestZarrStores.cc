@@ -22,9 +22,11 @@
 #include <casacore/casa/Exceptions/Error.h>
 #include <nlohmann/json.hpp>
 
+#include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
 #include "ImageData/Zarr/CartaZarrImage.h"
 #include "ImageData/Zarr/ZarrContext.h"
+#include "ImageData/Zarr/ZarrLoader.h"
 #include "ImageData/Zarr/ZarrStores.h"
 #include "Util/Casacore.h"
 
@@ -107,6 +109,21 @@ public:
             }
             EXPECT_TRUE(found) << from;
         }
+        return store;
+    }
+
+    // A copy of the pixel fixture with a second image, POINT_SPREAD_FUNCTION, made from SKY
+    fs::path AStoreOfTwoImages(const std::string& name) {
+        const auto store = AStore(name);
+        const auto psf = store / "POINT_SPREAD_FUNCTION";
+        fs::copy(store / "SKY", psf, fs::copy_options::recursive);
+        auto metadata = nlohmann::json::parse(ReadText(psf / "zarr.json"));
+        metadata["attributes"]["type"] = "point_spread_function";
+        metadata["attributes"].erase("flag");
+        WriteText(psf / "zarr.json", metadata.dump());
+        auto root = nlohmann::json::parse(ReadText(store / "zarr.json"));
+        root["attributes"]["data_groups"]["base"]["point_spread_function"] = "POINT_SPREAD_FUNCTION";
+        WriteText(store / "zarr.json", root.dump());
         return store;
     }
 
@@ -327,7 +344,7 @@ TEST_F(ZarrStoresTest, AStoreWithANamedPipeForMetadataIsNotRead) {
 
 // Consolidated metadata can name an image whose node was removed later. That image is not offered.
 TEST_F(ZarrStoresTest, AnImageWithoutItsMetadataFileIsNotOffered) {
-    const auto store = AStore("consolidated.zarr");
+    const auto store = AStoreOfTwoImages("consolidated.zarr");
     auto root = nlohmann::json::parse(ReadText(store / "zarr.json"));
     nlohmann::json nodes = nlohmann::json::object();
     for (const auto& entry : fs::directory_iterator(store)) {
@@ -337,13 +354,47 @@ TEST_F(ZarrStoresTest, AnImageWithoutItsMetadataFileIsNotOffered) {
     }
     root["consolidated_metadata"] = {{"kind", "inline"}, {"must_understand", false}, {"metadata", nodes}};
     WriteText(store / "zarr.json", root.dump());
-    ASSERT_EQ(ZarrStores::Instance().Probe(store.string())->offered, std::vector<std::string>{"SKY"});
+    ASSERT_EQ(ZarrStores::Instance().Probe(store.string())->offered, (std::vector<std::string>{"SKY", "POINT_SPREAD_FUNCTION"}));
+
+    ForgetEverything();
+    fs::remove(store / "POINT_SPREAD_FUNCTION" / "zarr.json");
+    auto probe = ZarrStores::Instance().Probe(store.string());
+    EXPECT_EQ(probe->offered, std::vector<std::string>{"SKY"});
+    std::string reason;
+    EXPECT_FALSE(probe->OpenImage("POINT_SPREAD_FUNCTION", reason).has_value());
+    EXPECT_NE(reason.find("no metadata file"), std::string::npos) << reason;
+    EXPECT_FALSE(probe->OpenImage("NOT_AN_IMAGE", reason).has_value());
+    EXPECT_NE(reason.find("is not offered"), std::string::npos) << reason;
+    EXPECT_TRUE(probe->OpenImage("SKY", reason).has_value()) << reason;
 
     ForgetEverything();
     fs::remove(store / "SKY" / "zarr.json");
-    const auto probe = ZarrStores::Instance().Probe(store.string());
+    probe = ZarrStores::Instance().Probe(store.string());
     EXPECT_TRUE(probe->offered.empty());
     EXPECT_FALSE(probe->why_not_openable.empty());
+}
+
+TEST_F(ZarrStoresTest, AFolderWithoutZarrMetadataIsNotKept) {
+    ZarrStores stores(4, std::chrono::seconds(30));
+    const auto folder = _scratch / "plain";
+    fs::create_directories(folder / "sub");
+    WriteText(folder / "table.dat", "not zarr");
+
+    const auto first = stores.Probe(folder.string());
+    EXPECT_FALSE(first->is_zarr);
+    EXPECT_NE(stores.Probe(folder.string()), first);
+}
+
+TEST_F(ZarrStoresTest, ManyPlainFoldersDoNotForgetAStore) {
+    ZarrStores stores(2, std::chrono::seconds(30));
+    const auto store = AStore().string();
+    const auto first = stores.Probe(store);
+    for (int i = 0; i < 5; ++i) {
+        const auto folder = _scratch / ("plain" + std::to_string(i));
+        fs::create_directories(folder);
+        EXPECT_FALSE(stores.Probe(folder.string())->is_zarr);
+    }
+    EXPECT_EQ(stores.Probe(store), first);
 }
 
 TEST_F(ZarrStoresTest, AFileIsNotAStore) {
@@ -405,6 +456,27 @@ TEST_F(ZarrStoresTest, AnImageHoldsTheSharedContextUntilItCloses) {
     std::weak_ptr<const carta::zarr::Context> context = GetZarrContext();
     EXPECT_FALSE(context.expired());
     image.reset();
+    EXPECT_TRUE(context.expired());
+}
+
+TEST_F(ZarrStoresTest, AnImageForFileInfoDoesNotUseTheSharedContext) {
+    auto image = std::make_unique<CartaZarrImage>(AStore().string(), "", ZarrUse::file_info);
+    EXPECT_EQ(image->shape().size(), 4);
+    std::weak_ptr<const carta::zarr::Context> context = GetZarrContext();
+    EXPECT_TRUE(context.expired());
+}
+
+TEST_F(ZarrStoresTest, FileInfoForEachImageDoesNotUseTheSharedContext) {
+    const auto store = AStoreOfTwoImages("two.zarr");
+    auto loader = std::make_shared<ZarrLoader>(store.string(), ZarrUse::file_info);
+    std::shared_ptr<FileLoader> file_loader = loader;
+    FileExtInfoLoader ext_info_loader(file_loader);
+    for (const auto* id : {"SKY", "POINT_SPREAD_FUNCTION"}) {
+        CARTA::FileInfoExtended extended_info;
+        std::string message;
+        EXPECT_TRUE(ext_info_loader.FillFileExtInfo(extended_info, store.filename().string(), id, message)) << id << ": " << message;
+    }
+    std::weak_ptr<const carta::zarr::Context> context = GetZarrContext();
     EXPECT_TRUE(context.expired());
 }
 
