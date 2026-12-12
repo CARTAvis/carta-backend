@@ -70,6 +70,7 @@ enum class ZarrUse {
     // Reads pixels through the shared context and its cache
     display,
     // Reads only metadata. It uses the store the probe opened, with the probe context.
+    // So it sees the store as it was when the probe opened it, until the probe expires.
     file_info
 };
 
@@ -117,7 +118,7 @@ private:
 // The Zarr stores this process has opened. Each store is kept for ZARR_STORES_TTL.
 // The file list, the file info, the choice of loader and the image all ask the same questions about a path:
 // is it a Zarr image store, which images does it offer, and how large is it. This class answers them once
-// for each path, and all of them share the result. An image opens its store again; see OpenImage.
+// for each path, and all of them share the result. An image for display opens its store again; see OpenImage.
 //
 // An entry also expires when the directory's own timestamp changes. That only catches changes to its
 // entry list, not writes deeper in the store.
@@ -144,7 +145,7 @@ private:
 
     struct Probed {
         std::shared_ptr<const ZarrStoreProbe> probe;
-        // False for a folder without Zarr metadata. Probing it again is cheap, so it is not kept.
+        // False for a file, and for a folder without Zarr metadata. Probing it again is cheap, so it is not kept.
         bool keep = false;
     };
 
