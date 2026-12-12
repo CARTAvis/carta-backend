@@ -6,6 +6,7 @@
 
 #include "ProgramSettings.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -103,18 +104,32 @@ json ProgramSettings::JSONSettingsFromFile(const std::string& json_file_path) {
 
     // An integer outside the range of int is ignored. Otherwise 4294967297 would become 1. We remove it here, before
     // the files are merged, so that a value from the user file does not replace a valid value from the system file.
-    for (const auto& [key, elem] : int_keys_map) {
-        if (!j.is_object() || !j.contains(key)) {
-            continue;
+    if (j.is_object()) {
+        auto out_of_range = [](const json& value) {
+            const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
+            const bool too_small =
+                value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
+            return too_large || too_small;
+        };
+        std::vector<std::string> keys;
+        for (const auto& [key, elem] : int_keys_map) {
+            keys.push_back(key);
         }
-        const auto& value = j[key];
-        const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
-        const bool too_small =
-            value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
-        if (too_large || too_small) {
-            warning_msgs.push_back(fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.",
-                key, json_file_path, value.dump()));
-            j.erase(key);
+        for (const auto& [key, elem] : vector_int_keys_map) {
+            keys.push_back(key);
+        }
+        for (const auto& key : keys) {
+            if (!j.contains(key)) {
+                continue;
+            }
+            const auto& value = j[key];
+            const bool refused = value.is_array() ? std::any_of(value.begin(), value.end(), out_of_range) : out_of_range(value);
+            if (refused) {
+                warning_msgs.push_back(
+                    fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.", key,
+                        json_file_path, value.dump()));
+                j.erase(key);
+            }
         }
     }
 
