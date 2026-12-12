@@ -329,8 +329,12 @@ if (CartaDefaultFrontendFolder)
     add_definitions(-DCARTA_DEFAULT_FRONTEND_FOLDER="${CartaDefaultFrontendFolder}")
 endif (CartaDefaultFrontendFolder)
 
-# Keep the link path (e.g. carta-zarr's install prefix) as the installed executable's RPATH
-set_target_properties(carta_backend PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+# The installed executable finds the carta-zarr shared library through its RPATH. Only carta-zarr's library
+# directory is added, and not a directory the linker searches by default, such as /usr/lib.
+get_filename_component(CARTA_ZARR_LIBRARY_DIR "${CartaZarr_DIR}/../.." ABSOLUTE)
+if (NOT CARTA_ZARR_LIBRARY_DIR IN_LIST CMAKE_CXX_IMPLICIT_LINK_DIRECTORIES)
+    set_target_properties(carta_backend PROPERTIES INSTALL_RPATH "${CARTA_ZARR_LIBRARY_DIR}")
+endif ()
 
 install(TARGETS carta_backend
     RUNTIME DESTINATION bin)
