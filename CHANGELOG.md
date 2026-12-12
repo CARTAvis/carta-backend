@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 * Added carta-zarr dependency and settings for reading Zarr images ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
+* Added Zarr file info and headers to the file browser ([#1609](https://github.com/CARTAvis/carta-backend/issues/1609)).
 
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region spectral profiles for computed Stokes ([#1684](https://github.com/CARTAvis/carta-backend/issues/1684)).
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
+* Fixed velocity range in file info for images whose spectral coordinate uses the optical convention ([#1731](https://github.com/CARTAvis/carta-backend/issues/1731)).
 
 ### Changed
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).

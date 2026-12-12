@@ -8,7 +8,10 @@
 
 #include "FileExtInfoLoader.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string_view>
+#include <unordered_set>
 
 #include <fitsio.h>
 #include <spdlog/fmt/fmt.h>
@@ -191,6 +194,9 @@ bool FileExtInfoLoader::FillFileInfoFromImage(CARTA::FileInfoExtended& extended_
                     if (GetFITSHeader(image, hdu, fhi, error_string)) {
                         // Set header entries from ImageFITSHeaderInfo
                         FitsHeaderInfoToHeaderEntries(fhi, extended_info);
+                        if (image_type == "CartaZarrImage") {
+                            RemoveRepeatedHeaderEntries(extended_info);
+                        }
                         use_image_for_entries = true;
                     } else {
                         message = error_string;
@@ -199,16 +205,34 @@ bool FileExtInfoLoader::FillFileInfoFromImage(CARTA::FileInfoExtended& extended_
                 }
 
                 AddDataTypeEntry(extended_info, data_type, equivalent_type);
+                if (const auto* zarr_image = dynamic_cast<const CartaZarrImage*>(image.get())) {
+                    if (const auto stored_type = zarr_image->StoredTypeName(); !stored_type.empty()) {
+                        auto& entries = *extended_info.mutable_computed_entries();
+                        auto entry = std::find_if(entries.begin(), entries.end(), [](const auto& e) { return e.name() == "Data type"; });
+                        if (entry != entries.end()) {
+                            entry->set_value(stored_type);
+                        }
+                    }
+                }
 
                 if (_loader->FindCoordinateAxes(message)) {
                     auto image_shape = _loader->GetShape();
                     auto axes = _loader->GetAxes();
                     casacore::Vector<casacore::String> axes_names;
+                    const auto* zarr_image = dynamic_cast<const CartaZarrImage*>(image.get());
+                    std::vector<StorageEntry> storage_entries;
+                    if (zarr_image) {
+                        storage_entries = zarr_image->GetStorageInfo();
+                    }
 
-                    AddShapeEntries(extended_info, image_shape, axes, axes_names);
+                    AddShapeEntries(extended_info, image_shape, axes, axes_names, storage_entries);
 
                     // Computed entries for rendered image axes, depth axis (may not be spectral), stokes axis
                     AddComputedEntries(extended_info, image.get(), axes, use_image_for_entries, is_history_beam);
+                    if (zarr_image) {
+                        // Notes go in the comments of the entries they are about
+                        AnnotateEntries(extended_info, zarr_image->Notes());
+                    }
                     info_ok = true;
                 }
             } else { // image failed
@@ -490,7 +514,7 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
         }
 
         // Fill HeaderEntry fields
-        CARTA::HeaderEntry* header_entry;
+        CARTA::HeaderEntry* header_entry(nullptr);
 
         switch (fkw->type()) {
             case casacore::FITS::NOVALUE:
@@ -565,7 +589,10 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
                 break;
             }
         }
-        header_entry->set_comment(fkw->comm());
+        // A card with no value, such as COMMENT, has no entry
+        if (header_entry) {
+            header_entry->set_comment(fkw->comm());
+        }
         fkw = fhi.kw.next(); // get next keyword
     }
 }
@@ -683,7 +710,7 @@ void FileExtInfoLoader::AddDataTypeEntry(
 }
 
 void FileExtInfoLoader::AddShapeEntries(CARTA::FileInfoExtended& extended_info, const casacore::IPosition& shape, const AxesInfo& axes,
-    casacore::Vector<casacore::String>& axes_names) {
+    casacore::Vector<casacore::String>& axes_names, const std::vector<StorageEntry>& storage_entries) {
     // Set fields/header entries for shape: dimensions, width, height, depth, stokes
     int num_dims(shape.size());
     DimsInfo dims(axes, shape);
@@ -737,6 +764,19 @@ void FileExtInfoLoader::AddShapeEntries(CARTA::FileInfoExtended& extended_info, 
             break;
     }
     Message::AddComputedEntry(extended_info, "Shape", shape_string);
+
+    // A chunk or shard shape is in the order of the image shape, so it gets the same axis labels
+    std::string axes_label;
+    for (int i = 0; i < num_dims && i < (int)axes_names.size(); ++i) {
+        axes_label += (i == 0 ? " (" : ", ") + std::string(axes_names[i]);
+    }
+    if (!axes_label.empty()) {
+        axes_label += ")";
+    }
+
+    for (const auto& entry : storage_entries) {
+        Message::AddComputedEntry(extended_info, entry.name, entry.is_shape ? entry.value + axes_label : entry.value);
+    }
 
     if (axes.spectral >= 0) {
         // header entry for number of channels
@@ -1462,7 +1502,8 @@ void FileExtInfoLoader::AddCoordRanges(
 
         // Convert to desired units
         spectral_coord.setWorldAxisUnits(spectral_units);
-        spectral_coord.setVelocity(velocity_units);
+        // Keep the image's velocity definition. setVelocity uses RADIO unless it is given one.
+        spectral_coord.setVelocity(velocity_units, spectral_coord.velocityDoppler());
 
         double start_pixel = 0;
         double end_pixel = image_shape[coord_system.spectralAxisNumber()] - 1;
@@ -1578,4 +1619,54 @@ bool FileExtInfoLoader::GetFITSHeader(std::shared_ptr<casacore::ImageInterface<f
     }
 
     return true;
+}
+
+namespace {
+
+bool StartsWith(const std::string& text, std::string_view prefix) {
+    return text.compare(0, prefix.size(), prefix) == 0;
+}
+
+// `name` is an entry name that AddShapeEntries or AddComputedEntries writes, for example "Pixel increment".
+bool EntryShowsTopic(const std::string& name, ZarrNoteTopic topic) {
+    switch (topic) {
+        case ZarrNoteTopic::reference_pixels:
+            return name == "Image reference pixels";
+        case ZarrNoteTopic::pixel_increment:
+            return name == "Pixel increment";
+        case ZarrNoteTopic::celestial_frame:
+            return name == "Celestial frame";
+        case ZarrNoteTopic::spectral_frame:
+            return name == "Spectral frame";
+        case ZarrNoteTopic::frequency:
+            return name == "Frequency range" || name == "Frequency";
+        case ZarrNoteTopic::beam:
+            return StartsWith(name, "Restoring beam") || StartsWith(name, "Median area beam");
+        default:
+            return false;
+    }
+}
+
+} // namespace
+
+void carta::RemoveRepeatedHeaderEntries(CARTA::FileInfoExtended& extended_info) {
+    std::unordered_set<std::string> names;
+    auto* entries = extended_info.mutable_header_entries();
+    auto repeated = std::remove_if(entries->begin(), entries->end(), [&](const auto& entry) { return !names.insert(entry.name()).second; });
+    entries->erase(repeated, entries->end());
+}
+
+void carta::AnnotateEntries(CARTA::FileInfoExtended& extended_info, const std::vector<ZarrNote>& notes) {
+    for (const auto& note : notes) {
+        for (auto& entry : *extended_info.mutable_computed_entries()) {
+            if (!EntryShowsTopic(entry.name(), note.topic)) {
+                continue;
+            }
+            const auto& comment = entry.comment();
+            if (comment.find(note.brief) != std::string::npos) {
+                continue; // already added by a note of the same kind
+            }
+            entry.set_comment(comment.empty() ? note.brief : comment + "; " + note.brief);
+        }
+    }
 }
