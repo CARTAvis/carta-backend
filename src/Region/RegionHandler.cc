@@ -1595,22 +1595,21 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             cache_results = cache->second.profiles;
         }
     }
-    if (!cache_results.empty()) {
-        bool all_stats_cached(true);
-        // Copy profiles to results map
-        for (auto& result : results) {
-            auto stats_type = result.first;
-            auto profile = cache_results.find(stats_type);
-            if (profile != cache_results.end()) {
-                results[stats_type] = profile->second;
-            } else {
-                all_stats_cached = false;
-            }
+    bool need_basic = false;
+    std::vector<CARTA::StatsType> extra_stats;
+    for (auto& [type, profile] : results) {
+        auto cached = cache_results.find(type);
+        if (cached != cache_results.end()) {
+            profile = cached->second;
+        } else if (std::find(_spectral_stats.begin(), _spectral_stats.end(), type) != _spectral_stats.end()) {
+            need_basic = true;
+        } else {
+            extra_stats.push_back(type);
         }
-        if (all_stats_cached) {
-            partial_results_callback(results, 1.0);
-            return true;
-        }
+    }
+    if (!need_basic && extra_stats.empty()) {
+        partial_results_callback(results, 1.0);
+        return true;
     }
 
     // Get 2D region with original image coordinate to check if inside image and whether to use loader.
@@ -1629,11 +1628,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     RegionState initial_region_state = region->GetRegionState();
 
     // Use loader swizzled data for efficiency
-    const bool has_extra_stats = std::any_of(required_stats.begin(), required_stats.end(),
-        [this](CARTA::StatsType type) { return std::find(_spectral_stats.begin(), _spectral_stats.end(), type) == _spectral_stats.end(); });
-    if (!has_extra_stats && frame->UseLoaderSpectralData(lc_region->shape())) {
-        // Use cursor spectral profile for point region
-        if (initial_region_state.type == CARTA::RegionType::POINT) {
+    float loader_fraction = 0.0f;
+    const bool point_region = initial_region_state.type == CARTA::RegionType::POINT;
+    if (need_basic && (!point_region || required_stats.size() == 1) && frame->UseLoaderSpectralData(lc_region->shape())) {
+        if (point_region) {
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
@@ -1675,6 +1673,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // Get mask; LCRegion for file id is cached
         casacore::ArrayLattice<casacore::Bool> mask = region->GetImageRegionMask(file_id);
         if (!mask.shape().empty()) {
+            // A mixed request completes only after both the loader and casacore finish.
+            loader_fraction = extra_stats.empty() ? 1.0f : 0.5f;
             // start the timer
             auto t_start = std::chrono::high_resolution_clock::now();
             auto t_latest = t_start;
@@ -1732,39 +1732,29 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     t_latest = t_end;
 
                     // send partial result
-                    partial_results_callback(results, progress);
+                    partial_results_callback(results, progress * loader_fraction);
                 }
             }
 
-            spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
-            return true;
+            if (extra_stats.empty()) {
+                spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
+                return true;
+            }
+            need_basic = false;
+            progress = 0.0f;
         }
     } // end loader swizzled data
 
-    // Cache basic profiles together, but calculate robust profiles only on demand.
-    auto stats_to_calculate = _spectral_stats;
+    // Only populate the basic cache when a missing basic profile needs casacore.
+    std::vector<CARTA::StatsType> stats_to_calculate;
+    if (need_basic) {
+        std::copy_if(_spectral_stats.begin(), _spectral_stats.end(), std::back_inserter(stats_to_calculate),
+            [&cache_results](CARTA::StatsType type) { return !cache_results.count(type); });
+    }
+    // Robust statistics of computed Stokes must use the derived pixels.
     if (!Stokes::IsComputed(stokes_index)) {
-        for (auto stat : required_stats) {
-            if (std::find(stats_to_calculate.begin(), stats_to_calculate.end(), stat) == stats_to_calculate.end()) {
-                stats_to_calculate.push_back(stat);
-            }
-        }
-    }
-    stats_to_calculate.erase(std::remove_if(stats_to_calculate.begin(), stats_to_calculate.end(),
-                                 [&cache_results](CARTA::StatsType type) { return cache_results.count(type); }),
-        stats_to_calculate.end());
-    for (const auto& stat : stats_to_calculate) {
-        cache_results[stat] = init_spectral;
-    }
-
-    // Calculate and cache profiles
-    std::vector<CARTA::StatsType> computed_stokes_extra_stats;
-    if (Stokes::IsComputed(stokes_index)) {
-        std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(computed_stokes_extra_stats),
-            [this, &cache_results](CARTA::StatsType type) {
-                return std::find(_spectral_stats.begin(), _spectral_stats.end(), type) == _spectral_stats.end() &&
-                       !cache_results.count(type);
-            });
+        stats_to_calculate.insert(stats_to_calculate.end(), extra_stats.begin(), extra_stats.end());
+        extra_stats.clear();
     }
     size_t start_z(z_range.from), count(0), end_z(0), profile_start(0);
     int delta_z = INIT_DELTA_Z;        // the increment of z for each step
@@ -1814,7 +1804,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             }
         }
 
-        if (!computed_stokes_extra_stats.empty()) {
+        if (!extra_stats.empty()) {
             StokesSource computed_source(stokes_index, partial_z_range);
             auto computed_lc_region =
                 region->GetLCRegion(file_id, frame->CoordinateSystem(computed_source), frame->ImageShape(computed_source), computed_source);
@@ -1824,7 +1814,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             }
             StokesRegion computed_region(computed_source, computed_image_region);
             ProfilesMap computed_profiles;
-            if (!frame->GetRegionStats(computed_region, computed_stokes_extra_stats, true, computed_profiles)) {
+            if (!frame->GetRegionStats(computed_region, extra_stats, true, computed_profiles)) {
                 return false;
             }
             for (const auto& [type, values] : computed_profiles) {
@@ -1844,7 +1834,6 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 memcpy(&results[stats_type][profile_start], &stats_data[0], stats_data.size() * sizeof(double));
             }
             if (!cache_results.count(stats_type)) {
-                // The shared calculator also returns the other quantiles for caching.
                 cache_results[stats_type] = init_spectral;
             }
             memcpy(&cache_results[stats_type][profile_start], &stats_data[0], stats_data.size() * sizeof(double));
@@ -1888,7 +1877,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // send partial result by the callback function
         if (dt_partial_profile > TARGET_PARTIAL_REGION_TIME || progress >= 1.0) {
             t_partial_profile_start = std::chrono::high_resolution_clock::now();
-            partial_results_callback(results, progress);
+            partial_results_callback(results, loader_fraction + (1.0f - loader_fraction) * progress);
             if (progress >= 1.0) {
                 std::lock_guard<std::mutex> guard(_spectral_mutex);
                 auto& cached_profiles = _spectral_cache[cache_id].profiles;

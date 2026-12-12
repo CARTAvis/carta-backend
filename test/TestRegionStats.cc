@@ -13,6 +13,7 @@
 #include <thread>
 
 #include "CommonTestUtilities.h"
+#include "ExpectedStatistics.h"
 #include "ImageData/FileLoader.h"
 #include "ImageStats/StatsCalculator.h"
 #include "Region/Region.h"
@@ -76,6 +77,18 @@ public:
         return region_handler.SetRegion(region_id, region_state, csys);
     }
 
+    static void CheckRobustStatistics(const CARTA::RegionStatsData& data, const std::vector<float>& pixels) {
+        auto expected = ExpectedStatistics(pixels);
+        for (const auto& stat : data.statistics()) {
+            auto it = expected.find(stat.stats_type());
+            if (it != expected.end()) {
+                EXPECT_NEAR(stat.value(), it->second, 1e-7) << CARTA::StatsType_Name(stat.stats_type());
+                expected.erase(it);
+            }
+        }
+        EXPECT_TRUE(expected.empty());
+    }
+
     static bool RegionStats(const std::string& image_path, const std::vector<float>& endpoints, CARTA::RegionStatsData& region_stats,
         bool is_annotation = false) {
         auto loader = carta::FileLoader::GetLoader(image_path);
@@ -124,15 +137,7 @@ TEST_F(RegionStatsTest, TestFitsRegionStats) {
     double expected_mean = expected_sum / image_data.size();
     double expected_min = *std::min_element(image_data.begin(), image_data.end());
     double expected_max = *std::max_element(image_data.begin(), image_data.end());
-    std::sort(image_data.begin(), image_data.end());
-    double expected_median = (image_data[7] + image_data[8]) / 2.0;
-    double expected_q1 = image_data[3];
-    double expected_q3 = image_data[11];
-    std::vector<double> absolute_deviations;
-    std::transform(image_data.begin(), image_data.end(), std::back_inserter(absolute_deviations),
-        [expected_median](double value) { return std::abs(value - expected_median); });
-    std::sort(absolute_deviations.begin(), absolute_deviations.end());
-    double expected_mad = (absolute_deviations[7] + absolute_deviations[8]) / 2.0;
+    CheckRobustStatistics(stats_data, image_data);
 
     // Check some stats
     for (size_t i = 0; i < stats_data.statistics_size(); ++i) {
@@ -146,18 +151,32 @@ TEST_F(RegionStatsTest, TestFitsRegionStats) {
             ASSERT_DOUBLE_EQ(stats_data.statistics(i).value(), expected_min);
         } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::Max) {
             ASSERT_DOUBLE_EQ(stats_data.statistics(i).value(), expected_max);
-        } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::Median) {
-            ASSERT_NEAR(stats_data.statistics(i).value(), expected_median, 1e-7);
-        } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::MedAbsDevMed) {
-            ASSERT_NEAR(stats_data.statistics(i).value(), expected_mad, 1e-7);
-        } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::Quartile) {
-            ASSERT_NEAR(stats_data.statistics(i).value(), expected_q3 - expected_q1, 1e-7);
-        } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::Q1) {
-            ASSERT_NEAR(stats_data.statistics(i).value(), expected_q1, 1e-7);
-        } else if (stats_data.statistics(i).stats_type() == CARTA::StatsType::Q3) {
-            ASSERT_NEAR(stats_data.statistics(i).value(), expected_q3, 1e-7);
         }
     }
+}
+
+TEST_F(RegionStatsTest, TestRegionStatisticsAfterBasicRequest) {
+    auto path = FitsImages() / "noise_3d.fits";
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(path), "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+    CARTA::RegionStatsData data;
+    auto receive = [&](CARTA::RegionStatsData response) { data = response; };
+    CARTA::SetStatsRequirements_StatsConfig basic;
+    basic.add_stats_types(CARTA::StatsType::Mean);
+    ASSERT_TRUE(handler.SetStatsRequirements(region_id, 0, frame, {basic}));
+    ASSERT_TRUE(handler.FillRegionStatsData(receive, region_id, 0));
+    ASSERT_EQ(data.statistics_size(), 1);
+    const double mean = data.statistics(0).value();
+
+    auto request = SetStatsRequirements(0, region_id);
+    ASSERT_TRUE(handler.SetStatsRequirements(region_id, 0, frame, {request.stats_configs(0)}));
+    ASSERT_TRUE(handler.FillRegionStatsData(receive, region_id, 0));
+    ASSERT_EQ(data.statistics_size(), request.stats_configs(0).stats_types_size());
+    ASSERT_EQ(data.statistics(2).stats_type(), CARTA::StatsType::Mean);
+    EXPECT_DOUBLE_EQ(data.statistics(2).value(), mean);
+    CheckRobustStatistics(data, FitsDataReader(path).ReadRegion({1, 1, 0}, {5, 5, 1}));
 }
 
 TEST_F(RegionStatsTest, TestRapidStatisticsRequestsProcessedInArrivalOrder) {
@@ -275,22 +294,7 @@ TEST_F(RegionStatsTest, TestFitsImageStatsRecalculateMissingStatistics) {
     CARTA::RegionStatsData stats_data;
     ASSERT_TRUE(frame->FillRegionStatsData([&stats_data](CARTA::RegionStatsData data) { stats_data = data; }, IMAGE_REGION_ID, 0));
 
-    int robust_stats_count = 0;
-    for (const auto& statistic : stats_data.statistics()) {
-        switch (statistic.stats_type()) {
-            case CARTA::StatsType::Median:
-            case CARTA::StatsType::MedAbsDevMed:
-            case CARTA::StatsType::Quartile:
-            case CARTA::StatsType::Q1:
-            case CARTA::StatsType::Q3:
-                ASSERT_TRUE(std::isfinite(statistic.value()));
-                ++robust_stats_count;
-                break;
-            default:
-                break;
-        }
-    }
-    ASSERT_EQ(robust_stats_count, 5);
+    CheckRobustStatistics(stats_data, FitsDataReader(image_path).ReadXY());
 }
 
 TEST_F(RegionStatsTest, TestHdf5ImageStatsRecalculateMissingStatistics) {
@@ -322,22 +326,7 @@ TEST_F(RegionStatsTest, TestHdf5ImageStatsRecalculateMissingStatistics) {
     EXPECT_DOUBLE_EQ(mean_stat->value(), cached_mean);
     EXPECT_DOUBLE_EQ(frame->_image_stats.begin()->second.at(CARTA::StatsType::Mean), cached_mean);
 
-    int robust_stats_count = 0;
-    for (const auto& statistic : stats_data.statistics()) {
-        switch (statistic.stats_type()) {
-            case CARTA::StatsType::Median:
-            case CARTA::StatsType::MedAbsDevMed:
-            case CARTA::StatsType::Quartile:
-            case CARTA::StatsType::Q1:
-            case CARTA::StatsType::Q3:
-                ASSERT_TRUE(std::isfinite(statistic.value()));
-                ++robust_stats_count;
-                break;
-            default:
-                break;
-        }
-    }
-    ASSERT_EQ(robust_stats_count, 5);
+    CheckRobustStatistics(stats_data, Hdf5DataReader(image_path).ReadXY());
 }
 
 TEST_F(RegionStatsTest, TestHdf5FluxDensityUsesPrecomputedStatistics) {

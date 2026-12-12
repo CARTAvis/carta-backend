@@ -12,7 +12,9 @@
 #include <cmath>
 
 #include "CommonTestUtilities.h"
+#include "ExpectedStatistics.h"
 #include "ImageData/FileLoader.h"
+#include "ImageData/Hdf5Loader.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
 #include "src/Frame/Frame.h"
@@ -143,9 +145,66 @@ TEST_F(RegionSpectralProfileTest, TestPolygonSpectralProfile) {
     }
 }
 
+TEST_F(RegionSpectralProfileTest, TestMixedProfilesKeepBasicStatisticsOnLoader) {
+    class TrackingLoader : public Hdf5Loader {
+    public:
+        using Hdf5Loader::Hdf5Loader;
+        bool used = false;
+        bool GetRegionSpectralData(int id, const AxisRange& range, int stokes, const casacore::ArrayLattice<bool>& mask,
+            const casacore::IPosition& origin, std::mutex& mutex, std::map<CARTA::StatsType, std::vector<double>>& results,
+            float& progress) override {
+            used = true;
+            return Hdf5Loader::GetRegionSpectralData(id, range, stokes, mask, origin, mutex, results, progress);
+        }
+    };
+    auto loader = std::make_shared<TrackingLoader>(Hdf5Images() / "10x10x10.hdf5");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 3, 3, 3, 3, 0}, frame->CoordinateSystem(), false));
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    CARTA::SpectralProfileData data;
+    auto receive = [&](CARTA::SpectralProfileData response) {
+        EXPECT_LT(data.progress(), 1.0f);
+        EXPECT_GE(response.progress(), data.progress());
+        data = response;
+    };
+    config.add_stats_types(CARTA::StatsType::MedAbsDevMed);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+    ASSERT_TRUE(handler.FillSpectralProfileData(receive, region_id, 0, false));
+    EXPECT_FALSE(loader->used);
+    EXPECT_EQ(data.progress(), 1.0f);
+
+    data.Clear();
+    config.add_stats_types(CARTA::StatsType::Median);
+    config.add_stats_types(CARTA::StatsType::Mean);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+    ASSERT_TRUE(handler.FillSpectralProfileData(receive, region_id, 0, false));
+    EXPECT_EQ(data.progress(), 1.0f);
+    EXPECT_TRUE(loader->used);
+    ASSERT_EQ(data.profiles_size(), 2);
+    auto pixels = Hdf5DataReader(Hdf5Images() / "10x10x10.hdf5").ReadRegion({0, 0, 0, 0}, {4, 4, 1, 1});
+    EXPECT_DOUBLE_EQ(GetSpectralProfileValues<double>(data.profiles(0)).at(0), ExpectedStatistics(pixels).at(CARTA::StatsType::Median));
+    EXPECT_NEAR(GetSpectralProfileValues<double>(data.profiles(1)).at(0), std::accumulate(pixels.begin(), pixels.end(), 0.0) / 16, 1e-6);
+
+    data.Clear();
+    loader->used = false;
+    config.add_stats_types(CARTA::StatsType::FluxDensity);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+    ASSERT_TRUE(handler.FillSpectralProfileData(receive, region_id, 0, false));
+    EXPECT_TRUE(loader->used);
+}
+
 TEST_F(RegionSpectralProfileTest, TestExtraStatisticsAfterBasicProfile) {
     for (const auto& image_path : {FitsImages() / "noise_3d.fits", Hdf5Images() / "10x10x10.hdf5"}) {
         SCOPED_TRACE(image_path.string());
+        std::shared_ptr<DataReader> reader;
+        if (image_path.extension() == ".fits") {
+            reader = std::make_shared<FitsDataReader>(image_path);
+        } else {
+            reader = std::make_shared<Hdf5DataReader>(image_path);
+        }
         auto loader = FileLoader::GetLoader(image_path);
         auto frame = std::make_shared<Frame>(0, loader, "0");
         carta::RegionHandler handler;
@@ -170,8 +229,9 @@ TEST_F(RegionSpectralProfileTest, TestExtraStatisticsAfterBasicProfile) {
                     found = true;
                     auto values = GetSpectralProfileValues<double>(profile);
                     ASSERT_EQ(values.size(), frame->Depth());
-                    for (auto value : values) {
-                        EXPECT_TRUE(std::isfinite(value));
+                    for (hsize_t z = 0; z < values.size(); ++z) {
+                        auto pixels = reader->ReadRegion({0, 0, z, 0}, {4, 4, z + 1, 1});
+                        EXPECT_NEAR(values[z], ExpectedStatistics(pixels).at(type), 1e-7) << "channel " << z;
                     }
                 }
             }
