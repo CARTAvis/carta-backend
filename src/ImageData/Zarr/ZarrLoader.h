@@ -17,6 +17,7 @@
 #include "../FileLoader.h"
 #include "../RegionSpectralPace.h"
 #include "Util/Image.h"
+#include "ZarrStores.h"
 
 namespace carta {
 
@@ -27,7 +28,7 @@ bool SpectrumKeepsItsChunks(
 
 class ZarrLoader : public FileLoader {
 public:
-    explicit ZarrLoader(const std::string& filename);
+    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::display);
 
     // Reads the spectrum of one pixel. Returns false for several pixels, for a pixel or stokes outside the image,
     // and for a failed or stopped read.
@@ -51,6 +52,7 @@ protected:
 private:
     // How far the profile of each region has got
     RegionSpectralPaces _region_spectral_paces;
+    ZarrUse _use;
 };
 
 } // namespace carta

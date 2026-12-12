@@ -18,6 +18,7 @@
 #include <casacore/lattices/Lattices/TiledShape.h>
 
 #include "ZarrCasacore.h"
+#include "ZarrStores.h"
 
 namespace carta {
 
@@ -35,7 +36,7 @@ struct StorageEntry {
 // spectral, polarization. A time axis is only accepted with a single time.
 class CartaZarrImage : public casacore::ImageInterface<float> {
 public:
-    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {});
+    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {}, ZarrUse use = ZarrUse::display);
     CartaZarrImage(const CartaZarrImage& other) = default;
 
     casacore::String imageType() const override;
@@ -63,7 +64,7 @@ public:
     const carta::zarr::Image& ZarrImage() const {
         return *_zarr_image;
     }
-    // The shared context the image reads through
+    // The shared context the image reads through. Only an image opened for ZarrUse::display has one.
     const carta::zarr::Context& SharedContext() const {
         return *_zarr_context;
     }
@@ -114,7 +115,7 @@ private:
     mutable MaskCache _mask_cache;
 
     std::string _filename;
-    // Keeps the shared context and its cache while the image or a copy of it is open
+    // Keeps the shared context and its cache while the image or a copy of it is open. Null for ZarrUse::file_info.
     std::shared_ptr<const carta::zarr::Context> _zarr_context;
     std::optional<carta::zarr::Image> _zarr_image;
     // CARTA's four axes in CARTA's order; see CartaShape in ZarrStores.h
