@@ -103,8 +103,11 @@ The backend build depends on the following libraries (this is not an exhaustive 
 * [libuuid](https://linux.die.net/man/3/libuuid) for generating auth tokens (if not using external authentication).
 * [cfitsio](https://heasarc.gsfc.nasa.gov/fitsio/) library for I/O with FITS format data files.
 * [wcslib](https://www.gnu.org/software/gnuastro/manual/html_node/WCSLIB.html) library to handle world coordinate system.
+* [carta-zarr](https://github.com/CARTAvis/carta-zarr) 0.5 for reading XRADIO images stored as Zarr, as XRADIO 1.2.5 and later write them (XRADIO image schema 0.0.2 and 0.0.3).
 
 We recommend using our [Dockerfiles](Dockerfiles) as a guideline for installing these dependencies on RPM-based and Debian-based distributions. We provide packaged versions of dependencies missing from officially supported distributions.
+
+carta-zarr is not packaged yet, and the Dockerfiles do not install it. Build and install it from source as its [README](https://github.com/CARTAvis/carta-zarr#readme) describes. CMake looks for it in `/opt/carta-zarr` and in its standard search paths. If you install it elsewhere, pass its install prefix to CMake with `-DCARTA_ZARR_ROOT=<prefix>`.
 
 [^1]: If you build `zfp` from source, enable AVX extensions for the best performance.
 
