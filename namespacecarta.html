@@ -477,6 +477,9 @@ Functions</h2></td></tr>
 <tr class="memitem:abb062a6fb38ecb29210058e4e4417b7b" id="r_abb062a6fb38ecb29210058e4e4417b7b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b">ComputeFluxDensity</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, casacore::ImageStatistics&lt; float &gt; image_stats, std::vector&lt; double &gt; &amp;result)</td></tr>
 <tr class="memdesc:abb062a6fb38ecb29210058e4e4417b7b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate flux density statistics for an image or a region applied to an image.  <br /></td></tr>
 <tr class="separator:abb062a6fb38ecb29210058e4e4417b7b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a31330cc493c53bb9ffa774f01ca4d2bb" id="r_a31330cc493c53bb9ffa774f01ca4d2bb"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb">ComputeFluxDensityFromSum</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, const std::vector&lt; double &gt; &amp;npts, const std::vector&lt; double &gt; &amp;sums, std::vector&lt; double &gt; &amp;result)</td></tr>
+<tr class="memdesc:a31330cc493c53bb9ffa774f01ca4d2bb"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate flux density from cached pixel counts and sums without reading image pixels.  <br /></td></tr>
+<tr class="separator:a31330cc493c53bb9ffa774f01ca4d2bb"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:afbe104284c8edb9ca1a642e22e573707" id="r_afbe104284c8edb9ca1a642e22e573707"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#afbe104284c8edb9ca1a642e22e573707">GetBeamArea</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, int channel, const casacore::String unit, double &amp;beam_area)</td></tr>
 <tr class="memdesc:afbe104284c8edb9ca1a642e22e573707"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the area of the beam in the given unit for an image or a region applied to an image.  <br /></td></tr>
 <tr class="separator:afbe104284c8edb9ca1a642e22e573707"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -1201,7 +1204,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad170096e224b353fb6640af99aa07cd2_cgraph.svg" width="628" height="86"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad170096e224b353fb6640af99aa07cd2_cgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -1485,12 +1488,74 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_cgraph.svg" width="414" height="36"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_cgraph.svg" width="662" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_icgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="a31330cc493c53bb9ffa774f01ca4d2bb" name="a31330cc493c53bb9ffa774f01ca4d2bb"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a31330cc493c53bb9ffa774f01ca4d2bb">&#9670;&#160;</a></span>ComputeFluxDensityFromSum()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool carta::ComputeFluxDensityFromSum </td>
+          <td>(</td>
+          <td class="paramtype">const casacore::ImageInterface&lt; float &gt; &amp;&#160;</td>
+          <td class="paramname"><em>image</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; double &gt; &amp;&#160;</td>
+          <td class="paramname"><em>npts</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; double &gt; &amp;&#160;</td>
+          <td class="paramname"><em>sums</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::vector&lt; double &gt; &amp;&#160;</td>
+          <td class="paramname"><em>result</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Calculate flux density from cached pixel counts and sums without reading image pixels. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">image</td><td>The image or channel subimage providing units, coordinates, and beam metadata </td></tr>
+    <tr><td class="paramname">npts</td><td>Valid pixel count per plane </td></tr>
+    <tr><td class="paramname">sums</td><td>Pixel sum per plane </td></tr>
+    <tr><td class="paramname">result</td><td>Flux density per plane </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Whether the image metadata supports the conversion </dd></dl>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_cgraph.svg" width="414" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_icgraph.svg" width="100%" height="442"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1784,7 +1849,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_afbe104284c8edb9ca1a642e22e573707_icgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_afbe104284c8edb9ca1a642e22e573707_icgraph.svg" width="100%" height="442"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>

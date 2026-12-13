@@ -159,6 +159,7 @@ var namespacecarta =
     [ "Compress", "namespacecarta.html#a10f0d86089ef00182ca768e7971e1657", null ],
     [ "Compress", "namespacecarta.html#ab893c6b5f03810d00b2d92e29bb9b545", null ],
     [ "ComputeFluxDensity", "namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b", null ],
+    [ "ComputeFluxDensityFromSum", "namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb", null ],
     [ "ConvertPointToPixels", "namespacecarta.html#a5481d549c8ec66987dbc3efac8c96677", null ],
     [ "Decompress", "namespacecarta.html#a749005ecb48d6c06c1214277a719ae7f", null ],
     [ "EncodeIntegers", "namespacecarta.html#ae0d37b236270de77bb23613108e10258", null ],

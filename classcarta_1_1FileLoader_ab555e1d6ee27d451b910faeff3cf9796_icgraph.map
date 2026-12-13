@@ -1,13 +1,7 @@
 <map id="carta::FileLoader::ImageUpdated" name="carta::FileLoader::ImageUpdated">
-<area shape="rect" id="Node000001" title=" " alt="" coords="637,69,776,109"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1FileLoader.html#a5101515d2dff6f6621b23699c5c7b3bf" title=" " alt="" coords="427,37,589,77"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="624,79,589,73,590,68,624,73"/>
-<area shape="rect" id="Node000006" href="$classcarta_1_1FileLoader.html#a93a405a4a9693d24f7f091a237ef476f" title=" " alt="" coords="439,101,577,141"/>
-<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="624,105,578,113,577,108,624,100"/>
-<area shape="rect" id="Node000003" href="$classcarta_1_1FileLoader.html#afad62acd2ff74fdef47e6a31500fe070" title=" " alt="" coords="228,37,379,77"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="413,60,379,60,379,55,413,55"/>
-<area shape="rect" id="Node000004" href="$classcarta_1_1Hdf5Loader.html#a02aa1004502395ca555a03247e88e284" title=" " alt="" coords="5,5,180,45"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="214,46,180,41,180,36,214,41"/>
-<area shape="rect" id="Node000005" href="$classcarta_1_1FileLoader.html#a4577664e7e2107a923c02da856c93b8d" title=" " alt="" coords="23,69,162,109"/>
-<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="215,73,163,81,162,76,214,68"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="216,37,355,77"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1FileLoader.html#a5101515d2dff6f6621b23699c5c7b3bf" title=" " alt="" coords="5,5,168,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="202,47,168,41,168,36,203,41"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1FileLoader.html#a93a405a4a9693d24f7f091a237ef476f" title=" " alt="" coords="17,69,156,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="203,73,157,81,156,76,202,68"/>
 </map>

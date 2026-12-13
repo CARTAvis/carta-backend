@@ -1,0 +1,21 @@
+<map id="carta::FileLoader::FluxDensityFactor" name="carta::FileLoader::FluxDensityFactor">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,37,144,77"/>
+<area shape="rect" id="Node000002" href="$namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="192,5,392,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="144,44,178,39,179,45,145,50"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1FileLoader.html#ad006f05ccd020be05834212598e3a38b" title=" " alt="" coords="223,69,361,109"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="145,65,209,74,208,80,144,70"/>
+<area shape="rect" id="Node000003" href="$namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="440,13,595,38"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="392,23,426,23,426,28,392,28"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1FileLoader.html#a1ec9887a1de28cd550d9ebe22f016976" title=" " alt="" coords="441,65,593,105"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="361,85,427,84,428,90,361,91"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1FileLoader.html#a5d91045ea868fea755a7be026806cea0" title=" " alt="" coords="448,129,587,169"/>
+<area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="362,105,435,125,434,130,361,110"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1FileLoader.html#ad372c5af25778bf6f0621b587e1f9c78" title=" " alt="" coords="643,100,781,140"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="586,136,629,130,630,135,587,142"/>
+<area shape="rect" id="Node000008" href="$Casacore_8cc.html#a8733accb41db0f83703779c667ae852e" title="Normalizes a given unit string to conform to standard Casacore unit conventions (case&#45;sensitive)." alt="" coords="654,165,770,190"/>
+<area shape="poly" id="edge7_Node000006_Node000008" title=" " alt="" coords="587,157,640,164,639,170,587,162"/>
+<area shape="rect" id="Node000009" href="$Casacore_8cc.html#af1417964e00800b515ec0913adaa1957" title="Check if input unit string is in the format used by the GILDAS CLASS software." alt="" coords="829,165,931,190"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="770,175,815,175,815,180,770,180"/>
+<area shape="rect" id="Node000010" href="$Casacore_8cc.html#a8bd36af5b1f82b7ccee35f089787ec99" title=" " alt="" coords="979,165,1100,190"/>
+<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="931,175,965,175,965,180,931,180"/>
+</map>

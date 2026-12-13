@@ -48,7 +48,7 @@
 <script type="application/ecmascript">
 var viewWidth = 751;
 var viewHeight = 422;
-var sectionId = 'dynsection-28';
+var sectionId = 'dynsection-27';
 </script>
 <script type="application/ecmascript" xlink:href="svg.min.js"/>
 <svg id="graph" class="graph">
@@ -86,10 +86,10 @@ var sectionId = 'dynsection-28';
 <!-- Node3 -->
 <g id="Node000003" class="node">
 <title>Node3</title>
-<g id="a_Node000003"><a xlink:href="classcarta_1_1FileLoader.html#afad62acd2ff74fdef47e6a31500fe070" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="439.5,-390 326.5,-390 326.5,-360 439.5,-360 439.5,-390"/>
-<text text-anchor="start" x="334.5" y="-378" font-family="Helvetica,sans-Serif" font-size="10.00">carta::FileLoader::</text>
-<text text-anchor="middle" x="383" y="-367" font-family="Helvetica,sans-Serif" font-size="10.00">CalculateBeamArea</text>
+<g id="a_Node000003"><a xlink:href="classcarta_1_1FileLoader.html#aeabb6667eeb75a8e344915b498458c59" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="435,-390 331,-390 331,-360 435,-360 435,-390"/>
+<text text-anchor="start" x="339" y="-378" font-family="Helvetica,sans-Serif" font-size="10.00">carta::FileLoader::</text>
+<text text-anchor="middle" x="383" y="-367" font-family="Helvetica,sans-Serif" font-size="10.00">FluxDensityFactor</text>
 </a>
 </g>
 </g>
@@ -97,7 +97,7 @@ var sectionId = 'dynsection-28';
 <g id="edge2_Node000002_Node000003" class="edge">
 <title>Node2&#45;&gt;Node3</title>
 <g id="a_edge2_Node000002_Node000003"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M531.13,-231.93C518.53,-263.88 492.52,-318.97 453,-351 448.76,-354.43 444,-357.39 439.01,-359.93"/>
+<path fill="none" stroke="#63b8ff" d="M531.13,-231.93C518.53,-263.88 492.52,-318.97 453,-351 447.68,-355.31 441.53,-358.87 435.15,-361.81"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="534.46,-233.01 534.74,-222.42 527.92,-230.52 534.46,-233.01"/>
 </a>
 </g>
@@ -249,8 +249,8 @@ var sectionId = 'dynsection-28';
 <g id="edge3_Node000003_Node000004" class="edge">
 <title>Node3&#45;&gt;Node4</title>
 <g id="a_edge3_Node000003_Node000004"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M316.36,-384.29C303.52,-386.11 290.07,-388.02 277.26,-389.83"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="317.09,-387.73 326.5,-382.86 316.11,-380.8 317.09,-387.73"/>
+<path fill="none" stroke="#63b8ff" d="M320.59,-383.69C306.47,-385.69 291.41,-387.83 277.15,-389.85"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="321.27,-387.13 330.68,-382.27 320.29,-380.2 321.27,-387.13"/>
 </a>
 </g>
 </g>
@@ -268,8 +268,8 @@ var sectionId = 'dynsection-28';
 <g id="edge4_Node000003_Node000005" class="edge">
 <title>Node3&#45;&gt;Node5</title>
 <g id="a_edge4_Node000003_Node000005"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M316.34,-365.7C298.82,-363.22 280.14,-360.58 263.54,-358.23"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="316.11,-369.2 326.5,-367.14 317.09,-362.27 316.11,-369.2"/>
+<path fill="none" stroke="#63b8ff" d="M320.77,-366.33C302.03,-363.68 281.63,-360.79 263.64,-358.24"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="320.29,-369.8 330.68,-367.73 321.27,-362.87 320.29,-369.8"/>
 </a>
 </g>
 </g>

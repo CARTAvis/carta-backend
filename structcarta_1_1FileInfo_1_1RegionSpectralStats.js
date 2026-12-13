@@ -1,7 +1,7 @@
 var structcarta_1_1FileInfo_1_1RegionSpectralStats =
 [
     [ "RegionSpectralStats", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a89fb53880d5daaf62ac797a647f669e5", null ],
-    [ "RegionSpectralStats", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#ae65cb18df6b1e37dda9670cbd021d4bf", null ],
+    [ "RegionSpectralStats", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a77ffbcd64c83d86bddebc41f336d1057", null ],
     [ "IsCompleted", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a66525d6fee5e36c683768d6d965d9e08", null ],
     [ "IsValid", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a9184856136b09f591228dfb288f34a5f", null ],
     [ "completed", "structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a925f5b17532b45ef5f2996be0b9c5345", null ],

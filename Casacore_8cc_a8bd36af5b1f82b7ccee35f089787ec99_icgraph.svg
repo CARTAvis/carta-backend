@@ -721,10 +721,10 @@ var sectionId = 'dynsection-15';
 <!-- Node32 -->
 <g id="Node000032" class="node">
 <title>Node32</title>
-<g id="a_Node000032"><a xlink:href="classcarta_1_1FileLoader.html#afad62acd2ff74fdef47e6a31500fe070" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="1428.5,-270 1315.5,-270 1315.5,-240 1428.5,-240 1428.5,-270"/>
-<text text-anchor="start" x="1323.5" y="-258" font-family="Helvetica,sans-Serif" font-size="10.00">carta::FileLoader::</text>
-<text text-anchor="middle" x="1372" y="-247" font-family="Helvetica,sans-Serif" font-size="10.00">CalculateBeamArea</text>
+<g id="a_Node000032"><a xlink:href="classcarta_1_1FileLoader.html#aeabb6667eeb75a8e344915b498458c59" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="1424,-270 1320,-270 1320,-240 1424,-240 1424,-270"/>
+<text text-anchor="start" x="1328" y="-258" font-family="Helvetica,sans-Serif" font-size="10.00">carta::FileLoader::</text>
+<text text-anchor="middle" x="1372" y="-247" font-family="Helvetica,sans-Serif" font-size="10.00">FluxDensityFactor</text>
 </a>
 </g>
 </g>
@@ -732,7 +732,7 @@ var sectionId = 'dynsection-15';
 <g id="edge39_Node000031_Node000032" class="edge">
 <title>Node31&#45;&gt;Node32</title>
 <g id="a_edge39_Node000031_Node000032"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M1482.32,-224.13C1464.03,-229.3 1444.1,-234.92 1426.33,-239.94"/>
+<path fill="none" stroke="#63b8ff" d="M1482.25,-224.15C1463.27,-229.51 1442.53,-235.37 1424.26,-240.53"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="1483.32,-227.49 1491.99,-221.4 1481.42,-220.75 1483.32,-227.49"/>
 </a>
 </g>
@@ -884,8 +884,8 @@ var sectionId = 'dynsection-15';
 <g id="edge40_Node000032_Node000033" class="edge">
 <title>Node32&#45;&gt;Node33</title>
 <g id="a_edge40_Node000032_Node000033"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M1305.1,-255C1292.15,-255 1278.56,-255 1265.65,-255"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="1305.34,-258.5 1315.34,-255 1305.34,-251.5 1305.34,-258.5"/>
+<path fill="none" stroke="#63b8ff" d="M1309.74,-255C1295.38,-255 1280.04,-255 1265.55,-255"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="1309.99,-258.5 1319.99,-255 1309.99,-251.5 1309.99,-258.5"/>
 </a>
 </g>
 </g>
@@ -903,8 +903,8 @@ var sectionId = 'dynsection-15';
 <g id="edge41_Node000032_Node000034" class="edge">
 <title>Node32&#45;&gt;Node34</title>
 <g id="a_edge41_Node000032_Node000034"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M1307.92,-237.19C1289.53,-232 1269.66,-226.39 1252.1,-221.43"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="1307.1,-240.6 1317.68,-239.94 1309,-233.86 1307.1,-240.6"/>
+<path fill="none" stroke="#63b8ff" d="M1310.25,-237.85C1291.27,-232.49 1270.53,-226.63 1252.26,-221.47"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="1309.42,-241.25 1319.99,-240.6 1311.32,-234.51 1309.42,-241.25"/>
 </a>
 </g>
 </g>

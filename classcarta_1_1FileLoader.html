@@ -236,8 +236,8 @@ Protected Member Functions</h2></td></tr>
 <tr class="separator:afdd8cff4d25da29318d5c793c5f0f373"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a4fadf35c964777024ad46e991944c2fb" id="r_a4fadf35c964777024ad46e991944c2fb"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#a4fadf35c964777024ad46e991944c2fb">LoadStats3DPercent</a> ()</td></tr>
 <tr class="separator:a4fadf35c964777024ad46e991944c2fb"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afad62acd2ff74fdef47e6a31500fe070" id="r_afad62acd2ff74fdef47e6a31500fe070"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#afad62acd2ff74fdef47e6a31500fe070">CalculateBeamArea</a> ()</td></tr>
-<tr class="separator:afad62acd2ff74fdef47e6a31500fe070"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aeabb6667eeb75a8e344915b498458c59" id="r_aeabb6667eeb75a8e344915b498458c59"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#aeabb6667eeb75a8e344915b498458c59">FluxDensityFactor</a> ()</td></tr>
+<tr class="separator:aeabb6667eeb75a8e344915b498458c59"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad372c5af25778bf6f0621b587e1f9c78" id="r_ad372c5af25778bf6f0621b587e1f9c78"><td class="memItemLeft" align="right" valign="top">virtual void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#ad372c5af25778bf6f0621b587e1f9c78">AllocateImage</a> (const std::string &amp;hdu)=0</td></tr>
 <tr class="separator:ad372c5af25778bf6f0621b587e1f9c78"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -297,6 +297,10 @@ Protected Attributes</h2></td></tr>
 <tr class="separator:a0f6de86a5603526e1d1258301997d403"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:affcdbaf30e60ffcd820449c7f107deb8" id="r_affcdbaf30e60ffcd820449c7f107deb8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#affcdbaf30e60ffcd820449c7f107deb8">_stokes_cdelt</a></td></tr>
 <tr class="separator:affcdbaf30e60ffcd820449c7f107deb8"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9b9d9d85ba917bed6626e38f1fbf2352" id="r_a9b9d9d85ba917bed6626e38f1fbf2352"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#a9b9d9d85ba917bed6626e38f1fbf2352">_flux_density_factor</a> = std::numeric_limits&lt;double&gt;::quiet_NaN()</td></tr>
+<tr class="separator:a9b9d9d85ba917bed6626e38f1fbf2352"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a381b711a9927a3136c41f7f87f1e9d42" id="r_a381b711a9927a3136c41f7f87f1e9d42"><td class="memItemLeft" align="right" valign="top">std::once_flag&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1FileLoader.html#a381b711a9927a3136c41f7f87f1e9d42">_flux_density_factor_flag</a></td></tr>
+<tr class="separator:a381b711a9927a3136c41f7f87f1e9d42"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Member Typedef Documentation</h2>
 <a id="a71e6f6d410ccc6ce459ce5e546857eab" name="a71e6f6d410ccc6ce459ce5e546857eab"></a>
@@ -418,41 +422,6 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="afad62acd2ff74fdef47e6a31500fe070" name="afad62acd2ff74fdef47e6a31500fe070"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#afad62acd2ff74fdef47e6a31500fe070">&#9670;&#160;</a></span>CalculateBeamArea()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">double FileLoader::CalculateBeamArea </td>
-          <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-<div class="dynheader">
-Here is the call graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_afad62acd2ff74fdef47e6a31500fe070_cgraph.svg" width="100%" height="450"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
-</div>
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_afad62acd2ff74fdef47e6a31500fe070_icgraph.svg" width="384" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
-
-</div>
-</div>
 <a id="a43a8481e01dde04a387525bd0fca93b0" name="a43a8481e01dde04a387525bd0fca93b0"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a43a8481e01dde04a387525bd0fca93b0">&#9670;&#160;</a></span>CanOpenFile()</h2>
 
@@ -500,11 +469,6 @@ Here is the call graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_a5101515d2dff6f6621b23699c5c7b3bf_cgraph.svg" width="360" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_a5101515d2dff6f6621b23699c5c7b3bf_icgraph.svg" width="595" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
 
 </div>
 </div>
@@ -527,6 +491,41 @@ Here is the caller graph for this function:</div>
 Here is the call graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_ac4f8082b373a3f7235d0bd7704e82600_cgraph.svg" width="398" height="151"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
+<a id="aeabb6667eeb75a8e344915b498458c59" name="aeabb6667eeb75a8e344915b498458c59"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeabb6667eeb75a8e344915b498458c59">&#9670;&#160;</a></span>FluxDensityFactor()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">double FileLoader::FluxDensityFactor </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_aeabb6667eeb75a8e344915b498458c59_cgraph.svg" width="100%" height="447"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_aeabb6667eeb75a8e344915b498458c59_icgraph.svg" width="372" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -1535,7 +1534,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_ab555e1d6ee27d451b910faeff3cf9796_icgraph.svg" width="100%" height="410"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1FileLoader_ab555e1d6ee27d451b910faeff3cf9796_icgraph.svg" width="360" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2315,6 +2314,50 @@ Here is the caller graph for this function:</div>
       <table class="memname">
         <tr>
           <td class="memname">std::string carta::FileLoader::_filename</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a9b9d9d85ba917bed6626e38f1fbf2352" name="a9b9d9d85ba917bed6626e38f1fbf2352"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9b9d9d85ba917bed6626e38f1fbf2352">&#9670;&#160;</a></span>_flux_density_factor</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">double carta::FileLoader::_flux_density_factor = std::numeric_limits&lt;double&gt;::quiet_NaN()</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a381b711a9927a3136c41f7f87f1e9d42" name="a381b711a9927a3136c41f7f87f1e9d42"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a381b711a9927a3136c41f7f87f1e9d42">&#9670;&#160;</a></span>_flux_density_factor_flag</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::once_flag carta::FileLoader::_flux_density_factor_flag</td>
         </tr>
       </table>
   </td>

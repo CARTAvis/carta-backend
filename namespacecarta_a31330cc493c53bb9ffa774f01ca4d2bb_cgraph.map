@@ -1,0 +1,5 @@
+<map id="carta::ComputeFluxDensityFromSum" name="carta::ComputeFluxDensityFromSum">
+<area shape="rect" id="Node000001" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="5,5,205,45"/>
+<area shape="rect" id="Node000002" href="$namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="253,13,408,38"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="206,23,240,23,240,28,206,28"/>
+</map>

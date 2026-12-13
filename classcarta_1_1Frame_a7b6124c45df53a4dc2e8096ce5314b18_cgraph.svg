@@ -46,7 +46,7 @@
   </g>
 </defs>
 <script type="application/ecmascript">
-var viewWidth = 861;
+var viewWidth = 1047;
 var viewHeight = 337;
 var sectionId = 'dynsection-30';
 </script>
@@ -154,49 +154,31 @@ var sectionId = 'dynsection-30';
 </a>
 </g>
 </g>
-<!-- Node12 -->
-<g id="Node000012" class="node">
-<title>Node12</title>
-<g id="a_Node000012"><a xlink:href="classcarta_1_1Frame.html#aad7fc7f3462a849a9cea9562fb45e220" target="_top" xlink:title=" ">
+<!-- Node13 -->
+<g id="Node000013" class="node">
+<title>Node13</title>
+<g id="a_Node000013"><a xlink:href="classcarta_1_1Frame.html#aad7fc7f3462a849a9cea9562fb45e220" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="325.5,-107.5 169.5,-107.5 169.5,-77.5 325.5,-77.5 325.5,-107.5"/>
 <text text-anchor="start" x="177.5" y="-95.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::GetStokesType</text>
 <text text-anchor="middle" x="247.5" y="-84.5" font-family="Helvetica,sans-Serif" font-size="10.00">Index</text>
 </a>
 </g>
 </g>
-<!-- Node1&#45;&gt;Node12 -->
-<g id="edge12_Node000001_Node000012" class="edge">
-<title>Node1&#45;&gt;Node12</title>
-<g id="a_edge12_Node000001_Node000012"><a xlink:title=" ">
+<!-- Node1&#45;&gt;Node13 -->
+<g id="edge13_Node000001_Node000013" class="edge">
+<title>Node1&#45;&gt;Node13</title>
+<g id="a_edge13_Node000001_Node000013"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M101.19,-156.45C130.04,-143.76 171.52,-125.5 202.79,-111.74"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="204.39,-114.86 212.14,-107.62 201.57,-108.45 204.39,-114.86"/>
-</a>
-</g>
-</g>
-<!-- Node17 -->
-<g id="Node000017" class="node">
-<title>Node17</title>
-<g id="a_Node000017"><a xlink:href="structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="307,-59 188,-59 188,-40 307,-40 307,-59"/>
-<text text-anchor="middle" x="247.5" y="-47" font-family="Helvetica,sans-Serif" font-size="10.00">carta::TimeDelta::ms</text>
-</a>
-</g>
-</g>
-<!-- Node1&#45;&gt;Node17 -->
-<g id="edge18_Node000001_Node000017" class="edge">
-<title>Node1&#45;&gt;Node17</title>
-<g id="a_edge18_Node000001_Node000017"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M77.5,-156.3C94.04,-133.57 128.36,-91 168,-68.5 171.95,-66.26 176.15,-64.28 180.49,-62.53"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="181.9,-65.75 190.13,-59.07 179.53,-59.16 181.9,-65.75"/>
 </a>
 </g>
 </g>
 <!-- Node18 -->
 <g id="Node000018" class="node">
 <title>Node18</title>
-<g id="a_Node000018"><a xlink:href="classMessage.html#a1641ebe3a971aa233d8621a1abe0bd76" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="321.5,-22 173.5,-22 173.5,-3 321.5,-3 321.5,-22"/>
-<text text-anchor="middle" x="247.5" y="-10" font-family="Helvetica,sans-Serif" font-size="10.00">Message::RegionStatsData</text>
+<g id="a_Node000018"><a xlink:href="structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="307,-59 188,-59 188,-40 307,-40 307,-59"/>
+<text text-anchor="middle" x="247.5" y="-47" font-family="Helvetica,sans-Serif" font-size="10.00">carta::TimeDelta::ms</text>
 </a>
 </g>
 </g>
@@ -204,6 +186,24 @@ var sectionId = 'dynsection-30';
 <g id="edge19_Node000001_Node000018" class="edge">
 <title>Node1&#45;&gt;Node18</title>
 <g id="a_edge19_Node000001_Node000018"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M77.5,-156.3C94.04,-133.57 128.36,-91 168,-68.5 171.95,-66.26 176.15,-64.28 180.49,-62.53"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="181.9,-65.75 190.13,-59.07 179.53,-59.16 181.9,-65.75"/>
+</a>
+</g>
+</g>
+<!-- Node19 -->
+<g id="Node000019" class="node">
+<title>Node19</title>
+<g id="a_Node000019"><a xlink:href="classMessage.html#a1641ebe3a971aa233d8621a1abe0bd76" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="321.5,-22 173.5,-22 173.5,-3 321.5,-3 321.5,-22"/>
+<text text-anchor="middle" x="247.5" y="-10" font-family="Helvetica,sans-Serif" font-size="10.00">Message::RegionStatsData</text>
+</a>
+</g>
+</g>
+<!-- Node1&#45;&gt;Node19 -->
+<g id="edge20_Node000001_Node000019" class="edge">
+<title>Node1&#45;&gt;Node19</title>
+<g id="a_edge20_Node000001_Node000019"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M73.35,-156.39C86.44,-127.15 119.37,-62.87 168,-30.5 170.4,-28.9 172.92,-27.44 175.53,-26.12"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="176.96,-29.31 184.7,-22.07 174.13,-22.91 176.96,-29.31"/>
 </a>
@@ -236,20 +236,20 @@ var sectionId = 'dynsection-30';
 </a>
 </g>
 </g>
-<!-- Node11 -->
-<g id="Node000011" class="node">
-<title>Node11</title>
-<g id="a_Node000011"><a xlink:href="classcarta_1_1Frame.html#abfb51ff40ed64be4d295af2d3e448619" target="_top" xlink:title=" ">
+<!-- Node12 -->
+<g id="Node000012" class="node">
+<title>Node12</title>
+<g id="a_Node000012"><a xlink:href="classcarta_1_1Frame.html#abfb51ff40ed64be4d295af2d3e448619" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="512,-178.5 366,-178.5 366,-148.5 512,-148.5 512,-178.5"/>
 <text text-anchor="start" x="374" y="-166.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::GetSlicerSub</text>
 <text text-anchor="middle" x="439" y="-155.5" font-family="Helvetica,sans-Serif" font-size="10.00">Image</text>
 </a>
 </g>
 </g>
-<!-- Node6&#45;&gt;Node11 -->
-<g id="edge11_Node000006_Node000011" class="edge">
-<title>Node6&#45;&gt;Node11</title>
-<g id="a_edge11_Node000006_Node000011"><a xlink:title=" ">
+<!-- Node6&#45;&gt;Node12 -->
+<g id="edge12_Node000006_Node000012" class="edge">
+<title>Node6&#45;&gt;Node12</title>
+<g id="a_edge12_Node000006_Node000012"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M324.21,-157.5C334.5,-158.04 345.09,-158.6 355.49,-159.15"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="355.63,-162.66 365.8,-159.69 356,-155.67 355.63,-162.66"/>
 </a>
@@ -273,19 +273,19 @@ var sectionId = 'dynsection-30';
 </a>
 </g>
 </g>
-<!-- Node10 -->
-<g id="Node000010" class="node">
-<title>Node10</title>
-<g id="a_Node000010"><a xlink:href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30" target="_top" xlink:title="Calculate statistics related to the image/region position.">
+<!-- Node11 -->
+<g id="Node000011" class="node">
+<title>Node11</title>
+<g id="a_Node000011"><a xlink:href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30" target="_top" xlink:title="Calculate statistics related to the image/region position.">
 <polygon fill="white" stroke="#666666" points="690,-197 562,-197 562,-178 690,-178 690,-197"/>
 <text text-anchor="middle" x="626" y="-185" font-family="Helvetica,sans-Serif" font-size="10.00">carta::GetPositionStats</text>
 </a>
 </g>
 </g>
-<!-- Node7&#45;&gt;Node10 -->
-<g id="edge10_Node000007_Node000010" class="edge">
-<title>Node7&#45;&gt;Node10</title>
-<g id="a_edge10_Node000007_Node000010"><a xlink:title=" ">
+<!-- Node7&#45;&gt;Node11 -->
+<g id="edge11_Node000007_Node000011" class="edge">
+<title>Node7&#45;&gt;Node11</title>
+<g id="a_edge11_Node000007_Node000011"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M501.6,-200.17C517.62,-198.53 535.03,-196.74 551.59,-195.04"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="552.18,-198.5 561.77,-193.99 551.46,-191.53 552.18,-198.5"/>
 </a>
@@ -294,9 +294,10 @@ var sectionId = 'dynsection-30';
 <!-- Node9 -->
 <g id="Node000009" class="node">
 <title>Node9</title>
-<g id="a_Node000009"><a xlink:href="namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" target="_top" xlink:title="Get the area of the beam in the given unit for an image or a region applied to an image.">
-<polygon fill="white" stroke="#666666" points="853,-234 737,-234 737,-215 853,-215 853,-234"/>
-<text text-anchor="middle" x="795" y="-222" font-family="Helvetica,sans-Serif" font-size="10.00">carta::GetBeamArea</text>
+<g id="a_Node000009"><a xlink:href="namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" target="_top" xlink:title="Calculate flux density from cached pixel counts and sums without reading image pixels.">
+<polygon fill="white" stroke="#666666" points="887,-239.5 737,-239.5 737,-209.5 887,-209.5 887,-239.5"/>
+<text text-anchor="start" x="745" y="-227.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::ComputeFluxDensity</text>
+<text text-anchor="middle" x="812" y="-216.5" font-family="Helvetica,sans-Serif" font-size="10.00">FromSum</text>
 </a>
 </g>
 </g>
@@ -304,87 +305,105 @@ var sectionId = 'dynsection-30';
 <g id="edge9_Node000008_Node000009" class="edge">
 <title>Node8&#45;&gt;Node9</title>
 <g id="a_edge9_Node000008_Node000009"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M701.22,-224.5C709.71,-224.5 718.32,-224.5 726.71,-224.5"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="726.8,-228 736.8,-224.5 726.8,-221 726.8,-228"/>
+<path fill="none" stroke="#63b8ff" d="M701.04,-224.5C709.51,-224.5 718.19,-224.5 726.78,-224.5"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="726.81,-228 736.81,-224.5 726.81,-221 726.81,-228"/>
 </a>
 </g>
 </g>
-<!-- Node12&#45;&gt;Node12 -->
-<g id="edge15_Node000012_Node000012" class="edge">
-<title>Node12&#45;&gt;Node12</title>
-<g id="a_edge15_Node000012_Node000012"><a xlink:title=" ">
+<!-- Node10 -->
+<g id="Node000010" class="node">
+<title>Node10</title>
+<g id="a_Node000010"><a xlink:href="namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" target="_top" xlink:title="Get the area of the beam in the given unit for an image or a region applied to an image.">
+<polygon fill="white" stroke="#666666" points="1039,-234 923,-234 923,-215 1039,-215 1039,-234"/>
+<text text-anchor="middle" x="981" y="-222" font-family="Helvetica,sans-Serif" font-size="10.00">carta::GetBeamArea</text>
+</a>
+</g>
+</g>
+<!-- Node9&#45;&gt;Node10 -->
+<g id="edge10_Node000009_Node000010" class="edge">
+<title>Node9&#45;&gt;Node10</title>
+<g id="a_edge10_Node000009_Node000010"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M887.22,-224.5C895.71,-224.5 904.32,-224.5 912.71,-224.5"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="912.8,-228 922.8,-224.5 912.8,-221 912.8,-228"/>
+</a>
+</g>
+</g>
+<!-- Node13&#45;&gt;Node13 -->
+<g id="edge16_Node000013_Node000013" class="edge">
+<title>Node13&#45;&gt;Node13</title>
+<g id="a_edge16_Node000013_Node000013"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M215.86,-107.78C208.83,-116.91 219.38,-125.5 247.5,-125.5 264.2,-125.5 274.7,-122.47 279.01,-118.1"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="282.51,-117.82 279.14,-107.78 275.51,-117.73 282.51,-117.82"/>
-</a>
-</g>
-</g>
-<!-- Node13 -->
-<g id="Node000013" class="node">
-<title>Node13</title>
-<g id="a_Node000013"><a xlink:href="classcarta_1_1Frame.html#a30b016834ce04378ba3d0a34f373db3f" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="515,-130 363,-130 363,-111 515,-111 515,-130"/>
-<text text-anchor="middle" x="439" y="-118" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::CurrentStokes</text>
-</a>
-</g>
-</g>
-<!-- Node12&#45;&gt;Node13 -->
-<g id="edge13_Node000012_Node000013" class="edge">
-<title>Node12&#45;&gt;Node13</title>
-<g id="a_edge13_Node000012_Node000013"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M325.58,-103.89C337.99,-105.72 350.81,-107.62 363.17,-109.44"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="363.01,-112.96 373.41,-110.96 364.03,-106.03 363.01,-112.96"/>
 </a>
 </g>
 </g>
 <!-- Node14 -->
 <g id="Node000014" class="node">
 <title>Node14</title>
-<g id="a_Node000014"><a xlink:href="classcarta_1_1Stokes.html#a3fc7f253e7f138dd0a8830668fdd874e" target="_top" xlink:title="Retrieves the corresponding CARTA polarization type from an integer value.">
-<polygon fill="white" stroke="#666666" points="490.5,-93 387.5,-93 387.5,-74 490.5,-74 490.5,-93"/>
-<text text-anchor="middle" x="439" y="-81" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::Get</text>
+<g id="a_Node000014"><a xlink:href="classcarta_1_1Frame.html#a30b016834ce04378ba3d0a34f373db3f" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="515,-130 363,-130 363,-111 515,-111 515,-130"/>
+<text text-anchor="middle" x="439" y="-118" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::CurrentStokes</text>
 </a>
 </g>
 </g>
-<!-- Node12&#45;&gt;Node14 -->
-<g id="edge14_Node000012_Node000014" class="edge">
-<title>Node12&#45;&gt;Node14</title>
-<g id="a_edge14_Node000012_Node000014"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M325.58,-88.84C342.8,-88.02 360.84,-87.16 377.29,-86.38"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="377.49,-89.88 387.31,-85.91 377.16,-82.89 377.49,-89.88"/>
+<!-- Node13&#45;&gt;Node14 -->
+<g id="edge14_Node000013_Node000014" class="edge">
+<title>Node13&#45;&gt;Node14</title>
+<g id="a_edge14_Node000013_Node000014"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M325.58,-103.89C337.99,-105.72 350.81,-107.62 363.17,-109.44"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="363.01,-112.96 373.41,-110.96 364.03,-106.03 363.01,-112.96"/>
 </a>
 </g>
 </g>
 <!-- Node15 -->
 <g id="Node000015" class="node">
 <title>Node15</title>
-<g id="a_Node000015"><a xlink:href="classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" target="_top" xlink:title="Determines if a given polarization type is a computed polarization.">
-<polygon fill="white" stroke="#666666" points="511,-56 367,-56 367,-37 511,-37 511,-56"/>
-<text text-anchor="middle" x="439" y="-44" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::IsComputed</text>
+<g id="a_Node000015"><a xlink:href="classcarta_1_1Stokes.html#a3fc7f253e7f138dd0a8830668fdd874e" target="_top" xlink:title="Retrieves the corresponding CARTA polarization type from an integer value.">
+<polygon fill="white" stroke="#666666" points="490.5,-93 387.5,-93 387.5,-74 490.5,-74 490.5,-93"/>
+<text text-anchor="middle" x="439" y="-81" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::Get</text>
 </a>
 </g>
 </g>
-<!-- Node12&#45;&gt;Node15 -->
-<g id="edge16_Node000012_Node000015" class="edge">
-<title>Node12&#45;&gt;Node15</title>
-<g id="a_edge16_Node000012_Node000015"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M310.55,-77.44C335.96,-71.27 364.94,-64.24 388.84,-58.43"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="389.85,-61.79 398.75,-56.03 388.2,-54.99 389.85,-61.79"/>
+<!-- Node13&#45;&gt;Node15 -->
+<g id="edge15_Node000013_Node000015" class="edge">
+<title>Node13&#45;&gt;Node15</title>
+<g id="a_edge15_Node000013_Node000015"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M325.58,-88.84C342.8,-88.02 360.84,-87.16 377.29,-86.38"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="377.49,-89.88 387.31,-85.91 377.16,-82.89 377.49,-89.88"/>
 </a>
 </g>
 </g>
 <!-- Node16 -->
 <g id="Node000016" class="node">
 <title>Node16</title>
-<g id="a_Node000016"><a xlink:href="classcarta_1_1Frame.html#a98d7c0c04b6d04f7617c41e6068362a9" target="_top" xlink:title=" ">
+<g id="a_Node000016"><a xlink:href="classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" target="_top" xlink:title="Determines if a given polarization type is a computed polarization.">
+<polygon fill="white" stroke="#666666" points="511,-56 367,-56 367,-37 511,-37 511,-56"/>
+<text text-anchor="middle" x="439" y="-44" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::IsComputed</text>
+</a>
+</g>
+</g>
+<!-- Node13&#45;&gt;Node16 -->
+<g id="edge17_Node000013_Node000016" class="edge">
+<title>Node13&#45;&gt;Node16</title>
+<g id="a_edge17_Node000013_Node000016"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M310.55,-77.44C335.96,-71.27 364.94,-64.24 388.84,-58.43"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="389.85,-61.79 398.75,-56.03 388.2,-54.99 389.85,-61.79"/>
+</a>
+</g>
+</g>
+<!-- Node17 -->
+<g id="Node000017" class="node">
+<title>Node17</title>
+<g id="a_Node000017"><a xlink:href="classcarta_1_1Frame.html#a98d7c0c04b6d04f7617c41e6068362a9" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="509,-19 369,-19 369,0 509,0 509,-19"/>
 <text text-anchor="middle" x="439" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::NumStokes</text>
 </a>
 </g>
 </g>
-<!-- Node12&#45;&gt;Node16 -->
-<g id="edge17_Node000012_Node000016" class="edge">
-<title>Node12&#45;&gt;Node16</title>
-<g id="a_edge17_Node000012_Node000016"><a xlink:title=" ">
+<!-- Node13&#45;&gt;Node17 -->
+<g id="edge18_Node000013_Node000017" class="edge">
+<title>Node13&#45;&gt;Node17</title>
+<g id="a_edge18_Node000013_Node000017"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M310,-77.38C315.96,-74.84 321.73,-71.9 327,-68.5 347.37,-55.34 342.24,-40.03 363,-27.5 365.81,-25.81 368.77,-24.27 371.82,-22.88"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="373.22,-26.09 381.21,-19.13 370.63,-19.59 373.22,-26.09"/>
 </a>
