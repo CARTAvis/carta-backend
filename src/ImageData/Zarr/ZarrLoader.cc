@@ -105,6 +105,7 @@ bool ZarrLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
 
     const casacore::Slicer section(casacore::IPosition(4, cursor_x, cursor_y, 0, stokes), casacore::IPosition(4, 1, 1, depth, 1));
     // NaN, not zero, for the channels not read yet. The caller sends the buffer before it is full.
+    // carta-zarr writes nothing to the buffer while `progress` runs.
     data.assign(static_cast<std::size_t>(depth), FLOAT_NAN);
     casacore::Array<float> destination(section.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
@@ -195,6 +196,7 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                         counted.min, counted.max, counted.sum_sq_dev},
                     counted.sum / beam_area);
             }
+            // carta-zarr hands over the complete blocks in channel order, so the channels before this block are done.
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);
             if (state.channels_done < last && std::chrono::steady_clock::now() >= deadline) {
                 // Hand back what is finished

@@ -61,7 +61,7 @@ struct RegionSpectralState {
 
     // Sets the statistics of channel `z` of the range from `totals`. For a channel with no valid pixel, all but
     // NumPixels and NanCount stay NaN. `flux_density` is the flux density of the channel, and it is not used when
-    // the state has no FluxDensity. Threads may call this at the same time for different channels.
+    // the state has no FluxDensity. One thread calls this, for the channels of each block in order.
     void SetChannel(std::size_t z, const RegionChannelTotals& totals, double flux_density);
 };
 

@@ -102,6 +102,7 @@ public:
 
     // Called during a cursor spectrum read with the number of channels read so far, from the first channel,
     // and the total. Returning false stops the read.
+    // Nothing writes to the profile while it runs, so the channels not read yet are still NaN.
     using SpectralReadProgress = std::function<bool(std::size_t channels_done, std::size_t channels_total)>;
     // Whether a region spectral profile is still wanted. A loader may call it during a read.
     using SpectralReadWanted = std::function<bool()>;
