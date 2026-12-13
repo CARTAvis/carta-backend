@@ -235,7 +235,8 @@ carta::zarr::Result<std::size_t> CartaZarrImage::Read(casacore::Array<float>& bu
     std::size_t replaced = 0;
     const auto replace_infinite = [&](std::size_t written) {
         if (written > replaced) {
-            std::replace_if(storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+            std::replace_if(
+                storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
             replaced = written;
         }
     };
