@@ -8,6 +8,8 @@
 
 #include "StatsCalculator.h"
 
+#include <new>
+
 #include <casacore/casa/Arrays/ArrayMath.h>
 
 #include "Logger/Logger.h"
@@ -144,6 +146,8 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
     // The statistics often run on a worker thread, where an exception would end the backend.
     try {
         return CalcStatsValuesOrThrow(stats_values, requested_stats, image, per_channel);
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Statistics failed: out of memory");
     } catch (const casacore::AipsError& error) {
         spdlog::error("Statistics failed: {}", error.getMesg());
     } catch (const std::exception& error) {
