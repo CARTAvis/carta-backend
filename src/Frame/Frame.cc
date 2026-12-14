@@ -2495,25 +2495,42 @@ bool Frame::SetVectorOverlayParameters(const CARTA::SetVectorOverlayParameters& 
 }
 
 bool Frame::CalculateVectorField(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
-    if (_vector_field.ClearParameters(callback, _z_index)) {
+    // SET_IMAGE_CHANNELS can change the channel or Stokes in another task, so read them once for both the data and the label
+    int z = CurrentZ();
+    int current_stokes = CurrentStokes();
+    VectorField::Settings settings;
+    if (_vector_field.ClearParameters(callback, z, settings)) {
         return true;
     }
-    return DoVectorFieldCalculation(callback);
+    return DoVectorFieldCalculation(callback, z, current_stokes, settings);
 }
 
-bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
+bool Frame::DoVectorFieldCalculation(
+    const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes, const VectorField::Settings& settings) {
     // Prevent deleting the Frame while this task is not finished yet
     std::shared_lock lock(GetActiveTaskMutex());
 
-    // Get vector field settings
-    int mip = _vector_field.Mip();
-    bool fractional = _vector_field.Fractional();
-    float threshold = _vector_field.Threshold();
-    CARTA::PolarizationType threshold_option = _vector_field.ThresholdOption();
-    bool calculate_pi = _vector_field.CalculatePi();
-    bool calculate_pa = _vector_field.CalculatePa();
-    bool current_stokes_as_pi = _vector_field.CurrStokesAsPi();
-    bool current_stokes_as_pa = _vector_field.CurrStokesAsPa();
+    if (settings.mip < 1) {
+        return false;
+    }
+
+    int mip = settings.mip;
+    bool fractional = settings.fractional;
+    float threshold = settings.threshold;
+    CARTA::PolarizationType threshold_option = settings.threshold_option;
+    bool calculate_pi = settings.calculate_pi;
+    bool calculate_pa = settings.calculate_pa;
+    bool current_stokes_as_pi = settings.current_stokes_as_pi;
+    bool current_stokes_as_pa = settings.current_stokes_as_pa;
+
+    // A change of channel, Stokes or settings sends its own vector field, so stop sending this one, which is now out of date
+    bool out_of_date(false);
+    auto send_if_current = [&](CARTA::VectorOverlayTileData& response) {
+        out_of_date = ZStokesChanged(z, current_stokes);
+        if (!out_of_date) {
+            callback(response);
+        }
+    };
 
     // Get tiles
     std::vector<Tile> tiles;
@@ -2539,7 +2556,7 @@ bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverl
 
         // Get current stokes data
         if (current_stokes_as_pi || current_stokes_as_pa) {
-            if (!GetDownsampledRasterData(stokes_data["CUR"], width, height, _z_index, CurrentStokes(), bounds, mip)) {
+            if (!GetDownsampledRasterData(stokes_data["CUR"], width, height, z, current_stokes, bounds, mip)) {
                 return false;
             }
         }
@@ -2549,14 +2566,17 @@ bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverl
             for (auto one : stokes_flag) {
                 std::string stokes = one.first;
                 if (stokes_flag[stokes] &&
-                    !GetDownsampledRasterData(stokes_data[stokes], width, height, _z_index, stokes_indices[stokes], bounds, mip)) {
+                    !GetDownsampledRasterData(stokes_data[stokes], width, height, z, stokes_indices[stokes], bounds, mip)) {
                     return false;
                 }
             }
         }
 
         // Calculate PI or PA and then send a partial response message
-        _vector_field.CalculatePiPa(stokes_data, stokes_flag, tile, width, height, _z_index, progress, callback);
+        if (!_vector_field.CalculatePiPa(stokes_data, stokes_flag, tile, width, height, z, settings.version, progress, send_if_current) ||
+            out_of_date) {
+            break;
+        }
     }
     return true;
 }

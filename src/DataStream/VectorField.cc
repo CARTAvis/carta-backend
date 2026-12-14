@@ -9,11 +9,13 @@
 
 namespace carta {
 
-VectorField::VectorField() : _calculate_pi(false), _calculate_pa(false), _current_stokes_as_pi(false), _current_stokes_as_pa(false) {
+VectorField::VectorField()
+    : _version(0), _calculate_pi(false), _calculate_pa(false), _current_stokes_as_pi(false), _current_stokes_as_pa(false) {
     ClearSettings();
 }
 
 bool VectorField::SetParameters(const CARTA::SetVectorOverlayParameters& message, int stokes_axis) {
+    std::unique_lock<std::mutex> lock(_mutex);
     if (!IsEqual(message)) {
         RenewParameters(message, stokes_axis);
         return true;
@@ -21,7 +23,8 @@ bool VectorField::SetParameters(const CARTA::SetVectorOverlayParameters& message
     return false;
 }
 
-bool VectorField::ClearParameters(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z_index) {
+bool VectorField::ClearParameters(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z_index, Settings& settings) {
+    std::unique_lock<std::mutex> lock(_mutex);
     if (_smoothing_factor < 1) {
         return true;
     }
@@ -34,12 +37,20 @@ bool VectorField::ClearParameters(const std::function<void(CARTA::VectorOverlayT
         callback(empty_response);
         return true;
     }
+
+    settings = Settings{_smoothing_factor, _fractional, (float)_threshold, _threshold_option, _calculate_pi, _calculate_pa,
+        _current_stokes_as_pi, _current_stokes_as_pa, _version};
     return false;
 }
 
-void VectorField::CalculatePiPa(std::unordered_map<std::string, std::vector<float>>& stokes_data,
-    std::unordered_map<std::string, bool>& stokes_flag, const Tile& tile, int width, int height, int z_index, double progress,
-    const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
+bool VectorField::CalculatePiPa(std::unordered_map<std::string, std::vector<float>>& stokes_data,
+    std::unordered_map<std::string, bool>& stokes_flag, const Tile& tile, int width, int height, int z_index, uint64_t version,
+    double progress, const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
+    std::unique_lock<std::mutex> lock(_mutex);
+    if (version != _version) {
+        return false;
+    }
+
     // Set response messages
     auto response =
         Message::VectorOverlayTileData(_file_id, z_index, _stokes_intensity, _stokes_angle, _compression_type, _compression_quality);
@@ -107,9 +118,11 @@ void VectorField::CalculatePiPa(std::unordered_map<std::string, std::vector<floa
     // Send response message
     response.set_progress(progress);
     callback(response);
+    return true;
 }
 
 void VectorField::ClearSettings() {
+    ++_version;
     _file_id = -1;
     _smoothing_factor = 0;
     _fractional = false;
@@ -144,6 +157,7 @@ bool VectorField::IsEqual(const CARTA::SetVectorOverlayParameters& message) {
 }
 
 void VectorField::RenewParameters(const CARTA::SetVectorOverlayParameters& message, int stokes_axis) {
+    ++_version;
     _file_id = message.file_id();
     _smoothing_factor = message.smoothing_factor();
     _fractional = message.fractional();

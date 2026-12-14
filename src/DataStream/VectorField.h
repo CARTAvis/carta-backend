@@ -8,6 +8,7 @@
 #define CARTA_SRC_DATASTREAM_VECTORFIELD_H_
 
 #include <cmath>
+#include <mutex>
 
 #include <carta-protobuf/enums.pb.h>
 #include <carta-protobuf/vector_overlay.pb.h>
@@ -24,37 +25,29 @@ class VectorField {
 public:
     VectorField();
 
+    // The settings that a calculation reads when it starts. The version changes whenever the settings change.
+    struct Settings {
+        int mip;
+        bool fractional;
+        float threshold;
+        CARTA::PolarizationType threshold_option;
+        bool calculate_pi;
+        bool calculate_pa;
+        bool current_stokes_as_pi;
+        bool current_stokes_as_pa;
+        uint64_t version;
+    };
+
     bool SetParameters(const CARTA::SetVectorOverlayParameters& message, int stokes_axis);
-    bool ClearParameters(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z_index);
+    // Returns true if there is nothing to calculate, after sending an empty response if the vector field was cleared. Otherwise
+    // returns false and the settings to calculate with, read under the same lock.
+    bool ClearParameters(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z_index, Settings& settings);
 
-    void CalculatePiPa(std::unordered_map<std::string, std::vector<float>>& stokes_data, std::unordered_map<std::string, bool>& stokes_flag,
-        const Tile& tile, int width, int height, int z_index, double progress,
+    // Returns false, and sends nothing, if the settings are no longer those of the given version. It sends with the lock held, so a
+    // tile of old settings cannot be sent after the settings change.
+    bool CalculatePiPa(std::unordered_map<std::string, std::vector<float>>& stokes_data, std::unordered_map<std::string, bool>& stokes_flag,
+        const Tile& tile, int width, int height, int z_index, uint64_t version, double progress,
         const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
-
-    int Mip() const {
-        return _smoothing_factor;
-    }
-    bool Fractional() const {
-        return _fractional;
-    }
-    float Threshold() const {
-        return _threshold;
-    }
-    CARTA::PolarizationType ThresholdOption() const {
-        return _threshold_option;
-    }
-    bool CalculatePi() const {
-        return _calculate_pi;
-    }
-    bool CalculatePa() const {
-        return _calculate_pa;
-    }
-    bool CurrStokesAsPi() const {
-        return _current_stokes_as_pi;
-    }
-    bool CurrStokesAsPa() const {
-        return _current_stokes_as_pa;
-    }
 
 protected:
     void ClearSettings();
@@ -116,6 +109,10 @@ protected:
             return (valid(q, u) ? ((float)(180.0 / M_PI) * std::atan2(u, q) / 2) : FLOAT_NAN);
         }
     };
+
+    // SET_VECTOR_OVERLAY_PARAMETERS can change the settings while another task calculates the vector field
+    std::mutex _mutex;
+    uint64_t _version;
 
     int _file_id;
     int _smoothing_factor;

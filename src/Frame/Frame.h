@@ -262,7 +262,8 @@ protected:
         casacore::IPosition region_shape, casacore::LattRegionHolder& latt_region_holder);
 
     // For vector field calculation
-    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
+    bool DoVectorFieldCalculation(
+        const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes, const VectorField::Settings& settings);
 
     // Setup
     uint32_t _session_id;
@@ -281,7 +282,8 @@ protected:
     casacore::IPosition _image_shape;
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
-    int _z_index, _stokes_index; // current index
+    // Current index. SET_IMAGE_CHANNELS writes them while other tasks read them.
+    std::atomic<int> _z_index, _stokes_index;
     AxisRange _all_x, _all_y, _all_z;
 
     // Image settings

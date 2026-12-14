@@ -62,6 +62,7 @@ set(TEST_SOURCES
         TestRegionStats.cc
         TestRestApi.cc
         TestTileEncoding.cc
+        TestVectorField.cc
         TestVoTable.cc
         Util/TestUtilCasacore.cc
         Util/TestUtilFile.cc
