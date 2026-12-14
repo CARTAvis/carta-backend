@@ -8,8 +8,10 @@
 
 #include "FileExtInfoLoader.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
+#include <unordered_set>
 
 #include <fitsio.h>
 #include <spdlog/fmt/fmt.h>
@@ -192,6 +194,9 @@ bool FileExtInfoLoader::FillFileInfoFromImage(CARTA::FileInfoExtended& extended_
                     if (GetFITSHeader(image, hdu, fhi, error_string)) {
                         // Set header entries from ImageFITSHeaderInfo
                         FitsHeaderInfoToHeaderEntries(fhi, extended_info);
+                        if (image_type == "CartaZarrImage") {
+                            RemoveRepeatedHeaderEntries(extended_info);
+                        }
                         use_image_for_entries = true;
                     } else {
                         message = error_string;
@@ -200,6 +205,15 @@ bool FileExtInfoLoader::FillFileInfoFromImage(CARTA::FileInfoExtended& extended_
                 }
 
                 AddDataTypeEntry(extended_info, data_type, equivalent_type);
+                if (const auto* zarr_image = dynamic_cast<const CartaZarrImage*>(image.get())) {
+                    if (const auto stored_type = zarr_image->StoredTypeName(); !stored_type.empty()) {
+                        auto& entries = *extended_info.mutable_computed_entries();
+                        auto entry = std::find_if(entries.begin(), entries.end(), [](const auto& e) { return e.name() == "Data type"; });
+                        if (entry != entries.end()) {
+                            entry->set_value(stored_type);
+                        }
+                    }
+                }
 
                 if (_loader->FindCoordinateAxes(message)) {
                     auto image_shape = _loader->GetShape();
@@ -1488,7 +1502,8 @@ void FileExtInfoLoader::AddCoordRanges(
 
         // Convert to desired units
         spectral_coord.setWorldAxisUnits(spectral_units);
-        spectral_coord.setVelocity(velocity_units);
+        // Keep the image's velocity definition. setVelocity uses RADIO unless it is given one.
+        spectral_coord.setVelocity(velocity_units, spectral_coord.velocityDoppler());
 
         double start_pixel = 0;
         double end_pixel = image_shape[coord_system.spectralAxisNumber()] - 1;
@@ -1621,6 +1636,8 @@ bool EntryShowsTopic(const std::string& name, ZarrNoteTopic topic) {
             return name == "Pixel increment";
         case ZarrNoteTopic::celestial_frame:
             return name == "Celestial frame";
+        case ZarrNoteTopic::spectral_frame:
+            return name == "Spectral frame";
         case ZarrNoteTopic::frequency:
             return name == "Frequency range" || name == "Frequency";
         case ZarrNoteTopic::beam:
@@ -1631,6 +1648,13 @@ bool EntryShowsTopic(const std::string& name, ZarrNoteTopic topic) {
 }
 
 } // namespace
+
+void carta::RemoveRepeatedHeaderEntries(CARTA::FileInfoExtended& extended_info) {
+    std::unordered_set<std::string> names;
+    auto* entries = extended_info.mutable_header_entries();
+    auto repeated = std::remove_if(entries->begin(), entries->end(), [&](const auto& entry) { return !names.insert(entry.name()).second; });
+    entries->erase(repeated, entries->end());
+}
 
 void carta::AnnotateEntries(CARTA::FileInfoExtended& extended_info, const std::vector<ZarrNote>& notes) {
     for (const auto& note : notes) {

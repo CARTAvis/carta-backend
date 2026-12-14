@@ -18,6 +18,7 @@
 #include <casacore/lattices/Lattices/TiledShape.h>
 
 #include "ZarrCasacore.h"
+#include "ZarrStores.h"
 
 namespace carta {
 
@@ -35,7 +36,7 @@ struct StorageEntry {
 // spectral, polarization. A time axis is only accepted with a single time.
 class CartaZarrImage : public casacore::ImageInterface<float> {
 public:
-    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {});
+    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {}, ZarrUse use = ZarrUse::display);
     CartaZarrImage(const CartaZarrImage& other) = default;
 
     casacore::String imageType() const override;
@@ -44,12 +45,15 @@ public:
     casacore::Bool ok() const override;
     casacore::DataType dataType() const override;
     casacore::DataType InternalDataType() const;
+    // The name of the stored type when casacore has no type for it, such as "float16", otherwise empty
+    std::string StoredTypeName() const;
     casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override;
     casacore::IPosition doNiceCursorShape(casacore::uInt max_pixels) const override;
     // The shape of one chunk of the store, in CARTA's order. carta-zarr decodes a whole chunk at a time.
     casacore::IPosition ChunkShape() const;
     // Reads the pixels of `section` into `buffer`, with carta-zarr's read options and progress callback.
-    // The section is in CARTA's order. A pixel that is flagged, absent or not finite becomes NaN.
+    // The section is in CARTA's order. A pixel that is flagged or not finite becomes NaN. A pixel of a chunk that
+    // was never written has the array's fill_value, as Zarr defines it. So it is NaN only if the fill_value is NaN.
     // Returns carta-zarr's error if the read fails.
     // Throws casacore::AipsError if the section is not fixed or does not have the image's rank.
     // It is virtual, so that a test can count the reads of an image.
@@ -60,9 +64,9 @@ public:
     const carta::zarr::Image& ZarrImage() const {
         return *_zarr_image;
     }
-    // The shared context the image reads through
-    const carta::zarr::Context& SharedContext() const {
-        return *_zarr_context;
+    // The shared context the image reads through. Null for an image opened for ZarrUse::file_info.
+    const carta::zarr::Context* SharedContext() const {
+        return _zarr_context.get();
     }
     void doPutSlice(const casacore::Array<float>& buffer, const casacore::IPosition& where, const casacore::IPosition& stride) override;
     const casacore::LatticeRegion* getRegionPtr() const override;
@@ -70,7 +74,7 @@ public:
     casacore::ImageInterface<float>* cloneII() const override;
 
     // The image always has a mask. The mask is true where a pixel is finite.
-    // carta-zarr reads flagged and absent pixels as NaN, so the mask is false for them.
+    // carta-zarr reads flagged pixels as NaN, so the mask is false for them.
     casacore::Bool isMasked() const override;
     casacore::Bool hasPixelMask() const override;
     // The mask as a read-only lattice. casacore code that needs the whole mask uses it,
@@ -111,7 +115,7 @@ private:
     mutable MaskCache _mask_cache;
 
     std::string _filename;
-    // Keeps the shared context and its cache while the image or a copy of it is open
+    // Keeps the shared context and its cache while the image or a copy of it is open. Null for ZarrUse::file_info.
     std::shared_ptr<const carta::zarr::Context> _zarr_context;
     std::optional<carta::zarr::Image> _zarr_image;
     // CARTA's four axes in CARTA's order; see CartaShape in ZarrStores.h

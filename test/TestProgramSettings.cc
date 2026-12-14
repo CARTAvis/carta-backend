@@ -392,6 +392,61 @@ TEST_F(ProgramSettingsTest, AZarrCacheOnTheCommandLineIsKeptAsGiven) {
     EXPECT_EQ(settings.command_line_settings["zarr_cache"], 2.5);
 }
 
+// A zarr_cache value with a unit, such as 512MiB, is refused. It is not read as 512 GiB.
+TEST_F(ProgramSettingsTest, AZarrCacheWithAUnitOnTheCommandLineIsRefused) {
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=512MiB"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=inf"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=abc"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=0x10"), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromVector({"carta_backend", "--zarr_cache", " 2"}), cxxopts::OptionException);
+    EXPECT_THROW(SettingsFromString("carta_backend --zarr_cache=1e999"), cxxopts::OptionException);
+    EXPECT_EQ(SettingsFromString("carta_backend --zarr_cache=.5").zarr_cache_pool_gib, 0.5);
+    EXPECT_EQ(SettingsFromString("carta_backend --zarr_cache=2e-1").zarr_cache_pool_gib, 0.2);
+}
+
+// An integer setting outside the range of int is ignored. It is not wrapped, for example from 4294967297 to 1.
+TEST_F(ProgramSettingsTest, AnIntegerOutOfRangeInAFileIsIgnored) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-int-range-{}.json", ::getpid());
+    std::ofstream(path) << R"({"zarr_decode": 4294967297, "zarr_io": -4294967297, "verbosity": 2})";
+    carta::ProgramSettings settings;
+    settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+    fs::remove(path);
+    EXPECT_EQ(settings.zarr_data_copy_concurrency, 0);
+    EXPECT_EQ(settings.zarr_file_io_concurrency, 0);
+    EXPECT_EQ(settings.verbosity, 2);
+    EXPECT_EQ(settings.warning_msgs.size(), 2);
+}
+
+// A user value out of range does not replace a valid system value. The files are merged as ApplyJSONSettings merges them.
+TEST_F(ProgramSettingsTest, AUserIntegerOutOfRangeKeepsTheSystemValue) {
+    const auto system_path = fs::temp_directory_path() / fmt::format("carta-int-system-{}.json", ::getpid());
+    const auto user_path = fs::temp_directory_path() / fmt::format("carta-int-user-{}.json", ::getpid());
+    std::ofstream(system_path) << R"({"zarr_decode": 2, "omp_threads": 3})";
+    std::ofstream(user_path) << R"({"zarr_decode": 4294967297, "omp_threads": -4294967297})";
+    carta::ProgramSettings settings;
+    auto merged = settings.JSONSettingsFromFile(system_path);
+    merged.merge_patch(settings.JSONSettingsFromFile(user_path));
+    settings.SetSettingsFromJSON(merged);
+    fs::remove(system_path);
+    fs::remove(user_path);
+    EXPECT_EQ(settings.zarr_data_copy_concurrency, 2);
+    EXPECT_EQ(settings.omp_thread_count, 3);
+    EXPECT_EQ(settings.warning_msgs.size(), 2);
+}
+
+// A port out of range is ignored, whether it is one number or in a list
+TEST_F(ProgramSettingsTest, APortOutOfRangeInAFileIsIgnored) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-port-range-{}.json", ::getpid());
+    for (const auto* text : {R"({"port": 4294967297})", R"({"port": [3003, 4294967297]})"}) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_TRUE(settings.port.empty()) << text;
+        EXPECT_EQ(settings.warning_msgs.size(), 1) << text;
+    }
+    fs::remove(path);
+}
+
 // A Zarr setting of the wrong type in a settings file is refused, rather than converted
 TEST_F(ProgramSettingsTest, ZarrSettingsOfTheWrongTypeAreRefused) {
     const auto path = fs::temp_directory_path() / fmt::format("carta-zarr-types-{}.json", ::getpid());

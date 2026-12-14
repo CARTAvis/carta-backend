@@ -414,11 +414,15 @@ void Frame::InvalidateImageCache() {
     _image_cache_valid = false;
 }
 
-void Frame::GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes) {
+bool Frame::GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes) {
     // fill slice for given z and stokes
     StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
     z_slice.resize(stokes_slicer.slicer.length().product());
-    GetSlicerData(stokes_slicer, z_slice.data());
+    if (!GetSlicerData(stokes_slicer, z_slice.data())) {
+        spdlog::error("Session {}: loading data of channel {} and Stokes {} failed.", _session_id, z, stokes);
+        return false;
+    }
+    return true;
 }
 
 // ****************************************************
@@ -465,7 +469,9 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
         z_data = _image_cache.get();
     } else {
         // Load data for requested z
-        GetZSlice(z_slice, z, _stokes_index);
+        if (!GetZSlice(z_slice, z, _stokes_index)) {
+            return false;
+        }
         z_data = z_slice.data();
     }
 
@@ -668,7 +674,9 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         } else {
             // Get channel data
             std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
+            if (!GetZSlice(channel_data, channel, CurrentStokes())) {
+                return false;
+            }
             TraceContours(channel_data.data(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
                 _contour_settings.chunk_size, partial_contour_callback);
         }
@@ -692,7 +700,9 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         } else {
             // Get channel data
             std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
+            if (!GetZSlice(channel_data, channel, CurrentStokes())) {
+                return false;
+            }
             smooth_successful = GaussianSmooth(channel_data.data(), dest_array.get(), source_width, source_height, dest_width, dest_height,
                 _contour_settings.smoothing_factor);
         }
@@ -912,7 +922,9 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
 
         // calculate histogram from given z/stokes data
         std::vector<float> data;
-        GetZSlice(data, z, stokes);
+        if (!GetZSlice(data, z, stokes)) {
+            return false;
+        }
         CalcBasicStats(stats, data.data(), data.size());
 
         // cache results
@@ -978,7 +990,9 @@ bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, c
     } else {
         // calculate histogram for z/stokes data
         std::vector<float> data;
-        GetZSlice(data, z, stokes);
+        if (!GetZSlice(data, z, stokes)) {
+            return false;
+        }
         hist = CalcHistogram(num_bins, bounds, data.data(), data.size());
     }
 
@@ -1436,6 +1450,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     std::shared_lock lock(GetActiveTaskMutex());
 
     PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
+    const int start_stokes = CurrentStokes();
 
     Timer t;
     std::vector<SpectralConfig> current_configs;
@@ -1467,7 +1482,12 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
             std::vector<float> spectral_data;
             int xy_count(1);
-            auto wanted = [&]() { return _cursor == start_cursor && IsConnected() && HasSpectralConfig(config); };
+            // A profile of the current Stokes ("z") is not wanted after the current Stokes changes. The profile of the new
+            // Stokes is read instead.
+            auto wanted = [&]() {
+                return _cursor == start_cursor && IsConnected() && HasSpectralConfig(config) &&
+                       (coordinate != "z" || CurrentStokes() == start_stokes);
+            };
             // Called by a loader that reads in steps. Sends partial profiles, and stops the read once it is not wanted.
             bool stopped(false);
             auto t_start_partial = std::chrono::high_resolution_clock::now();
@@ -1480,8 +1500,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                 if (channels_done < channels_total &&
                     std::chrono::duration<double, std::milli>(t_now - t_start_partial).count() > TARGET_PARTIAL_CURSOR_TIME) {
                     t_start_partial = t_now;
-                    auto profile_message =
-                        Message::SpectralProfileData(CurrentStokes(), static_cast<float>(channels_done) / channels_total);
+                    auto profile_message = Message::SpectralProfileData(start_stokes, static_cast<float>(channels_done) / channels_total);
                     Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
                     cb(profile_message);
                 }
@@ -1500,7 +1519,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
             }
             if (loader_read) {
                 // Send final profile message with loader data
-                auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
+                auto profile_message = Message::SpectralProfileData(start_stokes, 1.0);
                 Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
 
                 cb(profile_message);

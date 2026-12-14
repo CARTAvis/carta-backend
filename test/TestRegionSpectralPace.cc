@@ -29,7 +29,7 @@ RegionSpectralKey KeyAt(int x) {
 
 TEST(RegionSpectralPaceTest, SetChannelFillsEveryStatistic) {
     RegionSpectralPace pace;
-    auto& state = pace.Begin(KeyAt(1), Mask(true), 0, 10, true);
+    auto& state = pace.Begin(KeyAt(1), Mask(true), 0, 10);
     ASSERT_EQ(state.stats.size(), 11);
     for (const auto& [stat, values] : state.stats) {
         ASSERT_EQ(values.size(), 10);
@@ -54,15 +54,15 @@ TEST(RegionSpectralPaceTest, SetChannelFillsEveryStatistic) {
 
 TEST(RegionSpectralPaceTest, SetChannelWithNoOrOnePixel) {
     RegionSpectralPace pace;
-    auto& state = pace.Begin(KeyAt(1), Mask(true), 0, 10, false);
-    EXPECT_EQ(state.stats.count(CARTA::StatsType::FluxDensity), 0);
+    auto& state = pace.Begin(KeyAt(1), Mask(true), 0, 10);
 
     // No valid pixel: the counts are set, the rest stays NaN
     state.SetChannel(0, {0, 6, 0, 0, 0, 0, 0}, 1.0);
     EXPECT_EQ(state.stats[CARTA::StatsType::NumPixels][0], 0);
     EXPECT_EQ(state.stats[CARTA::StatsType::NanCount][0], 6);
-    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma,
-             CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema}) {
+    for (auto stat :
+        {CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq,
+            CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity}) {
         EXPECT_TRUE(std::isnan(state.stats[stat][0])) << stat;
     }
 
@@ -75,23 +75,23 @@ TEST(RegionSpectralPaceTest, SetChannelWithNoOrOnePixel) {
 TEST(RegionSpectralPaceTest, NewKeyOrMaskStartsAgain) {
     RegionSpectralPace pace;
     auto mask = Mask(true);
-    auto* state = &pace.Begin(KeyAt(1), mask, 0, 10, false);
+    auto* state = &pace.Begin(KeyAt(1), mask, 0, 10);
     state->channels_done = 10;
     EXPECT_EQ(pace.End(*state, 10), 1.0);
 
     // The same key and mask continue
-    state = &pace.Begin(KeyAt(1), Mask(true), 0, 10, false);
+    state = &pace.Begin(KeyAt(1), Mask(true), 0, 10);
     EXPECT_EQ(state->channels_done, 10);
 
     // Another mask in the same bounding box
-    state = &pace.Begin(KeyAt(1), Mask(false), 0, 10, false);
+    state = &pace.Begin(KeyAt(1), Mask(false), 0, 10);
     EXPECT_EQ(state->channels_done, 0);
     EXPECT_EQ(pace.channels_done, 0);
     state->channels_done = 10;
     pace.End(*state, 10);
 
     // Another bounding box
-    state = &pace.Begin(KeyAt(2), Mask(false), 0, 10, false);
+    state = &pace.Begin(KeyAt(2), Mask(false), 0, 10);
     EXPECT_EQ(state->channels_done, 0);
 }
 
@@ -101,27 +101,27 @@ TEST(RegionSpectralPaceTest, ProgressIsOfTheSlowestStokesThatTheThreadRead) {
     auto key = KeyAt(1);
 
     // Stokes 1 reads 4 of 10 channels
-    auto& first = pace.Begin(key, mask, 1, 10, false);
+    auto& first = pace.Begin(key, mask, 1, 10);
     EXPECT_EQ(pace.ReadLimit(first, 10), 10);
     first.channels_done = 4;
     EXPECT_FLOAT_EQ(pace.End(first, 10), 0.4);
 
     // Stokes 2 is behind, so it reads only up to stokes 1
-    auto& second = pace.Begin(key, mask, 2, 10, false);
+    auto& second = pace.Begin(key, mask, 2, 10);
     EXPECT_EQ(pace.ReadLimit(second, 10), 4);
     second.channels_done = 2;
     // This thread has read stokes 1 since it last read stokes 2, so the progress is the smaller of the two
     EXPECT_FLOAT_EQ(pace.End(second, 10), 0.2);
 
     // Stokes 1 again: stokes 2 was read since, and it is behind
-    auto& again = pace.Begin(key, mask, 1, 10, false);
+    auto& again = pace.Begin(key, mask, 1, 10);
     again.channels_done = 6;
     EXPECT_FLOAT_EQ(pace.End(again, 10), 0.2);
 
     // Another thread reads only stokes 1, so stokes 2 does not hold its progress back
     float other_progress(0);
     std::thread other([&]() {
-        auto& state = pace.Begin(key, mask, 1, 10, false);
+        auto& state = pace.Begin(key, mask, 1, 10);
         other_progress = pace.End(state, 10);
     });
     other.join();
@@ -132,12 +132,12 @@ TEST(RegionSpectralPaceTest, AdvanceKeepsThePlaceOfAStoppedRead) {
     RegionSpectralPace pace;
     auto mask = Mask(true);
     auto key = KeyAt(1);
-    auto& first = pace.Begin(key, mask, 1, 10, false);
+    auto& first = pace.Begin(key, mask, 1, 10);
     first.channels_done = 5;
     // The read stops without End
     pace.Advance(first);
 
-    auto& second = pace.Begin(key, mask, 2, 10, false);
+    auto& second = pace.Begin(key, mask, 2, 10);
     EXPECT_EQ(pace.ReadLimit(second, 10), 5);
 }
 

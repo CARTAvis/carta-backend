@@ -6,8 +6,13 @@
 
 #include "ProgramSettings.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <regex>
 
 #include <spdlog/fmt/fmt.h>
 #include <cxxopts/cxxopts.hpp>
@@ -20,6 +25,25 @@
 using json = nlohmann::json;
 
 namespace carta {
+
+// Reads a number of GiB, such as 2.5 or 1e-1. Anything else, such as "512MiB", " 2" or "0x10", is refused.
+double ParseGib(const std::string& text) {
+    static const std::regex decimal(R"([+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?)");
+    if (!std::regex_match(text, decimal)) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
+    std::size_t end = 0;
+    double value;
+    try {
+        value = std::stod(text, &end);
+    } catch (const std::exception&) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
+    if (end != text.size() || !std::isfinite(value)) {
+        throw cxxopts::argument_incorrect_type(text);
+    }
+    return value;
+}
 
 template <class T>
 void applyOptionalArgument(T& val, const string& argument_name, const cxxopts::ParseResult& results) {
@@ -75,6 +99,37 @@ json ProgramSettings::JSONSettingsFromFile(const std::string& json_file_path) {
             json_file_path, fmt::join(bad_fields, ", ")));
         for (const auto& key : bad_fields) {
             j.erase(key);
+        }
+    }
+
+    // An integer outside the range of int is ignored. Otherwise 4294967297 would become 1. We remove it here, before
+    // the files are merged, so that a value from the user file does not replace a valid value from the system file.
+    if (j.is_object()) {
+        auto out_of_range = [](const json& value) {
+            const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
+            const bool too_small =
+                value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
+            return too_large || too_small;
+        };
+        std::vector<std::string> keys;
+        for (const auto& [key, elem] : int_keys_map) {
+            keys.push_back(key);
+        }
+        for (const auto& [key, elem] : vector_int_keys_map) {
+            keys.push_back(key);
+        }
+        for (const auto& key : keys) {
+            if (!j.contains(key)) {
+                continue;
+            }
+            const auto& value = j[key];
+            const bool refused = value.is_array() ? std::any_of(value.begin(), value.end(), out_of_range) : out_of_range(value);
+            if (refused) {
+                warning_msgs.push_back(
+                    fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.", key,
+                        json_file_path, value.dump()));
+                j.erase(key);
+            }
         }
     }
 
@@ -153,9 +208,9 @@ void ProgramSettings::ApplyCommandLineSettings(int argc, char** argv) {
         ("host", "only listen on the specified interface (IP address or hostname)", cxxopts::value<string>(), "<interface>")
         ("p,port", fmt::format("manually set the HTTP and WebSocket port (default: {} or nearest available port)", DEFAULT_SOCKET_PORT), cxxopts::value<std::vector<int>>(), "<port>")
         ("t,omp_threads", "manually set OpenMP thread pool count", cxxopts::value<int>(), "<threads>")
-        ("zarr_io", "thread pool size for Zarr file IO operations (0: min(4, omp_threads); suggested values: 2 for limited resources, 4 for general use, 8 for large parallel filesystems with 16+ CPU cores)", cxxopts::value<int>(), "<threads>")
-        ("zarr_decode", "thread pool size for Zarr data copy/decode operations (0: max(1, omp_threads))", cxxopts::value<int>(), "<threads>")
-        ("zarr_cache", "in-memory chunk cache size for Zarr stores in GiB, such as 2.5 (0 disables caching)", cxxopts::value<double>(), "<GiB>")
+        ("zarr_io", "thread pool size for Zarr file IO operations (0: min(4, omp_threads); suggested values: 2 for limited resources, 4 for general use, 8 for large parallel filesystems with 16+ CPU cores; at most 256)", cxxopts::value<int>(), "<threads>")
+        ("zarr_decode", "thread pool size for Zarr data copy/decode operations (0: max(1, omp_threads); at most 256)", cxxopts::value<int>(), "<threads>")
+        ("zarr_cache", "in-memory chunk cache size for Zarr stores in GiB, such as 2.5 (0 disables caching)", cxxopts::value<string>(), "<GiB>")
         ("top_level_folder", "set top-level folder for data files", cxxopts::value<string>(), "<dir>")
         ("frontend_folder", "set folder from which frontend files are served", cxxopts::value<string>(), "<dir>")
         ("exit_timeout", "number of seconds to stay alive after last session exits", cxxopts::value<int>(), "<sec>")
@@ -230,8 +285,9 @@ of OpenMP threads). Suggested values are 2 for limited resources, 4 for general
 use, or 8 for large parallel filesystems with 16 or more CPU cores.
 'zarr_decode' (default 0) sets the thread pool size for data
 copy/decode operations; if set to zero, it defaults to max(1, the number of
-OpenMP threads). 'zarr_cache' sets an in-memory chunk cache size in GiB,
-which may be fractional, such as 2.5 (default 1; zero disables caching).
+OpenMP threads). 'zarr_io' and 'zarr_decode' are capped at 256 threads.
+'zarr_cache' sets an in-memory chunk cache size in GiB, which may be
+fractional, such as 2.5 (default 1; zero disables caching).
 
 Logs are written both to the terminal and to a log file, '{}/log/carta.log' 
 in the user's home directory. Logging to the file can be disabled with 'no_log'. 
@@ -303,7 +359,9 @@ global configuration files, respectively.
     applyOptionalArgument(omp_thread_count, "omp_threads", result);
     applyOptionalArgument(zarr_file_io_concurrency, "zarr_io", result);
     applyOptionalArgument(zarr_data_copy_concurrency, "zarr_decode", result);
-    applyOptionalArgument(zarr_cache_pool_gib, "zarr_cache", result);
+    if (result.count("zarr_cache")) {
+        zarr_cache_pool_gib = ParseGib(result["zarr_cache"].as<string>());
+    }
     applyOptionalArgument(wait_time, "exit_timeout", result);
     applyOptionalArgument(init_wait_time, "initial_timeout", result);
 
@@ -353,7 +411,7 @@ global configuration files, respectively.
     }
     for (const auto& [key, elem] : double_keys_map) {
         if (result.count(key)) {
-            command_line_settings[key] = result[key].as<double>();
+            command_line_settings[key] = *elem;
         }
     }
     for (const auto& [key, elem] : bool_keys_map) {

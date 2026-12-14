@@ -25,16 +25,20 @@
 #include <vector>
 
 #include <casacore/coordinates/Coordinates/ObsInfo.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
 #include <casacore/images/Images/ImageInfo.h>
 #include <casacore/images/Images/SubImage.h>
 #include <casacore/lattices/LRegions/LCBox.h>
 #include <casacore/lattices/LRegions/LCPixelSet.h>
 #include <casacore/lattices/Lattices/LatticeConcat.h>
 #include <casacore/measures/Measures/MPosition.h>
+#include <spdlog/fmt/fmt.h>
+#include <nlohmann/json.hpp>
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
+#include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Zarr/CartaZarrImage.h"
 #include "ImageData/Zarr/ZarrLoader.h"
@@ -99,6 +103,22 @@ std::filesystem::path EditedFixture(const std::string& name, const std::function
     text << std::ifstream(metadata).rdbuf();
     std::ofstream(metadata, std::ios::trunc) << edit(text.str());
     return copy;
+}
+
+// The computed entry `name` of the file info of `store`'s SKY image
+CARTA::HeaderEntry ComputedEntry(const std::filesystem::path& store, const std::string& name) {
+    ZarrStores::Instance().Clear();
+    auto loader = FileLoader::GetLoader(store.string());
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    EXPECT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, store.filename().string(), "SKY", message)) << message;
+    for (const auto& entry : extended_info.computed_entries()) {
+        if (entry.name() == name) {
+            return entry;
+        }
+    }
+    ADD_FAILURE() << "no computed entry " << name;
+    return {};
 }
 
 std::vector<std::string> ListedImages(const std::filesystem::path& store) {
@@ -289,6 +309,111 @@ TEST_F(ZarrImageTest, AUserKeywordIsAHeaderCard) {
     const auto exposure = std::find_if(entries.begin(), entries.end(), [](const auto& entry) { return entry.name() == "EXPOSURE"; });
     ASSERT_NE(exposure, entries.end()) << "the user keyword exposure is not in the header";
     EXPECT_DOUBLE_EQ(exposure->numeric_value(), 12.5);
+}
+
+// A user keyword with the name of a card that casacore writes from the image, such as BMAJ from the beam, is
+// left out. A user keyword with another name stays.
+TEST_F(ZarrImageTest, AUserKeywordDoesNotRepeatACardOfTheImage) {
+    const std::filesystem::path source{std::string(ZARR_XRADIO_FIXTURE) + "/../uniform_beam"};
+    if (!std::filesystem::exists(source)) {
+        GTEST_SKIP() << "xradio fixture not found at " << source;
+    }
+    const auto copy = TestRoot() / "data" / "generated" / "user_bmaj.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(source, copy, std::filesystem::copy_options::recursive);
+    for (const auto& metadata : {copy / "zarr.json", copy / "SKY" / "zarr.json"}) {
+        std::stringstream text;
+        text << std::ifstream(metadata).rdbuf();
+        std::ofstream(metadata, std::ios::trunc) << std::regex_replace(
+            text.str(), std::regex(R"("user": \{)"), R"("user": {"BMAJ": 1.0, "TELESCOP": "user scope", "FIELD": "user field", )");
+    }
+
+    auto loader = FileLoader::GetLoader(copy.string());
+    ASSERT_NE(loader, nullptr);
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    ASSERT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, copy.filename().string(), "SKY", message)) << message;
+    std::map<std::string, std::vector<std::string>> values;
+    for (const auto& entry : extended_info.header_entries()) {
+        values[entry.name()].push_back(entry.value());
+    }
+    ASSERT_EQ(values["BMAJ"].size(), 1);
+    EXPECT_NE(values["BMAJ"][0], "1.000000000000E+00") << "BMAJ is the beam's";
+    EXPECT_EQ(values["TELESCOP"], std::vector<std::string>{"Test scope"});
+    EXPECT_EQ(values["FIELD"], std::vector<std::string>{"user field"});
+    std::filesystem::remove_all(copy);
+}
+
+// The data type is the stored one when casacore has no type for it: float16 is not shown as float
+TEST_F(ZarrImageTest, TheDataTypeIsTheStoredOneWhenCasacoreHasNone) {
+    const std::filesystem::path source{std::string(ZARR_XRADIO_FIXTURE) + "/../uniform_beam"};
+    if (!std::filesystem::exists(source)) {
+        GTEST_SKIP() << "xradio fixture not found at " << source;
+    }
+    for (const auto& [stored, shown] : std::vector<std::pair<std::string, std::string>>{
+             {"float16", "float16"}, {"uint64", "uInt64"}, {"float32", "float"}, {"int16", "Short"}}) {
+        const auto copy = TestRoot() / "data" / "generated" / (stored + ".zarr");
+        std::filesystem::remove_all(copy);
+        std::filesystem::copy(source, copy, std::filesystem::copy_options::recursive);
+        for (const auto& metadata : {copy / "zarr.json", copy / "SKY" / "zarr.json"}) {
+            std::stringstream text;
+            text << std::ifstream(metadata).rdbuf();
+            auto json = nlohmann::json::parse(text.str());
+            auto& sky = json.contains("consolidated_metadata") ? json["consolidated_metadata"]["metadata"]["SKY"] : json;
+            sky["data_type"] = stored;
+            if (stored == "uint64" || stored == "int16") {
+                sky["fill_value"] = 0;
+            }
+            std::ofstream(metadata, std::ios::trunc) << json.dump();
+        }
+        EXPECT_EQ(ComputedEntry(copy, "Data type").value(), shown) << stored;
+        std::filesystem::remove_all(copy);
+    }
+}
+
+// A store in the heliocentric frame opens, in the barycentric frame, and the file info says so
+TEST_F(ZarrImageTest, AHeliocentricImageOpensInTheBarycentricFrame) {
+    const auto copy = TestRoot() / "data" / "generated" / "heliocentric.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "frequency" / "zarr.json";
+    std::stringstream text;
+    text << std::ifstream(metadata).rdbuf();
+    std::ofstream(metadata, std::ios::trunc) << std::regex_replace(text.str(), std::regex(R"("frame": "LSRK")"), R"("frame": "HELIOCEN")");
+
+    const auto entry = ComputedEntry(copy, "Spectral frame");
+    EXPECT_EQ(entry.value(), "BARY");
+    EXPECT_EQ(entry.comment(), "HELIOCEN read as BARY");
+    std::filesystem::remove_all(copy);
+}
+
+// The velocity range of an image with optical velocities uses the optical formula, as its velocity
+// definition says
+TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
+    const auto copy = TestRoot() / "data" / "generated" / "optical.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
+    // A velocity coordinate next to the frequency, which names the velocity definition
+    std::filesystem::copy(copy / "frequency", copy / "velocity", std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "velocity" / "zarr.json";
+    std::stringstream text;
+    text << std::ifstream(metadata).rdbuf();
+    auto velocity = nlohmann::json::parse(text.str());
+    velocity["attributes"] = {{"type", "doppler"}, {"units", "m/s"}, {"doppler_type", "optical"}};
+    std::ofstream(metadata, std::ios::trunc) << velocity.dump();
+
+    auto image = ImageThroughLoader(copy);
+    ASSERT_NE(image, nullptr);
+    auto spectral = image->coordinates().spectralCoordinate();
+    ASSERT_EQ(spectral.velocityDoppler(), casacore::MDoppler::Z);
+    double first = 0.0;
+    double last = 0.0;
+    ASSERT_TRUE(spectral.pixelToVelocity(first, 0.0));
+    ASSERT_TRUE(spectral.pixelToVelocity(last, kDepth - 1.0));
+
+    EXPECT_EQ(ComputedEntry(copy, "Velocity definition").value(), "OPTICAL");
+    EXPECT_EQ(ComputedEntry(copy, "Velocity range").value(), fmt::format("[{:.4f}, {:.4f}] (km/s)", first, last));
+    std::filesystem::remove_all(copy);
 }
 
 // XRADIO writes casacore's unset pointing center (0,0) from a CASA image, and the header shows none
@@ -554,6 +679,45 @@ TEST_F(ZarrImageTest, AChunkThatWillNotDecodeFailsOnlyItsRead) {
     EXPECT_FLOAT_EQ(pixels(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
 }
 
+// The infinite pixels of a read are NaN already when its progress is reported, so a partial profile shows no infinity.
+// This read of two channels reports once, with both channels.
+TEST_F(ZarrImageTest, AnInfinitePixelIsNaNWhenTheReadReportsProgress) {
+    const auto copy = EditedFixture("infinite_partial.zarr", [](const std::string& text) {
+        return std::regex_replace(text, std::regex(R"(,\s*\{\s*"name"\s*:\s*"zstd"\s*,\s*"configuration"\s*:\s*\{[^}]*\}\s*\})"), "");
+    });
+    // The two chunks of Stokes 0 at x 0 and 1, written again uncompressed.
+    // Channel 0 has an infinity at a pixel that is not flagged.
+    ASSERT_TRUE(ExpectedFlag(0, 1));
+    for (int z = 0; z < kDepth; ++z) {
+        std::vector<float> chunk;
+        for (int x = 0; x < 2; ++x) {
+            for (int y = 0; y < kHeight; ++y) {
+                chunk.push_back(z == 0 && x == 0 && y == 1 ? std::numeric_limits<float>::infinity() : ExpectedValue(x, y, z, 0));
+            }
+        }
+        std::ofstream(copy / "SKY" / "c" / "0" / std::to_string(z) / "0" / "0" / "0", std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(chunk.size() * sizeof(float)));
+    }
+
+    auto loader = FileLoader::GetLoader(copy.string());
+    ASSERT_NE(loader, nullptr);
+    loader->OpenFile("");
+    std::vector<float> spectrum;
+    std::mutex image_mutex;
+    std::vector<float> reported;
+    ASSERT_TRUE(loader->GetCursorSpectralData(spectrum, 0, 0, 1, 1, 1, image_mutex, [&](std::size_t done, std::size_t) {
+        if (done > 0 && reported.empty()) {
+            reported.assign(spectrum.begin(), spectrum.begin() + done);
+        }
+        return true;
+    }));
+    ASSERT_FALSE(reported.empty()) << "the read reported no progress";
+    EXPECT_TRUE(std::isnan(reported[0])) << reported[0];
+    ASSERT_EQ(spectrum.size(), kDepth);
+    EXPECT_TRUE(std::isnan(spectrum[0]));
+    EXPECT_FLOAT_EQ(spectrum[1], ExpectedValue(0, 1, 1, 0));
+}
+
 // An infinite pixel reads as NaN, the same as a flagged pixel. Code that skips NaN then never meets an infinity.
 // This holds for the loader and for casacore's own reads of the image.
 TEST_F(ZarrImageTest, AnInfinitePixelReadsAsNaN) {
@@ -620,6 +784,51 @@ TEST_F(ZarrImageTest, ALoaderReadOfAChunkThatWillNotDecodeFails) {
     const casacore::Slicer whole(casacore::IPosition(4, 0, 0, 1, 0), casacore::IPosition(4, kWidth, kHeight, 1, 1));
     ASSERT_TRUE(loader->GetSlice(data, StokesSlicer(StokesSource(), whole)));
     EXPECT_FLOAT_EQ(data(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
+}
+
+// Statistics over a chunk that cannot be decoded fail. casacore's read throws, but the statistics do not.
+// They often run on a worker thread, where an exception would end the backend.
+TEST_F(ZarrImageTest, StatisticsOverAChunkThatWillNotDecodeFail) {
+    const auto copy = EditedFixture("stats_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    CartaZarrImage image(copy.string());
+    std::map<CARTA::StatsType, std::vector<double>> values;
+    bool ok = true;
+    EXPECT_NO_THROW(ok = CalcStatsValues(values, {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean}, image, true));
+    EXPECT_FALSE(ok);
+    EXPECT_TRUE(values.empty());
+}
+
+// A channel with a chunk that cannot be decoded has no statistics and no tiles, rather than those of zeros.
+// The failure is not cached, and the other channels still read.
+TEST_F(ZarrImageTest, AChannelThatWillNotReadHasNoStatisticsOrTiles) {
+    const auto copy = EditedFixture("frame_broken_chunk.zarr", [](const std::string& text) { return text; });
+    const auto chunk = copy / "SKY" / "c" / "0" / "1" / "0" / "0" / "0";
+    std::filesystem::resize_file(chunk, std::filesystem::file_size(chunk) / 2);
+
+    auto loader = std::shared_ptr<FileLoader>(FileLoader::GetLoader(copy.string()));
+    ASSERT_NE(loader, nullptr);
+    auto frame = std::make_shared<Frame>(0, loader, "");
+    ASSERT_TRUE(frame->IsValid()) << frame->GetErrorMessage();
+    ASSERT_EQ(frame->CurrentZ(), 0);
+
+    BasicStats<float> stats;
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    EXPECT_FALSE(frame->GetBasicStats(1, 0, stats));
+    CARTA::RasterTileData tile_data;
+    bool error = false;
+    EXPECT_FALSE(frame->FillRasterTileData(tile_data, Tile{0, 0, 0}, 1, 0, CARTA::CompressionType::NONE, 0, false, error));
+
+    ASSERT_TRUE(frame->GetBasicStats(1, 1, stats)) << "the same channel in another Stokes reads";
+    std::size_t unflagged = 0;
+    for (int x = 0; x < kWidth; ++x) {
+        for (int y = 0; y < kHeight; ++y) {
+            unflagged += ExpectedFlag(x, y) ? 1 : 0;
+        }
+    }
+    EXPECT_EQ(stats.num_pixels, unflagged);
 }
 
 // Two threads read their own planes of one image. Each thread gets its own pixels and masks.
@@ -1263,7 +1472,7 @@ TEST_F(ZarrImageTest, RegionSpectralDataOfSomeChannels) {
     EXPECT_DOUBLE_EQ(whole[CARTA::StatsType::NumPixels][1], part[CARTA::StatsType::NumPixels][0]);
 }
 
-// The fixture has no beam, so there is no flux density.
+// The fixture has no beam, so the flux density is NaN.
 TEST_F(ZarrImageTest, RegionSpectralDataOfOnlyFlaggedPixels) {
     // The box is at (1, 1). A pixel is flagged where (x + y) % 3 == 0.
     const auto mask = BoxMask([](int x, int y) { return ((x + 1) + (y + 1)) % 3 == 0; });
@@ -1278,7 +1487,10 @@ TEST_F(ZarrImageTest, RegionSpectralDataOfOnlyFlaggedPixels) {
     float progress = 0.0;
     ASSERT_TRUE(loader.GetRegionSpectralData(10, AxisRange(0, kDepth - 1), 0, mask, origin, image_mutex, profile, progress, {}));
     EXPECT_EQ(progress, 1.0f);
-    EXPECT_EQ(profile.count(CARTA::StatsType::FluxDensity), 0u);
+    ASSERT_EQ(profile[CARTA::StatsType::FluxDensity].size(), static_cast<std::size_t>(kDepth));
+    for (const auto flux_density : profile[CARTA::StatsType::FluxDensity]) {
+        EXPECT_TRUE(std::isnan(flux_density));
+    }
     for (int z = 0; z < kDepth; ++z) {
         EXPECT_EQ(profile[CARTA::StatsType::NumPixels][z], 0.0) << "z=" << z;
         EXPECT_EQ(profile[CARTA::StatsType::NanCount][z], selected) << "z=" << z;

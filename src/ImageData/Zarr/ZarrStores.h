@@ -65,10 +65,19 @@ struct ZarrOffer {
 
 ZarrOffer OfferedImages(const carta::zarr::DatasetDescriptor& dataset);
 
+// What an image is opened for
+enum class ZarrUse {
+    // Reads pixels through the shared context and its cache
+    display,
+    // Reads only metadata. It uses the store the probe opened, with the probe context.
+    // So it sees the store as it was when the probe opened it, until the probe expires.
+    file_info
+};
+
 // An image of a store, opened as CARTA displays it
 struct ZarrOpenedImage {
     carta::zarr::Image image;
-    // The shared context the image was opened with; see GetZarrContext
+    // The shared context the image was opened with; see GetZarrContext. Null for ZarrUse::file_info.
     std::shared_ptr<const carta::zarr::Context> context;
     // In CARTA's order; see CartaShape
     casacore::IPosition shape;
@@ -86,15 +95,17 @@ struct ZarrStoreProbe {
     std::optional<carta::zarr::Dataset> dataset;
     // The images CARTA offers, the default first
     std::vector<std::string> offered;
+    // The other images, with the reason
+    std::vector<ZarrOffer::Refused> refused;
     // Why no image can be opened: the store will not open, or it offers none
     std::string why_not_openable;
 
     // The size of the store, measured on first use and then kept; zero for a store that will not open
     ZarrStoreSize Size() const;
-    // Opens image `id`. With no id, it opens the first offered image.
-    // It opens the store again with the shared context, so that the image's reads use the shared cache.
+    // Opens image `id`, which must be offered. With no id, it opens the first offered image.
+    // For ZarrUse::display, it opens the store again with the shared context, so that reads use the shared cache.
     // If CARTA cannot display the image, it returns nothing and sets `reason`.
-    std::optional<ZarrOpenedImage> OpenImage(const std::string& id, std::string& reason) const;
+    std::optional<ZarrOpenedImage> OpenImage(const std::string& id, std::string& reason, ZarrUse use = ZarrUse::display) const;
 
     // The store's absolute path with symlinks resolved
     std::string path;
@@ -107,7 +118,7 @@ private:
 // The Zarr stores this process has opened. Each store is kept for ZARR_STORES_TTL.
 // The file list, the file info, the choice of loader and the image all ask the same questions about a path:
 // is it a Zarr image store, which images does it offer, and how large is it. This class answers them once
-// for each path, and all of them share the result. An image opens its store again; see OpenImage.
+// for each path, and all of them share the result. An image for display opens its store again; see OpenImage.
 //
 // An entry also expires when the directory's own timestamp changes. That only catches changes to its
 // entry list, not writes deeper in the store.
@@ -132,7 +143,13 @@ private:
         std::shared_ptr<const ZarrStoreProbe> probe;
     };
 
-    static std::shared_ptr<const ZarrStoreProbe> ProbeUncached(const std::string& path);
+    struct Probed {
+        std::shared_ptr<const ZarrStoreProbe> probe;
+        // False for a file, and for a folder without Zarr metadata. Probing it again is cheap, so it is not kept.
+        bool keep = false;
+    };
+
+    static Probed ProbeUncached(const std::string& path);
 
     const std::size_t _capacity;
     const std::chrono::seconds _ttl;

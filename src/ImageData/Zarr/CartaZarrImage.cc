@@ -106,10 +106,10 @@ private:
 
 } // namespace
 
-CartaZarrImage::CartaZarrImage(const std::string& filename, const std::string& image_id) : _filename(filename) {
+CartaZarrImage::CartaZarrImage(const std::string& filename, const std::string& image_id, ZarrUse use) : _filename(filename) {
     // From the store the file list already checked
     std::string reason;
-    auto opened = ZarrStores::Instance().Probe(filename)->OpenImage(image_id, reason);
+    auto opened = ZarrStores::Instance().Probe(filename)->OpenImage(image_id, reason, use);
     if (!opened) {
         throw casacore::AipsError(reason);
     }
@@ -169,6 +169,17 @@ casacore::DataType CartaZarrImage::InternalDataType() const {
     }
 }
 
+std::string CartaZarrImage::StoredTypeName() const {
+    switch (_zarr_image->descriptor().stored_type) {
+        case carta::zarr::DataType::uint64:
+            return "uInt64";
+        case carta::zarr::DataType::float16:
+            return "float16";
+        default:
+            return "";
+    }
+}
+
 casacore::IPosition CartaZarrImage::ChunkShape() const {
     const auto chunk = InCartaOrder(_zarr_image->chunk_geometry().chunk_shape);
     casacore::IPosition shape(chunk.size());
@@ -219,13 +230,28 @@ carta::zarr::Result<std::size_t> CartaZarrImage::Read(casacore::Array<float>& bu
     buffer.resize(section.length());
     bool delete_storage(false);
     float* storage = buffer.getStorage(delete_storage);
+    // The mask is false for every pixel that is not finite. So we set infinite pixels to NaN as well,
+    // and every reader of the image sees only NaN.
+    std::size_t replaced = 0;
+    const auto replace_infinite = [&](std::size_t written) {
+        if (written > replaced) {
+            std::replace_if(
+                storage + replaced, storage + written, [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+            replaced = written;
+        }
+    };
+    // The pixels written so far are the first ones in the buffer. They are given to `progress` with no infinity either.
+    carta::zarr::ProgressCallback without_infinities;
+    if (progress) {
+        without_infinities = [&](std::size_t written, std::size_t total) {
+            replace_infinite(std::min<std::size_t>(written, buffer.nelements()));
+            return progress(written, total);
+        };
+    }
     auto read = _zarr_image->Read(RequestFor(section, _zarr_image->descriptor().axes.size()),
-        {storage, static_cast<std::size_t>(buffer.nelements())}, options, progress);
+        {storage, static_cast<std::size_t>(buffer.nelements())}, options, without_infinities);
     if (read) {
-        // The mask is false for every pixel that is not finite. So we set infinite pixels to NaN as well,
-        // and every reader of the image sees only NaN.
-        std::replace_if(
-            storage, storage + buffer.nelements(), [](float value) { return !std::isfinite(value); }, FLOAT_NAN);
+        replace_infinite(buffer.nelements());
     }
     buffer.putStorage(storage, delete_storage);
     return read;

@@ -27,10 +27,11 @@ namespace {
 // A cache pool that keeps nothing, so a read does not evict chunks from the shared cache.
 // Returns nothing if there is no shared cache, or if the pool cannot be made. Then the read uses the default pool.
 std::optional<carta::zarr::CachePool> PoolThatKeepsNothing(const CartaZarrImage& image) {
-    if (ZarrCacheBytes() == 0) {
+    const auto* context = image.SharedContext();
+    if (ZarrCacheBytes() == 0 || !context) {
         return std::nullopt;
     }
-    auto pool = image.SharedContext().CreateCachePool(0);
+    auto pool = context->CreateCachePool(0);
     if (!pool) {
         spdlog::warn("A spectrum reads through the session's cache: {}", pool.error().message);
         return std::nullopt;
@@ -75,14 +76,14 @@ bool SpectrumKeepsItsChunks(
     return chunk_bytes == 0 || chunks <= cache_bytes / chunk_bytes;
 }
 
-ZarrLoader::ZarrLoader(const std::string& filename) : FileLoader(filename) {}
+ZarrLoader::ZarrLoader(const std::string& filename, ZarrUse use) : FileLoader(filename), _use(use) {}
 
 void ZarrLoader::AllocateImage(const std::string& hdu) {
     if (_image && hdu == _hdu) {
         return;
     }
 
-    auto image = std::make_shared<CartaZarrImage>(_filename, hdu);
+    auto image = std::make_shared<CartaZarrImage>(_filename, hdu, _use);
     _image = image;
     _hdu = hdu;
     _image_shape = image->shape();
@@ -104,6 +105,7 @@ bool ZarrLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
 
     const casacore::Slicer section(casacore::IPosition(4, cursor_x, cursor_y, 0, stokes), casacore::IPosition(4, 1, 1, depth, 1));
     // NaN, not zero, for the channels not read yet. The caller sends the buffer before it is full.
+    // carta-zarr writes nothing to the buffer while `progress` runs.
     data.assign(static_cast<std::size_t>(depth), FLOAT_NAN);
     casacore::Array<float> destination(section.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
@@ -148,13 +150,11 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         return false;
     }
     const auto channels = static_cast<std::size_t>(range.to - range.from + 1);
-    // NaN when the image unit gives no flux density
     const double flux_factor = FluxDensityFactor();
-    const bool has_flux = !std::isnan(flux_factor);
 
     auto& pace = _region_spectral_paces.Of(region_id);
     std::scoped_lock lock(pace.mutex);
-    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, has_flux);
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 
     if (state.channels_done < channels) {
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
@@ -195,6 +195,7 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                         counted.min, counted.max, counted.sum_sq_dev},
                     counted.sum * flux_factor);
             }
+            // carta-zarr hands over the complete blocks in channel order, so the channels before this block are done.
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);
             if (state.channels_done < last && std::chrono::steady_clock::now() >= deadline) {
                 // Hand back what is finished

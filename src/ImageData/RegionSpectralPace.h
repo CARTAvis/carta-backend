@@ -60,8 +60,8 @@ struct RegionSpectralState {
     std::int64_t previous_read = -1;
 
     // Sets the statistics of channel `z` of the range from `totals`. For a channel with no valid pixel, all but
-    // NumPixels and NanCount stay NaN. `flux_density` is the flux density of the channel, and it is not used when
-    // the state has no FluxDensity. Threads may call this at the same time for different channels.
+    // NumPixels and NanCount stay NaN. `flux_density` is the flux density of the channel.
+    // One thread calls this, for the channels of each block in order.
     void SetChannel(std::size_t z, const RegionChannelTotals& totals, double flux_density);
 };
 
@@ -86,10 +86,9 @@ struct RegionSpectralPace {
     void Reset(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask);
 
     // Starts a call for `stokes_index`: starts the region again when the key or the mask is new, and returns the
-    // state of the stokes. A new state has NaN for each of `channels` channels, with FluxDensity only if
-    // `with_flux_density`.
-    RegionSpectralState& Begin(const RegionSpectralKey& call_key, const casacore::Array<casacore::Bool>& call_mask, int stokes_index,
-        std::size_t channels, bool with_flux_density);
+    // state of the stokes. A new state has NaN for each of `channels` channels.
+    RegionSpectralState& Begin(
+        const RegionSpectralKey& call_key, const casacore::Array<casacore::Bool>& call_mask, int stokes_index, std::size_t channels);
     // The channel that this call reads up to, not included: the furthest stokes for a stokes behind it, else all
     std::size_t ReadLimit(const RegionSpectralState& state, std::size_t channels) const;
     // Notes how far the stokes has read. Call it after each part of a read, so that a read that stops keeps its place.

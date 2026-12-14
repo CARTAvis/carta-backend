@@ -603,13 +603,9 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
     const double* flux_factors = channel_beams ? ChannelFluxDensityFactors().data() : nullptr;
 
-    // No flux density when the image unit gives none
-    const bool has_flux = channel_beams ? std::any_of(flux_factors, flux_factors + depth, [](double factor) { return !std::isnan(factor); })
-                                        : !std::isnan(flux_factor);
-
     auto& pace = _region_spectral_paces.Of(region_id);
     std::scoped_lock pace_lock(pace.mutex);
-    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, has_flux);
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 
     // The rows of the bounding box are an image width apart in the file. Read several rows in one read, with the pixels
     // between them, and keep the pixels of the box: a read for each row is much slower, with a cold or a warm file cache.

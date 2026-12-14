@@ -85,6 +85,10 @@ private:
     CARTA::FileType _type;
 };
 
+// Keeps the first header entry of each name. casacore writes the cards of the image, such as BMAJ from the
+// beam, before the user keywords of a Zarr store. A user keyword with the same name is left out.
+void RemoveRepeatedHeaderEntries(CARTA::FileInfoExtended& extended_info);
+
 // Appends each of a Zarr image's notes to the comment of the computed entries it is about, found by the
 // names FileExtInfoLoader gives them. A note with no such entry is left out here; the image logs every
 // note when it opens.

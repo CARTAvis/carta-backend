@@ -47,7 +47,7 @@ private:
 // A Zarr loader whose cursor read follows a script from the test
 class ScriptedCursorLoader : public ZarrLoader {
 public:
-    enum class Script { read, refuse, cursor_moves };
+    enum class Script { read, refuse, cursor_moves, stokes_changes };
 
     ScriptedCursorLoader(const std::string& filename, Script script) : ZarrLoader(filename), _script(script) {}
 
@@ -63,6 +63,14 @@ public:
                 frame->SetCursor(0, 0);
                 progress_answer = progress(0, 2);
                 return false;
+            case Script::stokes_changes: {
+                std::string message;
+                frame->SetImageChannels(frame->CurrentZ(), 1, message);
+                // Count only the reads for the profile, not the read of the new plane
+                casacore_reads = 0;
+                progress_answer = progress(0, 2);
+                return false;
+            }
         }
         return false;
     }
@@ -151,6 +159,15 @@ TEST_F(CursorSpectralRoutesTest, AReadThatReturnsFalseIsLeftToTheFrame) {
     EXPECT_TRUE(profile.filled);
     EXPECT_GT(profile.casacore_reads, 0);
     EXPECT_EQ(FinalValues(profile), kSpectrum);
+}
+
+// A profile of the current Stokes is not wanted once the current Stokes changes. Otherwise it would be sent
+// labelled with the new Stokes, but with the values of the old one.
+TEST_F(CursorSpectralRoutesTest, AReadOfAStokesNoLongerCurrentIsStopped) {
+    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::stokes_changes);
+    EXPECT_FALSE(profile.progress_answer);
+    EXPECT_EQ(profile.casacore_reads, 0);
+    EXPECT_TRUE(profile.messages.empty());
 }
 
 TEST_F(CursorSpectralRoutesTest, AReadTheCursorLeftIsStopped) {

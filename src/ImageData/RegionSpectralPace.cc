@@ -29,10 +29,7 @@ void RegionSpectralState::SetChannel(std::size_t z, const RegionChannelTotals& t
     // Sigma from the centered moment. The formula sum_sq - sum^2 / n loses a small spread about a large mean.
     stats.at(CARTA::StatsType::Sigma)[z] = n > 1.0 ? std::sqrt(totals.sum_sq_dev / (n - 1.0)) : 0.0;
     stats.at(CARTA::StatsType::Extrema)[z] = std::abs(totals.min) > std::abs(totals.max) ? totals.min : totals.max;
-    const auto flux_densities = stats.find(CARTA::StatsType::FluxDensity);
-    if (flux_densities != stats.end()) {
-        flux_densities->second[z] = flux_density;
-    }
+    stats.at(CARTA::StatsType::FluxDensity)[z] = flux_density;
 }
 
 bool RegionSpectralPace::IsOf(const RegionSpectralKey& other_key, const casacore::Array<casacore::Bool>& other_mask) const {
@@ -49,8 +46,8 @@ void RegionSpectralPace::Reset(const RegionSpectralKey& other_key, const casacor
     stokes.clear();
 }
 
-RegionSpectralState& RegionSpectralPace::Begin(const RegionSpectralKey& call_key, const casacore::Array<casacore::Bool>& call_mask,
-    int stokes_index, std::size_t channels, bool with_flux_density) {
+RegionSpectralState& RegionSpectralPace::Begin(
+    const RegionSpectralKey& call_key, const casacore::Array<casacore::Bool>& call_mask, int stokes_index, std::size_t channels) {
     if (!IsOf(call_key, call_mask)) {
         // Start every stokes again. Otherwise a stokes finished for an earlier key would report a computed stokes as finished.
         Reset(call_key, call_mask);
@@ -60,11 +57,8 @@ RegionSpectralState& RegionSpectralPace::Begin(const RegionSpectralKey& call_key
     if (added) {
         for (const auto stat : {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum, CARTA::StatsType::Mean,
                  CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
-                 CARTA::StatsType::Extrema}) {
+                 CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity}) {
             state.stats[stat] = std::vector<double>(channels, DOUBLE_NAN);
-        }
-        if (with_flux_density) {
-            state.stats[CARTA::StatsType::FluxDensity] = std::vector<double>(channels, DOUBLE_NAN);
         }
     }
     const auto read = state.reads.find(std::this_thread::get_id());
