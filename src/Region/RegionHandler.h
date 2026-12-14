@@ -10,6 +10,7 @@
 #define CARTA_SRC_REGION_REGIONHANDLER_H_
 
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "Cache/RequirementsCache.h"
@@ -134,6 +135,12 @@ private:
     bool IsValid(double a, double b);
     bool GetComputedStokesProfiles(
         ProfilesMap& profiles, int stokes_index, const std::function<bool(ProfilesMap&, std::string)>& get_profiles_data);
+    // Sends the profile of a point region at `origin`, from its pixel read through the loader. Each required statistic
+    // must follow from the pixel value. Returns whether the profile was sent. Returns nullopt when the loader cannot
+    // read the pixel or its read fails, so that the caller reads the profile another way.
+    std::optional<bool> GetPointSpectralData(const std::shared_ptr<Frame>& frame, const casacore::IPosition& origin,
+        const AxisRange& z_range, int stokes_index, const std::vector<CARTA::StatsType>& required_stats,
+        const std::function<bool()>& still_wanted, const std::function<void(ProfilesMap, float)>& partial_results_callback);
 
     // PV generator
     bool CalculatePvImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse, bool keep,

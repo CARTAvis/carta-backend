@@ -1584,6 +1584,79 @@ bool RegionHandler::FillSpectralProfileData(
     return profile_ok;
 }
 
+std::optional<bool> RegionHandler::GetPointSpectralData(const std::shared_ptr<Frame>& frame, const casacore::IPosition& origin,
+    const AxisRange& z_range, int stokes_index, const std::vector<CARTA::StatsType>& required_stats,
+    const std::function<bool()>& still_wanted, const std::function<void(ProfilesMap, float)>& partial_results_callback) {
+    auto point = Message::Point(origin(0), origin(1));
+    const size_t profile_size = z_range.to - z_range.from + 1;
+
+    // The required statistics of the channels in z_range. A channel not read yet is NaN for every statistic, as in the
+    // partial profiles of a region. Otherwise its NumPixels would be 0 and its NanCount 1.
+    auto point_results = [&](const auto& pixel_values, size_t channels_done) {
+        const size_t channels_read = std::min(channels_done, pixel_values.size());
+        ProfilesMap profiles;
+        for (const auto type : required_stats) {
+            auto& profile = profiles[type];
+            profile.assign(profile_size, DOUBLE_NAN);
+            for (size_t z = 0; z < profile_size; ++z) {
+                const size_t channel = z_range.from + z;
+                if (channel < channels_read) {
+                    PointStatistic(type, pixel_values[channel], profile[z]);
+                }
+            }
+        }
+        return profiles;
+    };
+
+    // A computed Stokes reads several Stokes in turn, so it sends only its final profile
+    const bool computed_stokes = Stokes::IsComputed(stokes_index);
+    bool stopped(false);
+    auto t_latest = std::chrono::high_resolution_clock::now();
+    auto get_stokes_profiles_data = [&](ProfilesMap& tmp_results, int tmp_stokes_index) {
+        std::vector<float> pixel_values;
+        auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
+            if (!still_wanted()) {
+                stopped = true;
+                return false;
+            }
+            auto t_now = std::chrono::high_resolution_clock::now();
+            if (!computed_stokes && channels_done < channels_total &&
+                std::chrono::duration<double, std::milli>(t_now - t_latest).count() > TARGET_PARTIAL_REGION_TIME) {
+                t_latest = t_now;
+                partial_results_callback(point_results(pixel_values, channels_done), static_cast<float>(channels_done) / channels_total);
+            }
+            return true;
+        };
+        if (!frame->GetLoaderPointSpectralData(pixel_values, tmp_stokes_index, point, read_progress)) {
+            return false;
+        }
+        // The pixel values are kept as the Sum, which is the value of a single pixel
+        tmp_results[CARTA::StatsType::Sum] = std::vector<double>(pixel_values.begin(), pixel_values.end());
+        return true;
+    };
+
+    auto get_profiles_data = [&](ProfilesMap& tmp_results, std::string tmp_coordinate) {
+        int tmp_stokes_index;
+        return frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) && get_stokes_profiles_data(tmp_results, tmp_stokes_index);
+    };
+
+    ProfilesMap values;
+    const bool read = computed_stokes ? GetComputedStokesProfiles(values, stokes_index, get_profiles_data)
+                                      : get_stokes_profiles_data(values, stokes_index);
+    if (!read) {
+        // A read that stopped sends nothing. A loader that cannot read the pixel leaves the profile to the caller.
+        return stopped ? std::optional<bool>(false) : std::nullopt;
+    }
+
+    // The read can finish after the profile stopped being wanted. Then nothing is sent.
+    if (!still_wanted()) {
+        return false;
+    }
+    const auto& sums = values[CARTA::StatsType::Sum];
+    partial_results_callback(point_results(sums, sums.size()), 1.0);
+    return true;
+}
+
 bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const AxisRange& z_range, std::string& coordinate, int stokes_index,
     std::vector<CARTA::StatsType>& required_stats, bool report_error,
     const std::function<void(std::map<CARTA::StatsType, std::vector<double>>, float)>& partial_results_callback) {
@@ -1660,131 +1733,20 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         return PointStatistic(type, 0.0, unused);
     });
 
-    // A point region of a loader without swizzled data, such as FITS, reads its pixel through the loader when it can.
-    // A loader with swizzled data reads it below. Otherwise the profile comes from image statistics.
-    if ((initial_region_state.type == CARTA::RegionType::POINT) && !Stokes::IsComputed(stokes_index) &&
-        !frame->UseLoaderSpectralData(lc_region->shape()) && point_statistics) {
-        casacore::IPosition origin = lc_region->boundingBox().start();
-        auto point = Message::Point(origin(0), origin(1));
-        std::vector<float> pixel_profile;
-        bool stopped(false);
-        auto t_partial_profile_start = std::chrono::high_resolution_clock::now();
-
-        // Called by the loader between its reads. Sends partial profiles, and stops the read once it is not wanted.
-        auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
-            if (!still_wanted()) {
-                stopped = true;
-                return false;
+    // A point region reads its pixel through the loader, when the loader can read it
+    if (initial_region_state.type == CARTA::RegionType::POINT && point_statistics) {
+        const auto sent = GetPointSpectralData(
+            frame, lc_region->boundingBox().start(), z_range, stokes_index, required_stats, still_wanted, partial_results_callback);
+        if (sent) {
+            if (*sent) {
+                spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
             }
-
-            auto t_now = std::chrono::high_resolution_clock::now();
-            bool complete = (channels_done == channels_total);
-            if (complete ||
-                (std::chrono::duration<double, std::milli>(t_now - t_partial_profile_start).count() > TARGET_PARTIAL_REGION_TIME)) {
-                t_partial_profile_start = t_now;
-                // The channels not read yet are NaN for every statistic, as in the partial profiles of a region
-                for (auto& [type, profile] : results) {
-                    for (size_t z = 0; z < profile.size(); ++z) {
-                        const size_t channel = z_range.from + z;
-                        profile[z] = DOUBLE_NAN;
-                        if (channel < channels_done) {
-                            PointStatistic(type, pixel_profile[channel], profile[z]);
-                        }
-                    }
-                }
-                progress = complete ? 1.0 : (float)channels_done / channels_total;
-                partial_results_callback(results, progress);
-            }
-            return true;
-        };
-
-        if (frame->GetLoaderPointSpectralData(pixel_profile, stokes_index, point, read_progress)) {
-            spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
-            return true;
-        }
-
-        if (stopped) {
-            return false;
+            return *sent;
         }
     }
 
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
-        // Use the cursor spectral profile for a point region, if each statistic follows from the pixel value
-        if (initial_region_state.type == CARTA::RegionType::POINT && point_statistics) {
-            casacore::IPosition origin = lc_region->boundingBox().start();
-            auto point = Message::Point(origin(0), origin(1));
-
-            // The required statistics of the pixel values
-            auto point_results = [&](const std::vector<double>& pixel_values) {
-                ProfilesMap point_profiles;
-                for (const auto type : required_stats) {
-                    auto& profile = point_profiles[type];
-                    profile.resize(pixel_values.size());
-                    for (size_t z = 0; z < pixel_values.size(); ++z) {
-                        PointStatistic(type, pixel_values[z], profile[z]);
-                    }
-                }
-                return point_profiles;
-            };
-
-            // The pixel values are kept as the Sum, which is the value of a single pixel
-            const bool computed_stokes = Stokes::IsComputed(stokes_index);
-            auto t_latest = std::chrono::high_resolution_clock::now();
-            auto get_stokes_profiles_data = [&](ProfilesMap& tmp_results, int tmp_stokes_index) {
-                std::vector<float> tmp_profile;
-                // Stops the read once the profile is not wanted. For a Stokes that is not computed, it also sends the
-                // channels read so far. The channels not read yet are NaN.
-                auto read_progress = [&](std::size_t channels_done, std::size_t channels_total) {
-                    if (!still_wanted()) {
-                        return false;
-                    }
-                    auto t_now = std::chrono::high_resolution_clock::now();
-                    if (!computed_stokes && channels_done < channels_total &&
-                        std::chrono::duration<double, std::milli>(t_now - t_latest).count() > TARGET_PARTIAL_REGION_TIME) {
-                        t_latest = t_now;
-                        // The channels not read yet are NaN for every statistic, as in the partial profiles of a region.
-                        // Otherwise their NumPixels would be 0 and their NanCount 1.
-                        auto partial = point_results(std::vector<double>(tmp_profile.begin(), tmp_profile.end()));
-                        for (auto& [type, profile] : partial) {
-                            std::fill(profile.begin() + std::min(channels_done, profile.size()), profile.end(), DOUBLE_NAN);
-                        }
-                        partial_results_callback(partial, static_cast<float>(channels_done) / channels_total);
-                    }
-                    return true;
-                };
-                if (!frame->GetLoaderPointSpectralData(tmp_profile, tmp_stokes_index, point, read_progress)) {
-                    return false;
-                }
-                tmp_results[CARTA::StatsType::Sum] = std::vector<double>(tmp_profile.begin(), tmp_profile.end());
-                return true;
-            };
-
-            auto get_profiles_data = [&](ProfilesMap& tmp_results, std::string tmp_coordinate) {
-                int tmp_stokes_index;
-                return (
-                    frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) && get_stokes_profiles_data(tmp_results, tmp_stokes_index));
-            };
-
-            ProfilesMap values;
-            if (computed_stokes) { // For computed stokes
-                if (!GetComputedStokesProfiles(values, stokes_index, get_profiles_data)) {
-                    return false;
-                }
-            } else { // For regular stokes I, Q, U, or V
-                if (!get_stokes_profiles_data(values, stokes_index)) {
-                    return false;
-                }
-            }
-
-            // The read can finish after the profile stopped being wanted. Then nothing is sent.
-            if (!still_wanted()) {
-                return false;
-            }
-            partial_results_callback(point_results(values[CARTA::StatsType::Sum]), 1.0);
-            return true;
-        }
-
         // Get 2D origin and 2D mask for Hdf5Loader
         casacore::IPosition origin = lc_region->boundingBox().start();
         casacore::IPosition xy_origin = origin.keepAxes(casacore::IPosition(2, 0, 1)); // keep first two axes only

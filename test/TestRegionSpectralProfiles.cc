@@ -366,7 +366,7 @@ public:
         }
         _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(_image_path), "0");
         _csys = _frame->CoordinateSystem();
-        // The tests use 4 x 4 boxes. Both images read their profiles through the loader.
+        // Both images read the profiles of 4 x 4 boxes through the loader
         ASSERT_TRUE(_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
     }
 
@@ -431,7 +431,6 @@ public:
     int _region_id = -1;
 };
 
-// The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
 TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileFollowsRegion) {
     CARTA::SpectralProfileData spectral_data;
     ASSERT_TRUE(SetBox(0, 0, 3, 3));
@@ -463,6 +462,34 @@ TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileAfterQProfileFollowsRegi
     ASSERT_TRUE(GetProfile(spectral_data));
     EXPECT_EQ(spectral_data.progress(), 1.0);
     CmpVectors<double>(MeanValues(spectral_data), PlinearMeanProfile(4, 4, 7, 7), 1e-6);
+}
+
+// A point reads its Q and U pixels through the loader, and combines them. The statistics are those of the combined
+// pixel. casacore image statistics would combine each statistic instead, with a NumPixels of sqrt(2).
+TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileOfAPoint) {
+    ASSERT_TRUE(SetRegion(_region_handler, _file_id, _region_id, {2.0, 3.0}, _csys, false));
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("Plinearz");
+    for (auto stat : {CARTA::StatsType::Mean, CARTA::StatsType::NumPixels, CARTA::StatsType::SumSq}) {
+        config.add_stats_types(stat);
+    }
+    ASSERT_TRUE(_region_handler.SetSpectralRequirements(_region_id, _file_id, _frame, {config}));
+    CARTA::SpectralProfileData spectral_data;
+    ASSERT_TRUE(GetProfile(spectral_data));
+    EXPECT_EQ(spectral_data.stokes(), CARTA::PolarizationType::Plinear);
+    EXPECT_EQ(spectral_data.progress(), 1.0);
+    const auto plinear = PlinearMeanProfile(2, 3, 2, 3);
+    CmpVectors<double>(MeanValues(spectral_data), plinear, 1e-6);
+    std::map<CARTA::StatsType, std::vector<double>> profiles;
+    for (const auto& profile : spectral_data.profiles()) {
+        profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+    }
+    ASSERT_EQ(profiles[CARTA::StatsType::NumPixels].size(), plinear.size());
+    ASSERT_EQ(profiles[CARTA::StatsType::SumSq].size(), plinear.size());
+    for (size_t z = 0; z < plinear.size(); ++z) {
+        EXPECT_EQ(profiles[CARTA::StatsType::NumPixels][z], 1.0) << "channel " << z;
+        ExpectRelativelyNear(profiles[CARTA::StatsType::SumSq][z], plinear[z] * plinear[z], 1e-6, fmt::format("channel {}", z));
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfileTest, ::testing::Values("fits", "hdf5"),
