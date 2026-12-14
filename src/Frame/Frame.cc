@@ -532,8 +532,8 @@ bool Frame::SetContourParameters(const CARTA::SetContourParameters& message) {
         message.reference_file_id()};
 
     // Contours have been toggled on or off
-    bool enabled(_contour_settings.levels.empty());
-    bool new_enabled(new_settings.levels.empty());
+    bool enabled(!_contour_settings.levels.empty());
+    bool new_enabled(!new_settings.levels.empty());
     if (enabled != new_enabled) {
         _image_cache->SetContoursEnabled(new_enabled);
     }
@@ -1739,9 +1739,11 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
                 fixed_params, fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback, region_origin(0), region_origin(1));
         } else {
-            float* data;
-            if (auto cache_lock = _image_cache->GetChannel(_z_index, _stokes_index, data)) {
-                success = _image_fitter->FitImage(_dims.width, _dims.height, data, beam_size, unit, initial_values, fixed_params,
+            if (auto channel = GetChannel(_z_index, _stokes_index)) {
+                // Intentionally unlocking the cache, because this is a long-running process.
+                // TODO: what is the most correct way to handle this? Copy the entire channel in memory?
+                channel->TryUnlock();
+                success = _image_fitter->FitImage(_dims.width, _dims.height, channel->data(), beam_size, unit, initial_values, fixed_params,
                     fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                     fitting_request.create_residual_image(), fitting_response, progress_callback);
             }
