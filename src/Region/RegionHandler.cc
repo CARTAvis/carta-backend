@@ -1654,14 +1654,16 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                HasSpectralRequirements(region_id, file_id, coordinate, required_stats);
     };
 
-    // For a point region, these stats are the pixel value, so a loader that reads one pixel per channel can give them.
-    // The other stats of a point, and the other loaders, use image statistics below.
-    auto is_pixel_value = [](CARTA::StatsType stat) {
-        return (stat == CARTA::StatsType::Sum) || (stat == CARTA::StatsType::Mean) || (stat == CARTA::StatsType::Min) ||
-               (stat == CARTA::StatsType::Max) || (stat == CARTA::StatsType::Extrema);
-    };
+    // Whether each required statistic of a point region follows from the pixel value
+    const bool point_statistics = std::all_of(required_stats.begin(), required_stats.end(), [](CARTA::StatsType type) {
+        double unused;
+        return PointStatistic(type, 0.0, unused);
+    });
+
+    // A point region of a loader without swizzled data, such as FITS, reads its pixel through the loader when it can.
+    // A loader with swizzled data reads it below. Otherwise the profile comes from image statistics.
     if ((initial_region_state.type == CARTA::RegionType::POINT) && !Stokes::IsComputed(stokes_index) &&
-        !frame->UseLoaderSpectralData(lc_region->shape()) && std::all_of(required_stats.begin(), required_stats.end(), is_pixel_value)) {
+        !frame->UseLoaderSpectralData(lc_region->shape()) && point_statistics) {
         casacore::IPosition origin = lc_region->boundingBox().start();
         auto point = Message::Point(origin(0), origin(1));
         std::vector<float> pixel_profile;
@@ -1680,8 +1682,15 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             if (complete ||
                 (std::chrono::duration<double, std::milli>(t_now - t_partial_profile_start).count() > TARGET_PARTIAL_REGION_TIME)) {
                 t_partial_profile_start = t_now;
-                for (auto& result : results) {
-                    std::copy(pixel_profile.begin() + z_range.from, pixel_profile.begin() + z_range.to + 1, result.second.begin());
+                // The channels not read yet are NaN for every statistic, as in the partial profiles of a region
+                for (auto& [type, profile] : results) {
+                    for (size_t z = 0; z < profile.size(); ++z) {
+                        const size_t channel = z_range.from + z;
+                        profile[z] = DOUBLE_NAN;
+                        if (channel < channels_done) {
+                            PointStatistic(type, pixel_profile[channel], profile[z]);
+                        }
+                    }
                 }
                 progress = complete ? 1.0 : (float)channels_done / channels_total;
                 partial_results_callback(results, progress);
@@ -1702,9 +1711,6 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
         // Use the cursor spectral profile for a point region, if each statistic follows from the pixel value
-        double unused;
-        const bool point_statistics = std::all_of(
-            required_stats.begin(), required_stats.end(), [&](CARTA::StatsType type) { return PointStatistic(type, 0.0, unused); });
         if (initial_region_state.type == CARTA::RegionType::POINT && point_statistics) {
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));

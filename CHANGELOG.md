@@ -12,9 +12,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added loading Zarr images for rendering and analysis ([#1610](https://github.com/CARTAvis/carta-backend/issues/1610)).
 * Added Zarr cursor and region spectral profiles that are sent in parts while they are read ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
-### Changed
-* Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel.
-
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
 * Fixed error importing incorrect region name from a CRTF region file ([#1626](https://github.com/CARTAvis/carta-backend/issues/1626)).
@@ -29,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
+* Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel ([#1728](https://github.com/CARTAvis/carta-backend/pull/1728)).
 
 ## [6.0.0]
 

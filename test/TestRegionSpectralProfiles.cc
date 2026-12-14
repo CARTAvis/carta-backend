@@ -17,6 +17,32 @@
 
 using namespace carta;
 
+namespace {
+
+// A copy of a 32-bit FITS image whose pixel (3, 7) is +inf in channel 0 and -inf in channel 1
+fs::path CopyFitsWithInfinities(const fs::path& image_path) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}_infinities.fits", image_path.stem().string());
+    fs::remove(copy_path);
+    fs::copy_file(image_path, copy_path);
+
+    fitsfile* fptr(nullptr);
+    int status(0);
+    fits_open_diskfile(&fptr, copy_path.c_str(), READWRITE, &status);
+    for (long channel : {0L, 1L}) {
+        float value = channel == 0 ? std::numeric_limits<float>::infinity() : -std::numeric_limits<float>::infinity();
+        std::vector<long> pixel = {4, 8, channel + 1};
+        fits_write_pix(fptr, TFLOAT, pixel.data(), 1, &value, &status);
+    }
+    EXPECT_EQ(status, 0);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    return copy_path;
+}
+
+} // namespace
+
 class RegionSpectralProfileTest : public ::testing::Test {
 public:
     static CARTA::SetSpectralRequirements SetSpectralRequirements(int32_t file_id, int32_t region_id, std::string coordinate) {
@@ -194,13 +220,19 @@ TEST_F(RegionSpectralProfileTest, TestAnnPointSpectralProfile) {
 }
 
 TEST_F(RegionSpectralProfileTest, PointPixelValueStatsMatchImageStatistics) {
-    // The stats that are the pixel value come from the loader for a FITS image.
-    // They must equal the image statistics, which a request with other stats still uses.
-    std::vector<CARTA::StatsType> pixel_value_stats = {
-        CARTA::StatsType::Sum, CARTA::StatsType::Mean, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema};
+    // The stats that follow from the pixel value come from the loader for a FITS image. They must equal the image
+    // statistics, which a request with Sigma still uses. An infinite pixel counts as a pixel in both.
+    // NanCount is not compared, because the image statistics give NaN for it. casacore sums RMS and SumSq in floats.
+    std::vector<CARTA::StatsType> pixel_value_stats = {CARTA::StatsType::NumPixels, CARTA::StatsType::Sum, CARTA::StatsType::Mean,
+        CARTA::StatsType::RMS, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max, CARTA::StatsType::Extrema};
 
+    std::vector<fs::path> images = {CopyFitsWithInfinities(FitsImages() / "noise_3d.fits")};
     for (std::string image : {"noise_3d.fits", "10x10x2_nans.fits", "10x10x5x2.fits", "10x10x2x5.fits", "10x10x2x2_nans.fits"}) {
-        auto loader = carta::FileLoader::GetLoader(FitsImages() / image);
+        images.push_back(FitsImages() / image);
+    }
+    for (const auto& image_path : images) {
+        const auto image = image_path.filename().string();
+        auto loader = carta::FileLoader::GetLoader(image_path);
         std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
 
         // A new handler for each request, because a handler sends only the stats that it has not sent yet
@@ -231,17 +263,20 @@ TEST_F(RegionSpectralProfileTest, PointPixelValueStatsMatchImageStatistics) {
 
         auto actual = get_profiles(pixel_value_stats);
         auto all_stats = pixel_value_stats;
-        all_stats.push_back(CARTA::StatsType::NumPixels);
+        all_stats.push_back(CARTA::StatsType::Sigma);
         auto expected = get_profiles(all_stats);
 
         for (auto stat : pixel_value_stats) {
             ASSERT_EQ(actual[stat].size(), frame->Depth()) << image;
             ASSERT_EQ(expected[stat].size(), frame->Depth()) << image;
             for (size_t i = 0; i < actual[stat].size(); ++i) {
+                const auto where = fmt::format("{} stat {} channel {}", image, stat, i);
                 if (std::isnan(expected[stat][i])) {
-                    EXPECT_TRUE(std::isnan(actual[stat][i])) << image << " stat " << stat << " channel " << i;
+                    EXPECT_TRUE(std::isnan(actual[stat][i])) << where;
+                } else if (std::isfinite(expected[stat][i]) && (stat == CARTA::StatsType::RMS || stat == CARTA::StatsType::SumSq)) {
+                    ExpectRelativelyNear(actual[stat][i], expected[stat][i], 1e-6, where);
                 } else {
-                    EXPECT_EQ(actual[stat][i], expected[stat][i]) << image << " stat " << stat << " channel " << i;
+                    EXPECT_EQ(actual[stat][i], expected[stat][i]) << where;
                 }
             }
         }
@@ -434,8 +469,8 @@ INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfil
     [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
 
 // The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit and beam of the test parameter.
-// The FITS image with 64-bit pixels goes through casacore. The HDF5 image, which has swizzled data, and the FITS image
-// with 32-bit pixels go through their loaders.
+// The gzip copy of the FITS image goes through casacore. The HDF5 image, which has swizzled data, and the FITS image
+// go through their loaders.
 class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<FluxDensityCase> {
 public:
     static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
