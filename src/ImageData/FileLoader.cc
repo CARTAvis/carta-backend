@@ -344,7 +344,7 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
             // Use cfitsio for slice
             return image->doGetSlice(data, slicer);
         } else if (auto* zarr_image = dynamic_cast<CartaZarrImage*>(image.get())) {
-            // Read sets masked pixels to NaN, so there is no mask to apply here
+            // Read sets flagged pixels to NaN. As for a FITS image, no mask is applied, so an infinite pixel keeps its value.
             const auto read = zarr_image->Read(data, slicer);
             if (!read) {
                 spdlog::error("Error loading image data: {}", read.error().message);
