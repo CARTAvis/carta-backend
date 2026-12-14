@@ -33,27 +33,28 @@ namespace {
 
 // Writes in `result` the value of the statistic `type` over a single pixel whose value is `value`.
 // Returns false for a statistic that needs more than the value, such as FluxDensity or Sigma.
+// Only NaN is not a valid value. An infinite pixel keeps its value, as in the cursor spectral profile.
 bool PointStatistic(CARTA::StatsType type, double value, double& result) {
-    const bool finite = std::isfinite(value);
+    const bool valid = !std::isnan(value);
     switch (type) {
         case CARTA::StatsType::NumPixels:
-            result = finite ? 1.0 : 0.0;
+            result = valid ? 1.0 : 0.0;
             return true;
         case CARTA::StatsType::NanCount:
-            result = finite ? 0.0 : 1.0;
+            result = valid ? 0.0 : 1.0;
             return true;
         case CARTA::StatsType::Sum:
         case CARTA::StatsType::Mean:
         case CARTA::StatsType::Min:
         case CARTA::StatsType::Max:
         case CARTA::StatsType::Extrema:
-            result = finite ? value : DOUBLE_NAN;
+            result = value;
             return true;
         case CARTA::StatsType::SumSq:
-            result = finite ? value * value : DOUBLE_NAN;
+            result = value * value;
             return true;
         case CARTA::StatsType::RMS:
-            result = finite ? std::fabs(value) : DOUBLE_NAN;
+            result = std::fabs(value);
             return true;
         default:
             return false;
