@@ -154,7 +154,7 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
 
     auto& pace = _region_spectral_paces.Of(region_id);
     std::scoped_lock lock(pace.mutex);
-    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, true);
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 
     if (state.channels_done < channels) {
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
