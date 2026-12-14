@@ -7,22 +7,22 @@
 #ifndef CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
 #define CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
 
+#include "Cache/ImageCache/CacheGroup/ChannelCacheGroup.h"
+#include "Cache/ImageCache/TileCache.h"
 #include "CacheGroup.h"
+#include "Util/Concurrency.h"
 
 namespace carta {
 
-class TileCache;
-class ChannelCache;
-
 class TileCacheGroup : public CacheGroup {
 public:
-    TileCacheGroup(std::shared_ptr<FileLoader> loader)
-        : _z_index(0), _stokes_index(0), _loader(loader), _full_res_cache(loader), _downsampled_cache(loader), _downsampled_cache_enabled(false), _supplementary_cache(loader), _supp_cache_enabled(false), _contours_cache(loader), _contours_cache_enabled(false) {}
-    ~TileCacheGroup();
+    TileCacheGroup(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool);
 
-    bool Initialise();
+    bool Initialise() override;
     void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) override;
     void InvalidateChannelMap(int new_z_index) override;
+    void SetContoursEnabled(bool enable) override;
+
     LockPtr HasChannel(int z_index, int stokes_index) override;
     LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
     LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data) override;
@@ -31,27 +31,29 @@ public:
     void PutTile(int z_index, int stokes_index, int mip, int x_min, int y_min, TilePtr tile) override;
 
 protected:
+    // TODO refine capacities of individual caches
+    int _starting_capacity;
+
     int _z_index;
     int _stokes_index;
-    std::mutex _channel_mutex;
-    
-    std::weak_ptr<FileLoader> _loader;
-    std::mutex _loader_mutex;
-    
+    queuing_rw_mutex _channel_mutex;
+
     // Full-resolution tiles for a single channel
     std::shared_ptr<TileCache> _main_cache;
 
-    // Downsampled computed Stokes tiles (enabled if image has computed Stokes)
+    // Downsampled tiles (computed Stokes only; enabled if image has computed Stokes)
     std::shared_ptr<TileCache> _downsampled_cache;
     bool _downsampled_cache_enabled;
 
     // Supplementary cache for channel map (enabled / disabled with channel map)
+    // Contains full-resolution tiles and downsampled tiles (computed Stokes only)
     std::shared_ptr<TileCache> _supplementary_cache;
     bool _supp_cache_enabled;
     queuing_rw_mutex _supp_cache_mutex;
 
     // Channel cache(s) needed for contours (enabled / disabled with contours)
-    std::shared_ptr<CacheGroup> _contours_cache;
+    std::shared_ptr<ChannelCacheGroup> _contours_cache;
+    bool _contours_cache_enabled;
     queuing_rw_mutex _contours_cache_mutex;
 };
 

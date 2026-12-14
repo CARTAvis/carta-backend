@@ -10,11 +10,16 @@
 
 namespace carta {
 
-std::shared_ptr<CacheGroup> CacheGroup::GetCache(std::shared_ptr<FileLoader> loader) {
+std::shared_ptr<CacheGroup> CacheGroup::GetCache(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool) {
     if (loader->UseTileCache()) {
-        return std::make_shared<TileCacheGroup>(loader);
+        return std::make_shared<TileCacheGroup>(loader, pool);
     }
     return std::make_shared<ChannelCacheGroup>(loader);
+}
+
+bool CacheGroup::Initialise() {
+    // Must be implemented in subclasses
+    return false;
 }
 
 void CacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) {
@@ -25,14 +30,8 @@ void CacheGroup::InvalidateChannelMap(int new_z_index) {
     // Must be implemented in subclasses
 }
 
-bool CacheGroup::Init() {
+void CacheGroup::SetContoursEnabled(bool enable) {
     // Must be implemented in subclasses
-    return false;
-}
-
-bool CacheGroup::Load() {
-    // Must be implemented in subclasses
-    return false;
 }
 
 LockPtr CacheGroup::HasChannel(int z_index, int stokes_index) {

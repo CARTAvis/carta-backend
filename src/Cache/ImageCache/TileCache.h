@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-#ifndef CARTA_SRC_CACHE_TILECACHE_H_
-#define CARTA_SRC_CACHE_TILECACHE_H_
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
+#define CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
 
 #include <cstdint>
 #include <functional>
@@ -13,9 +13,9 @@
 #include <unordered_map>
 #include <vector>
 
-#include "Cache/TilePool.h"
 #include "ImageData/FileLoader.h"
 #include "Util/Key.h"
+#include "Util/TilePool.h"
 
 #define MAX_TILE_CACHE_CAPACITY 4096
 
@@ -24,10 +24,13 @@ namespace carta {
 using TilePtr = std::shared_ptr<std::vector<float>>;
 
 /** @brief A cache for image tiles.
- *  @details This cache is used instead of a full channel data cache wherever possible if an image's FileLoader reports that it should be used. Currently only the Hdf5Loader implements this. The cache loads full-resolution tiles on demand (one 2x2 chunk at a time), but does not load downsampled tiles internally. Externally downsampled tiles may be inserted into the cache.
- * This cache places no limitations on the Z index, Stokes index or mip of its tiles, and does not invalidate existing tiles if the channel changes. Different instances of this class can store different subsets of tiles. It is the parent object's responsibility to manage how each cache is used.
- * A pool is used to store pointers to reusable tile memory. The same pool can be shared between multiple components.
- * This is an LRU cache: when tile capacity is reached, the least recently used tile is discarded first.
+ *  @details This cache is used instead of a full channel data cache wherever possible if an image's FileLoader reports that it should be
+ * used. Currently only the Hdf5Loader implements this. The cache loads full-resolution tiles on demand (one 2x2 chunk at a time), but does
+ * not load downsampled tiles internally. Externally downsampled tiles may be inserted into the cache. This cache places no limitations on
+ * the Z index, Stokes index or mip of its tiles, and does not invalidate existing tiles if the channel changes. Different instances of this
+ * class can store different subsets of tiles. It is the parent object's responsibility to manage how each cache is used. A pool is used to
+ * store pointers to reusable tile memory. The same pool can be shared between multiple components. This is an LRU cache: when tile capacity
+ * is reached, the least recently used tile is discarded first.
  *  @see FileLoader::UseTileCache
  *  @see TilePool
  */
@@ -43,6 +46,11 @@ public:
      *  @param pool The pool used to store reusable tile memory
      */
     TileCache(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool) : _loader(loader), _pool(pool) {}
+
+    /** @brief Destructor
+     *  @details This calls `Reset`.
+     */
+    ~TileCache();
 
     /** @brief Set the capacity of the cache.
      *  @param capacity The cache capacity
@@ -65,15 +73,6 @@ public:
      *  @details This function may be used to add downsampled tiles to the cache. It locks the cache and calls `Insert`.
      */
     void PutTile(Key key, TilePtr tile);
-
-    /** @brief Calculate the key for the chunk that contains the given full-resolution tile
-     *  @param tile_key The tile key
-     *  @return The chunk key
-     *  @details HDF5 files produced by the [fits2idia converter](https://github.com/CARTAvis/fits2idia) currently use a chunk size which is
-     * twice the tile size in each dimension. This means that each chunk is a block of 2x2 tiles.
-     *  @see LoadChunk
-     */
-    static Key ChunkKey(Key tile_key);
 
 private:
     using TilePair = std::pair<Key, TilePtr>;
@@ -104,7 +103,7 @@ private:
      * and add all the tiles contained in the chunk into the cache at once.
      *  @see ChunkKey
      */
-    bool LoadChunk(Key chunk_key);
+    bool LoadChunk(Key key);
 
     /** @brief The queue which stores tiles in order of access time. */
     std::list<TilePair> _queue;
@@ -130,4 +129,4 @@ private:
 
 } // namespace carta
 
-#endif // CARTA_SRC_CACHE_TILECACHE_H_
+#endif // CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_

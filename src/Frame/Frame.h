@@ -17,8 +17,7 @@
 #include <shared_mutex>
 #include <unordered_map>
 
-#include "Cache/ImageCache/ChannelCache.h"
-#include "Cache/ImageCache/TileCache.h"
+#include "Cache/ImageCache/CacheGroup/CacheGroup.h"
 #include "Cache/RequirementsCache.h"
 #include "DataStream/Contouring.h"
 #include "DataStream/Tile.h"
@@ -155,7 +154,9 @@ public:
     inline CARTA::AddRequiredTiles GetAnimationViewSettings() {
         return _required_animation_tiles;
     };
+
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
+    bool SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message);
 
     // Cursor
     bool SetCursor(float x, float y);
@@ -188,7 +189,7 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
         std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
 
     // Spectral: cursor
@@ -264,7 +265,6 @@ protected:
 
     std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
     std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
-    bool CopySlice(const StokesSlicer& stokes_slicer, std::vector<float>& data_vector);
 
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
@@ -306,11 +306,15 @@ protected:
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;
 
+    // Reusable tile memory allocation manager
+    std::shared_ptr<TilePool> _tile_pool;
+
     // Shape and axis info: X, Y, Z, Stokes
     casacore::IPosition _image_shape;
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
     int _z_index, _stokes_index; // current index
+    std::set<int> _channel_map_z;
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;
@@ -322,15 +326,11 @@ protected:
     ContourSettings _contour_settings;
 
     // Image data cache
-    std::shared_ptr<ChannelCache> _channel_cache;
+    std::shared_ptr<CacheGroup> _image_cache;
 
+    // Mutexes for filling spatial profiles from tile cache (TODO: move this into the cache group)
     std::mutex _ignore_interrupt_X_mutex;
     std::mutex _ignore_interrupt_Y_mutex;
-
-    // Tile data
-    bool _use_tile_cache;
-    std::shared_ptr<TileCache> _tile_cache; // cache for full-resolution image tiles
-    std::shared_ptr<TilePool> _tile_pool;   // memory allocated for tile data
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;

@@ -5,10 +5,8 @@
 */
 
 #include "ChannelCacheGroup.h"
-#include "Cache/ImageCache/ChannelCache.h"
 
 namespace carta {
-    
 
 bool ChannelCacheGroup::Initialise() {
     return _main_cache->Load();
@@ -29,7 +27,7 @@ void ChannelCacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& r
 
 void ChannelCacheGroup::InvalidateChannelMap(int new_z_index) {
     queuing_rw_mutex_scoped write_lock(&_supp_cache_mutex, true);
-    if (_supp_cache_disabled) {
+    if (!_supp_cache_enabled) {
         // enable the cache
         _supp_cache_enabled = true;
     }
@@ -65,11 +63,6 @@ LockPtr ChannelCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float*& d
     // Get read lock on supplementary cache
     queuing_rw_mutex_scoped read_lock(&_supp_cache_mutex, false);
     return _supplementary_cache->GetSlice(stokes_slicer, data);
-}
-
-TilePtr TileCacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {
-    // TODO implement this for full-resolution tiles only, as a slice
-    // TODO do the same in the loader
 }
 
 } // namespace carta

@@ -10,7 +10,13 @@
 
 using namespace carta;
 
+TilePool::~TilePool() {
+    // Wait until the pool is no longer in use
+    std::unique_lock<std::mutex> guard(_tile_pool_mutex);
+}
+
 void TilePool::Grow(int size) {
+    std::unique_lock<std::mutex> guard(_tile_pool_mutex);
     _capacity += size;
 }
 
@@ -31,14 +37,13 @@ TilePtr TilePool::Pull() {
     return tile;
 }
 
+// TODO: do we still need this attribute?
 [[maybe_unused]] void TilePool::Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept {
     TilePtr tile(unique_tile.release(), TilePool::TilePtrDeleter());
     std::unique_lock<std::mutex> guard(_tile_pool_mutex);
-    _stack.push(tile);
-}
-
-bool TilePool::Full() {
-    return _stack.size() >= _capacity;
+    if (_stack.size() < _capacity) {
+        _stack.push(tile);
+    }
 }
 
 TilePtr TilePool::Create() {
@@ -50,8 +55,6 @@ TilePtr TilePool::Create() {
 void TilePool::TilePtrDeleter::operator()(std::vector<float>* raw_tile) const noexcept {
     std::unique_ptr<std::vector<float>> unique_tile(raw_tile);
     if (const auto pool = _pool.lock()) {
-        if (!pool->Full()) {
-            pool->Push(unique_tile);
-        }
+        pool->Push(unique_tile);
     }
 }

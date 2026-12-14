@@ -76,7 +76,12 @@ struct ChannelKey : public Key<int, int> {
 struct TileKey : public Key<int, int, int, int, int> {
     TileKey(){};
     TileKey(int x_min, int y_min, int z_index, int stokes_index, int mip)
-        : Key({mip, stokes_index, z_index, x_min, y_min}), x_min(x_min), y_min(y_min), z_index(z_index), stokes_index(stokes_index), mip(mip){};
+        : Key({mip, stokes_index, z_index, y_min, x_min}),
+          x_min(x_min),
+          y_min(y_min),
+          z_index(z_index),
+          stokes_index(stokes_index),
+          mip(mip){};
     int x_min;
     int y_min;
     int z_index;

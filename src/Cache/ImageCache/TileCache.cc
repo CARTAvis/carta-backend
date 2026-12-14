@@ -25,24 +25,31 @@ void TileCache::SetCapacity(int capacity) {
 void TileCache::Reset() {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
     if (auto pool = _pool.lock()) {
-        _pool->Grow(-_capacity);
+        pool->Grow(-_capacity);
     }
     _capacity = 0;
     _map.clear();
     _queue.clear();
 }
 
+TileCache::~TileCache() {
+    Reset();
+}
+
 TilePtr TileCache::GetTile(Key key) {
     // Will be loaded or retrieved from cache
-    bool valid(1);
+    bool valid(false);
 
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
 
-    if (_map.find(key) == _map.end() && key.mip == 1) { // Not in cache and a full-resolution tile
-        // Load 2x2 chunk of tiles from image
-        valid = LoadChunk(ChunkKey(key));
-    } else {
+    if (_map.find(key) != _map.end()) {
+        // Key is in cache
         Touch(key);
+        valid = true;
+    } else if (key.mip == 1) {
+        // Not in cache; full-resolution tile
+        // Load 2x2 chunk of tiles from image
+        valid = LoadChunk(key);
     }
 
     if (valid) {
@@ -89,12 +96,9 @@ void TileCache::Insert(Key key, TilePtr tile) {
     }
 }
 
-TileCache::Key TileCache::ChunkKey(Key tile_key) {
-    return Key((tile_key.x_min / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y_min / CHUNK_SIZE) * CHUNK_SIZE, tile_key.z_index, tile_key.stokes_index, tile_key.mip);
-}
-
-bool TileCache::LoadChunk(Key chunk_key) {
-    // Acquire pointers to loader and pool -- we're inside Get's mutex lock, so accessing the weak_ptr instances like this should be thread-safe.
+bool TileCache::LoadChunk(Key key) {
+    // Acquire pointers to loader and pool -- we're inside Get's mutex lock, so accessing the weak_ptr instances like this should be
+    // thread-safe.
     auto loader = _loader.lock();
     if (!loader) {
         return false;
@@ -106,10 +110,14 @@ bool TileCache::LoadChunk(Key chunk_key) {
     }
 
     // load a chunk from the file
+
+    int chunk_x_min = (key.x_min / CHUNK_SIZE) * CHUNK_SIZE;
+    int chunk_y_min = (key.y_min / CHUNK_SIZE) * CHUNK_SIZE;
+
     int data_width;
     int data_height;
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x_min, chunk_key.y_min, chunk_key.z_index, chunk_key.stokes_index)) {
+    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_x_min, chunk_y_min, key.z_index, key.stokes_index)) {
         return false;
     };
 
@@ -167,11 +175,11 @@ bool TileCache::LoadChunk(Key chunk_key) {
     std::vector<std::pair<int, int>> offsets = {{0, 0}, {TILE_SIZE, 0}, {0, TILE_SIZE}, {TILE_SIZE, TILE_SIZE}};
     auto tile_offset = offsets.begin();
     for (auto& t : tiles) {
-        Key key(chunk_key.x_min + tile_offset->first, chunk_key.y_min + tile_offset->second);
+        Key new_key(chunk_x_min + tile_offset->first, chunk_y_min + tile_offset->second, key.z_index, key.stokes_index, key.mip);
 
-        if (key.x_min < chunk_key.x_min + data_width && key.y_min < chunk_key.y_min + data_height) {
+        if (new_key.x_min < chunk_x_min + data_width && new_key.y_min < chunk_y_min + data_height) {
             // this tile is within the bounds of the image
-            Insert(key, t);
+            Insert(new_key, t);
         }
 
         std::advance(tile_offset, 1);

@@ -220,10 +220,10 @@ set(SOURCE_FILES
         third-party/pugixml/src/pugixml.cpp
         src/Cache/LoaderCache.cc
         src/Cache/ImageCache/ChannelCache.cc
-        src/Cache/ImageCache/ChannelCacheGroup.cc
-        src/Cache/ImageCache/ImageCacheGroup.cc
         src/Cache/ImageCache/TileCache.cc
-        src/Cache/ImageCache/TileCacheGroup.cc
+        src/Cache/ImageCache/CacheGroup/CacheGroup.cc
+        src/Cache/ImageCache/CacheGroup/ChannelCacheGroup.cc
+        src/Cache/ImageCache/CacheGroup/TileCacheGroup.cc
         src/DataStream/Compression.cc
         src/DataStream/Contouring.cc
         src/DataStream/Smoothing.cc

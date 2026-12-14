@@ -56,6 +56,8 @@ protected:
     int _z_index;
     int _stokes_index;
     bool _valid;
+
+    friend class ChannelCacheGroup;
 };
 
 } // namespace carta
