@@ -98,10 +98,9 @@ private:
     void Insert(Key key, TilePtr tile);
 
     /** @brief Load a chunk from the file into the cache.
-     *  @param chunk_key The key of the chunk.
+     *  @param key The key of requested tile, which will be used to determine the coordinates of the chunk.
      *  @details When a requested tile is not found in the cache, for efficiency we read the entire chunk of data which contains that tile,
      * and add all the tiles contained in the chunk into the cache at once.
-     *  @see ChunkKey
      */
     bool LoadChunk(Key key);
 
