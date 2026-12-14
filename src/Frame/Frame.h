@@ -262,8 +262,8 @@ protected:
         casacore::IPosition region_shape, casacore::LattRegionHolder& latt_region_holder);
 
     // For vector field calculation
-    bool DoVectorFieldCalculation(
-        const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes, const VectorField::Settings& settings);
+    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes,
+        const VectorField::Settings& settings);
 
     // Setup
     uint32_t _session_id;
