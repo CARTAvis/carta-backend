@@ -673,9 +673,9 @@ TEST_F(ZarrImageTest, AChunkThatWillNotDecodeFailsOnlyItsRead) {
     EXPECT_FLOAT_EQ(pixels(casacore::IPosition(4, 1, 0, 0, 0)), ExpectedValue(1, 0, 1, 0));
 }
 
-// An infinite pixel reads as NaN, the same as a flagged pixel. Code that skips NaN then never meets an infinity.
+// An infinite pixel keeps its value, as in a FITS image, and a flagged pixel reads as NaN. The mask is false for both.
 // This holds for the loader and for casacore's own reads of the image.
-TEST_F(ZarrImageTest, AnInfinitePixelReadsAsNaN) {
+TEST_F(ZarrImageTest, AnInfinitePixelKeepsItsValueAndIsMasked) {
     // The first chunk written again uncompressed, with an infinity at two pixels that are not flagged
     const auto copy = EditedFixture("infinite_pixels.zarr", [](const std::string& text) {
         return std::regex_replace(text, std::regex(R"(,\s*\{\s*"name"\s*:\s*"zstd"\s*,\s*"configuration"\s*:\s*\{[^}]*\}\s*\})"), "");
@@ -709,12 +709,20 @@ TEST_F(ZarrImageTest, AnInfinitePixelReadsAsNaN) {
         for (int x = 0; x < 2; ++x) {
             for (int y = 0; y < kHeight; ++y) {
                 const float value = read(casacore::IPosition(4, x, y, 0, 0));
-                if (infinite.count({x, y}) || !ExpectedFlag(x, y)) {
+                if (const auto found = infinite.find({x, y}); found != infinite.end()) {
+                    EXPECT_EQ(value, found->second) << "x=" << x << " y=" << y;
+                } else if (!ExpectedFlag(x, y)) {
                     EXPECT_TRUE(std::isnan(value)) << "x=" << x << " y=" << y << " value=" << value;
                 } else {
                     EXPECT_FLOAT_EQ(value, ExpectedValue(x, y, 0, 0)) << "x=" << x << " y=" << y;
                 }
             }
+        }
+    }
+    const casacore::Array<bool> mask = image.getMaskSlice(slicer);
+    for (int x = 0; x < 2; ++x) {
+        for (int y = 0; y < kHeight; ++y) {
+            EXPECT_EQ(mask(casacore::IPosition(4, x, y, 0, 0)), !infinite.count({x, y}) && ExpectedFlag(x, y)) << "x=" << x << " y=" << y;
         }
     }
     // The rest of the larger array is left as it was

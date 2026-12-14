@@ -52,8 +52,8 @@ public:
     // The shape of one chunk of the store, in CARTA's order. carta-zarr decodes a whole chunk at a time.
     casacore::IPosition ChunkShape() const;
     // Reads the pixels of `section` into `buffer`. The section is in CARTA's order.
-    // A pixel that is flagged or not finite becomes NaN. A pixel of a chunk that was never written has the
-    // array's fill_value, as Zarr defines it. So it is NaN only if the fill_value is NaN.
+    // A flagged pixel becomes NaN. An infinite pixel keeps its value, as in a FITS image. A pixel of a chunk that
+    // was never written has the array's fill_value, as Zarr defines it.
     // Returns carta-zarr's error if the read fails.
     // Throws casacore::AipsError if the section is not fixed or does not have the image's rank.
     carta::zarr::Result<std::size_t> Read(casacore::Array<float>& buffer, const casacore::Slicer& section) const;
