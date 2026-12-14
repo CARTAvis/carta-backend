@@ -4,6 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <limits>
+
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
@@ -508,3 +510,62 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
 
 INSTANTIATE_TEST_SUITE_P(
     RegionSpectralProfileTest, FluxDensitySpectralProfileTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);
+
+// A point region on an infinite pixel has the pixel value, as the cursor spectral profile has. The HDF5 image reads
+// the point through its swizzled data.
+TEST_F(RegionSpectralProfileTest, APointOnAnInfinitePixelHasTheCursorValue) {
+    auto image_path = TestRoot() / "data" / "generated" / "noise_iquv_infinite.hdf5";
+    fs::remove(image_path);
+    fs::copy_file(Hdf5Images() / "noise_iquv.hdf5", image_path);
+    {
+        // Pixel (3, 7) of channel 1 of Stokes I is +inf in both copies of the pixels
+        H5::H5File file(image_path.string(), H5F_ACC_RDWR);
+        const float infinity = std::numeric_limits<float>::infinity();
+        auto write = [&](const std::string& name, std::vector<hsize_t> start) {
+            auto dataset = file.openDataSet(name);
+            auto space = dataset.getSpace();
+            std::vector<hsize_t> count(start.size(), 1);
+            space.selectHyperslab(H5S_SELECT_SET, count.data(), start.data());
+            hsize_t one(1);
+            H5::DataSpace memory(1, &one);
+            dataset.write(&infinity, H5::PredType::NATIVE_FLOAT, memory, space);
+        };
+        write("0/DATA", {0, 1, 7, 3});
+        write("0/PermutedData/ZYXW", {0, 3, 7, 1});
+    }
+
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image_path), "0");
+    ASSERT_TRUE(frame->UseLoaderSpectralData(casacore::IPosition(2, 1, 1)));
+    std::vector<float> cursor;
+    auto point = Message::Point(3, 7);
+    ASSERT_TRUE(frame->GetLoaderPointSpectralData(cursor, 0, point, {}));
+    ASSERT_EQ(cursor.size(), frame->Depth());
+    ASSERT_EQ(cursor[1], std::numeric_limits<float>::infinity());
+
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {3.0, 7.0}, frame->CoordinateSystem(), false));
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount}) {
+        config.add_stats_types(stat);
+    }
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+    std::map<CARTA::StatsType, std::vector<double>> profiles;
+    ASSERT_TRUE(region_handler.FillSpectralProfileData(
+        [&](CARTA::SpectralProfileData data) {
+            if (data.progress() >= 1.0) {
+                for (auto& profile : data.profiles()) {
+                    profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+                }
+            }
+        },
+        region_id, file_id, false));
+
+    ASSERT_EQ(profiles[CARTA::StatsType::Sum].size(), cursor.size());
+    for (size_t z = 0; z < cursor.size(); ++z) {
+        EXPECT_EQ(profiles[CARTA::StatsType::Sum][z], cursor[z]) << "channel " << z;
+        EXPECT_EQ(profiles[CARTA::StatsType::NumPixels][z], 1.0) << "channel " << z;
+        EXPECT_EQ(profiles[CARTA::StatsType::NanCount][z], 0.0) << "channel " << z;
+    }
+}
