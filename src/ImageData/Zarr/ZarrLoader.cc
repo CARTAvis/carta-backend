@@ -150,12 +150,11 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         return false;
     }
     const auto channels = static_cast<std::size_t>(range.to - range.from + 1);
-    const double beam_area = CalculateBeamArea();
-    const bool has_flux = !std::isnan(beam_area);
+    const double flux_factor = FluxDensityFactor();
 
     auto& pace = _region_spectral_paces.Of(region_id);
     std::scoped_lock lock(pace.mutex);
-    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, has_flux);
+    auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels, true);
 
     if (state.channels_done < channels) {
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
@@ -194,7 +193,7 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 state.SetChannel(z,
                     {static_cast<double>(counted.num_pixels), static_cast<double>(counted.nan_count), counted.sum, counted.sum_sq,
                         counted.min, counted.max, counted.sum_sq_dev},
-                    counted.sum / beam_area);
+                    counted.sum * flux_factor);
             }
             // carta-zarr hands over the complete blocks in channel order, so the channels before this block are done.
             state.channels_done = first + static_cast<std::size_t>(block.first_channel + block.channel_count);

@@ -1472,7 +1472,7 @@ TEST_F(ZarrImageTest, RegionSpectralDataOfSomeChannels) {
     EXPECT_DOUBLE_EQ(whole[CARTA::StatsType::NumPixels][1], part[CARTA::StatsType::NumPixels][0]);
 }
 
-// The fixture has no beam, so there is no flux density.
+// The fixture has no beam, so the flux density is NaN.
 TEST_F(ZarrImageTest, RegionSpectralDataOfOnlyFlaggedPixels) {
     // The box is at (1, 1). A pixel is flagged where (x + y) % 3 == 0.
     const auto mask = BoxMask([](int x, int y) { return ((x + 1) + (y + 1)) % 3 == 0; });
@@ -1487,7 +1487,10 @@ TEST_F(ZarrImageTest, RegionSpectralDataOfOnlyFlaggedPixels) {
     float progress = 0.0;
     ASSERT_TRUE(loader.GetRegionSpectralData(10, AxisRange(0, kDepth - 1), 0, mask, origin, image_mutex, profile, progress, {}));
     EXPECT_EQ(progress, 1.0f);
-    EXPECT_EQ(profile.count(CARTA::StatsType::FluxDensity), 0u);
+    ASSERT_EQ(profile[CARTA::StatsType::FluxDensity].size(), static_cast<std::size_t>(kDepth));
+    for (const auto flux_density : profile[CARTA::StatsType::FluxDensity]) {
+        EXPECT_TRUE(std::isnan(flux_density));
+    }
     for (int z = 0; z < kDepth; ++z) {
         EXPECT_EQ(profile[CARTA::StatsType::NumPixels][z], 0.0) << "z=" << z;
         EXPECT_EQ(profile[CARTA::StatsType::NanCount][z], selected) << "z=" << z;
