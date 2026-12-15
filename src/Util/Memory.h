@@ -81,6 +81,9 @@ T* AllocateAlignedData(size_t size, bool exclude_from_core_dump) {
     size_t page_size = sysconf(_SC_PAGE_SIZE);
     size_t padded_size = (size * sizeof(T) + page_size - 1) & -page_size;
     auto raw_ptr = static_cast<T*>(std::aligned_alloc(page_size, padded_size));
+    if (!raw_ptr) {
+        throw std::bad_alloc();
+    }
     if (exclude_from_core_dump) {
         ExcludeFromCoreDump(raw_ptr, padded_size);
     }
