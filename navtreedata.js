@@ -88,19 +88,19 @@ var NAVTREEINDEX =
 "classcarta_1_1Ds9Importer.html#aadb3072ae969077e6ccdadad48b6fb49",
 "classcarta_1_1FileLoader.html#aab4ad60b38570c3e8e209756abec12a3",
 "classcarta_1_1Frame.html#a928cc182c4722132943f7a4f6dbedabc",
-"classcarta_1_1HttpServer.html#a44362263707890daf7c642f9c8400877",
-"classcarta_1_1ImageMoments.html#a86f413f2cf9486025102d717f1aed754",
-"classcarta_1_1PolarizationCalculator.html#a0c5c13e6761ffb096ac20ab00190367a",
-"classcarta_1_1RegionConverter.html#a36104150d7b5ca14e604c07fc2afaae6",
-"classcarta_1_1RegionHandler.html#ada1f63f7ba0572cd5dabd2dad0e3792c",
-"classcarta_1_1Session.html#a5d3ba29e54b814ab44865eabda14bb63",
-"classcarta_1_1SessionManager.html#a222f1b36fc1c176d08459fb0e30687ad",
-"classcarta_1_1Table.html#af157765f3632349e5656375aedf4d94f",
-"classcarta_1_1WebBrowser.html#acf07f093a493cf3bb52ad4973a104ddb",
-"namespacecarta.html#a6f90f0f5fadc7ab7bfad3fdc20058cef",
-"structcarta_1_1CoordinatesKey.html#a2fa53920f3eb29d9067961932acd8254",
-"structcarta_1_1PreviewCutParameters.html#a280a02a59061d19fc21b376724cc9456",
-"structcarta_1_1StatsCache.html#a701fb68acf42d0e559457c107e388bb6"
+"classcarta_1_1HttpServer.html#a436d5a730e8ee382fe4d1227ecf03e45",
+"classcarta_1_1ImageMoments.html#a6b67a9f206faeca2f544c49c0845ec7e",
+"classcarta_1_1PolarizationCalculator.html#a0c359295c19dacdd212ee6a2bf47632b",
+"classcarta_1_1RegionConverter.html#a27a07e5b73b1f32aefadb83b9ba61994",
+"classcarta_1_1RegionHandler.html#ad64e18c097313b54e8a1ee5f316b3125",
+"classcarta_1_1Session.html#a59ac36eb3134b8103a6f9d4aafc796bd",
+"classcarta_1_1SessionManager.html#a21f3ce19e9de6faf51539f64763b41d2",
+"classcarta_1_1Table.html#aec88d8214690876c1e7c8ff574ab34f3",
+"classcarta_1_1WebBrowser.html#acac78431cb88ba68772a803a42db680a",
+"namespacecarta.html#a6a8d29864527a0c6c560eae03f3db0e3",
+"structcarta_1_1CoordinatesKey.html#a1e33b986238a9f7ac64125fde93457b2",
+"structcarta_1_1PreviewCutParameters.html#a100e3aa637a56012642333f307a3f034",
+"structcarta_1_1StatsCache.html#a443fda473fa74312112df21de1b446ed"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';

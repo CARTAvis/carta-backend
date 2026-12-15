@@ -1,5 +1,7 @@
 var NAVTREEINDEX18 =
 {
+"structcarta_1_1CoordinatesKey.html#a1e33b986238a9f7ac64125fde93457b2":[5,0,0,21,0],
+"structcarta_1_1CoordinatesKey.html#a2fa53920f3eb29d9067961932acd8254":[4,0,0,22,2],
 "structcarta_1_1CoordinatesKey.html#a2fa53920f3eb29d9067961932acd8254":[5,0,0,21,2],
 "structcarta_1_1CoordinatesKey.html#ab08b51c9fa845fe32e746f2ba3189cca":[4,0,0,22,3],
 "structcarta_1_1CoordinatesKey.html#ab08b51c9fa845fe32e746f2ba3189cca":[5,0,0,21,3],
@@ -247,7 +249,5 @@ var NAVTREEINDEX18 =
 "structcarta_1_1PreviewCubeParameters.html#aee452dfcc1f10a767d09d5a12bc01376":[5,0,0,67,8],
 "structcarta_1_1PreviewCutParameters.html":[4,0,0,69],
 "structcarta_1_1PreviewCutParameters.html":[5,0,0,68],
-"structcarta_1_1PreviewCutParameters.html#a100e3aa637a56012642333f307a3f034":[5,0,0,68,5],
-"structcarta_1_1PreviewCutParameters.html#a100e3aa637a56012642333f307a3f034":[4,0,0,69,5],
-"structcarta_1_1PreviewCutParameters.html#a280a02a59061d19fc21b376724cc9456":[4,0,0,69,8]
+"structcarta_1_1PreviewCutParameters.html#a100e3aa637a56012642333f307a3f034":[5,0,0,68,5]
 };

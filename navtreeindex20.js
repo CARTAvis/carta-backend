@@ -1,5 +1,7 @@
 var NAVTREEINDEX20 =
 {
+"structcarta_1_1StatsCache.html#a443fda473fa74312112df21de1b446ed":[4,0,0,101,3],
+"structcarta_1_1StatsCache.html#a701fb68acf42d0e559457c107e388bb6":[5,0,0,100,2],
 "structcarta_1_1StatsCache.html#a701fb68acf42d0e559457c107e388bb6":[4,0,0,101,2],
 "structcarta_1_1StatsCache.html#a9b1fb505742d47f15e26918eb35abee2":[4,0,0,101,0],
 "structcarta_1_1StatsCache.html#a9b1fb505742d47f15e26918eb35abee2":[5,0,0,100,0],
