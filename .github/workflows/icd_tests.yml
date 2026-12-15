@@ -12,9 +12,10 @@ permissions:
 jobs:
   icd:
     name: ICD-RxJS tests
-    uses: CARTAvis/ICD-RxJS/.github/workflows/icd_run.yml@dev
+    uses: ./.github/workflows/icd_run.yml
     with:
       carta_backend_branch: ${{ github.ref_name }}
+      icd_rxjs_ref: dev
       stages: all
       platforms: all
 

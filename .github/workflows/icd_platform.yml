@@ -1,0 +1,248 @@
+name: ICD tests on one platform
+# Builds carta-backend, prepares ICD-RxJS and runs the given ICD test stages on one platform.
+# Called by icd_run.yml once per platform; not dispatched by itself.
+#
+# The jobs pass their results to each other through the runner's workspace: the stage jobs run
+# the backend that the build job built and the ICD-RxJS that the prepare job set up. They have to
+# land on the same machine, which the runner labels of each platform in icd_platforms.json ensure,
+# and no other run may use that workspace in between, which icd_run.yml's concurrency group ensures.
+# The build and prepare markers detect a workspace replaced between attempts of the same run.
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: 'One entry of .github/icd_platforms.json, as JSON'
+        required: true
+        type: string
+      stages:
+        description: 'JSON array of stage names, each a file ICD_test_stages/<name>.tests'
+        required: true
+        type: string
+      carta_backend_branch:
+        description: 'carta-backend branch to use'
+        required: true
+        type: string
+      icd_rxjs_ref:
+        description: 'ICD-RxJS branch or ref to use for test scripts and actions'
+        required: false
+        default: 'dev'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  OS: ${{ fromJSON(inputs.platform).os }}
+  OS_VERSION: ${{ fromJSON(inputs.platform).os_version }}
+  IMAGE: ${{ fromJSON(inputs.platform).image }}
+  PORT: ${{ fromJSON(inputs.platform).port }}
+  BUILD_DIRECTORY: ${{ fromJSON(inputs.platform).os == 'macos' && 'build' || format('build-{0}', fromJSON(inputs.platform).os_version) }}
+
+jobs:
+  build:
+    name: Build
+    runs-on: ${{ fromJSON(inputs.platform).runner }}
+    timeout-minutes: 15
+    steps:
+      - name: Invalidate previous workspace
+        shell: bash
+        run: rm -f "$GITHUB_WORKSPACE/$BUILD_DIRECTORY"/.icd-{build,prepare}-run
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          repository: CARTAvis/carta-backend
+          ref: ${{ inputs.carta_backend_branch }}
+          path: source
+
+      - name: System information (macOS)
+        if: env.OS == 'macos'
+        shell: bash
+        run: |
+          uname -a
+          sw_vers
+
+      - name: Build carta-backend (macOS)
+        if: env.OS == 'macos'
+        shell: bash
+        run: |
+          export Protobuf_ROOT="/opt/homebrew/opt/protobuf@21"
+          SRC_DIR=$GITHUB_WORKSPACE/source
+          BUILD_DIR=$GITHUB_WORKSPACE/build
+          cd $SRC_DIR && git submodule update --init
+          rm -rf $BUILD_DIR && mkdir -p $BUILD_DIR
+          cd $BUILD_DIR
+          cmake $SRC_DIR \
+            -Dtest=on \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DDevSuppressExternalWarnings=ON \
+            -DCMAKE_CXX_FLAGS="-O0 -g -fsanitize=address -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address"
+          make -j 16
+
+      - name: Build carta-backend (Linux)
+        if: env.OS == 'linux'
+        shell: bash
+        run: |
+          SRC_DIR=$GITHUB_WORKSPACE/source
+          BUILD_DIR=$GITHUB_WORKSPACE/build-${{ env.OS_VERSION }}
+          rm -rf $BUILD_DIR && mkdir -p $BUILD_DIR
+          cd source ; git submodule update --init
+          apptainer exec --bind $GITHUB_WORKSPACE:$GITHUB_WORKSPACE --pwd $SRC_DIR ${{ env.IMAGE }} /bin/bash -c "\
+            cd $BUILD_DIR && \
+            if [ -f /opt/carta-cfitsio-v450-curl/lib64/pkgconfig/cfitsio.pc ]; then \
+              CFITSIO_ROOT=/opt/carta-cfitsio-v450-curl; \
+              BUILD_PATH=\$CFITSIO_ROOT/lib64; \
+              export PKG_CONFIG_PATH=\$CFITSIO_ROOT/lib64/pkgconfig; \
+              export LD_LIBRARY_PATH=\$CFITSIO_ROOT/lib64:\$LD_LIBRARY_PATH; \
+              export LIBRARY_PATH=\$CFITSIO_ROOT/lib64:\$LIBRARY_PATH; \
+            else \
+              CFITSIO_ROOT=''; \
+              BUILD_PATH=''; \
+            fi && \
+            cmake $SRC_DIR \
+              -Dtest=on \
+              -DCMAKE_BUILD_TYPE=Debug \
+              -DDevSuppressExternalWarnings=ON \
+              \${BUILD_PATH:+-DCMAKE_BUILD_RPATH=\$BUILD_PATH} \
+              \${CFITSIO_ROOT:+-DCFITSIO_ROOT=\$CFITSIO_ROOT} \
+              -DCMAKE_CXX_FLAGS='-O0 -g -fsanitize=address -fno-omit-frame-pointer' \
+              -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address' && \
+            make -j 16"
+
+      - name: Check backend runs (macOS)
+        if: env.OS == 'macos'
+        shell: bash
+        run: |
+          ./build/carta_backend --version
+
+      - name: Check backend runs (Linux)
+        if: env.OS == 'linux'
+        shell: bash
+        run: |
+          BUILD_DIR=$GITHUB_WORKSPACE/build-${{ env.OS_VERSION }}
+          apptainer exec --bind $GITHUB_WORKSPACE:$GITHUB_WORKSPACE --pwd $BUILD_DIR ${{ env.IMAGE }} /bin/bash -c "./carta_backend --version"
+
+      - name: Record backend build
+        shell: bash
+        run: printf '%s\n' "$GITHUB_RUN_ID" > "$GITHUB_WORKSPACE/$BUILD_DIRECTORY/.icd-build-run"
+
+  prepare:
+    name: Prepare ICD-RxJS
+    needs: build
+    runs-on: ${{ fromJSON(inputs.platform).runner }}
+    timeout-minutes: 5
+    steps:
+      - name: Check that this run built the backend
+        shell: bash
+        run: |
+          build_dir="$GITHUB_WORKSPACE/$BUILD_DIRECTORY"
+          if [[ $(cat "$build_dir/.icd-build-run" 2>/dev/null) != "$GITHUB_RUN_ID" ]]; then
+            echo '::error::The backend build for this run is no longer in this workspace. Re-run all jobs.'
+            exit 1
+          fi
+          rm -f "$build_dir/.icd-prepare-run"
+
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          repository: CARTAvis/ICD-RxJS
+          ref: ${{ inputs.icd_rxjs_ref }}
+          path: ICD-RxJS
+
+      - name: Check every test belongs to exactly one stage
+        working-directory: ICD-RxJS
+        shell: bash
+        run: bash .github/scripts/check_icd_stages.sh
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: ICD-RxJS/.nvmrc
+          package-manager-cache: false
+
+      - name: System information (macOS)
+        if: env.OS == 'macos'
+        shell: bash
+        run: |
+          uname -a
+          sw_vers
+
+      - name: Prepare ICD-RxJS (macOS)
+        if: env.OS == 'macos'
+        shell: bash
+        run: |
+          ICD_DIR=$GITHUB_WORKSPACE/ICD-RxJS
+          cd $ICD_DIR
+          node --version
+          git submodule init && git submodule update && npm install
+          cd protobuf
+          ./build_proto.sh
+          cd ../src/test
+          perl -p -i -e 's/3002/${{ env.PORT }}/' config.json
+          bash $ICD_DIR/scripts/prepare_save_folder.sh $ICD_DIR/src/test/config.json ${{ env.PORT }}
+
+      - name: Prepare ICD-RxJS (Linux)
+        if: env.OS == 'linux'
+        shell: bash
+        run: |
+          BUILD_DIR=$GITHUB_WORKSPACE/build-${{ env.OS_VERSION }}
+          ICD_DIR=$GITHUB_WORKSPACE/ICD-RxJS
+          rm -rf -- "$BUILD_DIR/ICD-RxJS"
+          cp -R -- "$ICD_DIR" "$BUILD_DIR/ICD-RxJS"
+          cd "$BUILD_DIR/ICD-RxJS"
+          git submodule update --init
+          # The Node.js of the Apptainer images is too old for Rstest. Use the one set up above.
+          NODE_DIR=$(dirname "$(dirname "$(command -v node)")")
+          apptainer exec --bind $GITHUB_WORKSPACE:$GITHUB_WORKSPACE --bind $NODE_DIR:$NODE_DIR --pwd $BUILD_DIR ${{ env.IMAGE }} /bin/bash -c "\
+            export PATH=$NODE_DIR/bin:\$PATH && \
+            node --version && \
+            cd ICD-RxJS && \
+            npm install && \
+            cd protobuf && \
+            ./build_proto.sh && \
+            cd ../src/test && \
+            perl -p -i -e 's/3002/${{ env.PORT }}/' config.json"
+          bash $BUILD_DIR/ICD-RxJS/scripts/prepare_save_folder.sh $BUILD_DIR/ICD-RxJS/src/test/config.json ${{ env.PORT }}
+
+      - name: Record prepared workspace
+        shell: bash
+        run: printf '%s\n' "$GITHUB_RUN_ID" > "$GITHUB_WORKSPACE/$BUILD_DIRECTORY/.icd-prepare-run"
+
+  stage:
+    name: ${{ matrix.stage }}
+    needs: [build, prepare]
+    runs-on: ${{ fromJSON(inputs.platform).runner }}
+    # file_list lists a folder of thousands of files twice, cold and warm.
+    timeout-minutes: ${{ matrix.stage == 'file_list' && 15 || 10 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: ${{ fromJSON(inputs.stages) }}
+    steps:
+      - name: Check that this run prepared the workspace
+        shell: bash
+        run: |
+          if [[ $(cat "$GITHUB_WORKSPACE/$BUILD_DIRECTORY/.icd-prepare-run" 2>/dev/null) != "$GITHUB_RUN_ID" ]]; then
+            echo '::error::The prepared workspace for this run is no longer available. Re-run all jobs.'
+            exit 1
+          fi
+
+      # The actions come from the ICD-RxJS that the prepare job checked out in this workspace.
+      - name: ICD tests (macOS)
+        if: env.OS == 'macos'
+        uses: ./ICD-RxJS/.github/actions/run-macos
+        with:
+          os_version: ${{ env.OS_VERSION }}
+          port: ${{ env.PORT }}
+          test_stage_name: ${{ matrix.stage }}
+
+      - name: ICD tests (Linux)
+        if: env.OS == 'linux'
+        uses: ./ICD-RxJS/.github/actions/run-apptainer
+        with:
+          os_version: ${{ env.OS_VERSION }}
+          image: ${{ env.IMAGE }}
+          port: ${{ env.PORT }}
+          test_stage_name: ${{ matrix.stage }}
