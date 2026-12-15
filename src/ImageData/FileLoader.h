@@ -66,7 +66,12 @@ public:
     bool GetAipsBeamSupport();
 
     // If not in use, temp close image to prevent caching
+    // This function acquires an image lock
     void CloseImageIfUpdated();
+
+    // Check whether the image has been modified on disk
+    // This function acquires an image lock
+    bool ImageUpdated();
 
     // Return the opened casacore image or its class name
     ImageRef GetImage(bool check_data_type = true);
@@ -135,9 +140,6 @@ public:
     std::unordered_map<CARTA::PolarizationType, int> GetStokesIndices() {
         return _stokes_indices;
     };
-
-    // Modify time changed
-    bool ImageUpdated();
 
     // Handle images created from LEL expression
     virtual bool SaveFile(const CARTA::FileType type, const std::string& output_filename, std::string& message);
@@ -219,6 +221,10 @@ protected:
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;
+
+    // Functions with no image lock, to be used internally where a lock has already been acquired
+    void UnlockedCloseImageIfUpdated();
+    bool UnlockedImageUpdated();
 };
 
 } // namespace carta
