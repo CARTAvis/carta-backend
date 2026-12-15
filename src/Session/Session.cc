@@ -1370,7 +1370,7 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
             StokesRegion stokes_region;
             int z_min(moment_request.spectral_range().min());
             int z_max(moment_request.spectral_range().max());
-            
+
             if (z_min < 0 || z_min > z_max || z_max >= frame->Depth()) {
                 string error = fmt::format("Invalid spectral range: ({}, {})", z_min, z_max);
                 SendLogEvent(error, {"Moments"}, CARTA::ErrorSeverity::DEBUG);

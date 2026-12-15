@@ -55,7 +55,8 @@
 /**
  * @brief Represents a range along an axis.
  *
- * This struct represents a range of integer values along an axis. Both the start and end values are included in the range, and may be the same value. Use of placeholder values like CURRENT_Z or ALL_Z is deprecated, and should be removed.
+ * This struct represents a range of integer values along an axis. Both the start and end values are included in the range, and may be the
+ * same value. Use of placeholder values like CURRENT_Z or ALL_Z is deprecated, and should be removed.
  */
 struct AxisRange {
     int from; ///< The start of the range (inclusive).
