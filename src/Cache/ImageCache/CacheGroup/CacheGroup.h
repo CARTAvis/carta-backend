@@ -30,7 +30,7 @@ public:
 
     virtual LockPtr HasChannel(int z_index, int stokes_index);
     virtual LockPtr GetChannel(int z_index, int stokes_index, float*& data);
-    virtual LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data);
+    virtual bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
     virtual TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min);
 
     virtual void PutTile(int z_index, int stokes_index, int mip, int x_min, int y_min, TilePtr tile);

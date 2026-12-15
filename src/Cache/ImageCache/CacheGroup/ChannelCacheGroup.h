@@ -25,7 +25,7 @@ public:
 
     LockPtr HasChannel(int z_index, int stokes_index) override;
     LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
-    LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data) override;
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
 
 protected:
     std::shared_ptr<ChannelCache> _main_cache;

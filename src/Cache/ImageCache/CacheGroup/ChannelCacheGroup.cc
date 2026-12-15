@@ -42,7 +42,11 @@ LockPtr ChannelCacheGroup::HasChannel(int z_index, int stokes_index) {
 
     // Get read lock on supplementary cache
     queuing_rw_mutex_scoped read_lock(&_supp_cache_mutex, false);
-    return _supplementary_cache->HasChannel(z_index, stokes_index);
+    if (_supp_cache_enabled) {
+        return _supplementary_cache->HasChannel(z_index, stokes_index);
+    }
+
+    return nullptr;
 }
 
 LockPtr ChannelCacheGroup::GetChannel(int z_index, int stokes_index, float*& data) {
@@ -52,17 +56,25 @@ LockPtr ChannelCacheGroup::GetChannel(int z_index, int stokes_index, float*& dat
 
     // Get read lock on supplementary cache
     queuing_rw_mutex_scoped read_lock(&_supp_cache_mutex, false);
-    return _supplementary_cache->GetChannel(z_index, stokes_index, data);
+    if (_supp_cache_enabled) {
+        return _supplementary_cache->GetChannel(z_index, stokes_index, data);
+    }
+
+    return nullptr;
 }
 
-LockPtr ChannelCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float*& data) {
-    if (auto lock = _main_cache->GetSlice(stokes_slicer, data)) {
-        return lock;
+bool ChannelCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
+    if (_main_cache->GetSlice(stokes_slicer, data)) {
+        return true;
     }
 
     // Get read lock on supplementary cache
     queuing_rw_mutex_scoped read_lock(&_supp_cache_mutex, false);
-    return _supplementary_cache->GetSlice(stokes_slicer, data);
+    if (_supp_cache_enabled) {
+        return _supplementary_cache->GetSlice(stokes_slicer, data);
+    }
+
+    return false;
 }
 
 } // namespace carta

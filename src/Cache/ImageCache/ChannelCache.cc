@@ -144,17 +144,17 @@ LockPtr ChannelCache::GetChannel(int z_index, int stokes_index, float*& data) {
     return nullptr;
 }
 
-LockPtr ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float*& data) {
+bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     auto& z_range = stokes_slicer.stokes_source.z_range;
     if (z_range.from != z_range.to) {
         // This cache only stores single channels
-        return nullptr;
+        return false;
     }
 
     // Get shared pointer to loader
     auto loader = GetLoader();
     if (!loader) {
-        return nullptr;
+        return false;
     }
 
     // Adjust cache shape and slicer for single channel and stokes
@@ -177,22 +177,20 @@ LockPtr ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float*& data) 
 
     casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
 
+    // Wrap destination buffer in an array
+    casacore::Array<float> data_as_array(cache_slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+
     // Wrap channel data in an array
     casacore::Array<float> image_cache_as_array(cache_shape, _image_data.get(), casacore::StorageInitPolicy::SHARE);
 
-    // Acquire a wrapper with read lock only if the cache is valid for this z and stokes
+    // Acquire a read lock only if the cache is valid for this z and stokes
     if (auto read_lock = HasChannel(z_range.from, stokes_slicer.stokes_source.stokes)) {
-        // Create a subarray with the slicer and attach it to the lock
-        read_lock->_array = image_cache_as_array(cache_slicer);
-
-        // Point data pointer to the start of the subarray
-        data = read_lock->_array.data();
-
-        // Forward the lock wrapper
-        return read_lock;
+        // Copy the data to the destination buffer
+        data_as_array = image_cache_as_array(cache_slicer);
+        return true;
     }
 
-    return nullptr;
+    return false;
 }
 
 } // namespace carta

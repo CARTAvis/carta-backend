@@ -109,12 +109,12 @@ LockPtr TileCacheGroup::GetChannel(int z_index, int stokes_index, float*& data) 
     return nullptr;
 }
 
-LockPtr TileCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float*& data) {
+bool TileCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     queuing_rw_mutex_scoped contours_read_lock(&_contours_cache_mutex, false);
     if (_contours_cache_enabled) {
         return _contours_cache->GetSlice(stokes_slicer, data);
     }
-    return nullptr;
+    return false;
 }
 
 TilePtr TileCacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {

@@ -44,9 +44,9 @@ LockPtr CacheGroup::GetChannel(int z_index, int stokes_index, float*& data) {
     return nullptr;
 }
 
-LockPtr CacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float*& data) {
+bool CacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     // Must be implemented in subclasses
-    return nullptr;
+    return false;
 }
 
 TilePtr CacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {

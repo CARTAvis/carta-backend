@@ -190,11 +190,6 @@ int Frame::ZAxis() {
     return _axes.z;
 }
 
-bool Frame::IsCurrentZStokes(const StokesSource& stokes_source) {
-    return (stokes_source.z_range.from == stokes_source.z_range.to) && (stokes_source.z_range.from == CurrentZ()) &&
-           (stokes_source.stokes == CurrentStokes());
-}
-
 bool Frame::GetBeams(std::vector<CARTA::Beam>& beams) {
     std::string error;
     bool beams_ok = _loader->GetBeams(beams, error);
@@ -305,17 +300,18 @@ std::unique_ptr<DataWrapper> Frame::GetChannel(int z_index, int stokes_index) {
 }
 
 std::unique_ptr<DataWrapper> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
-    float* data;
-    auto cache_lock = _image_cache->GetSlice(stokes_slicer, data);
-    if (cache_lock) {
-        return std::make_unique<CachePointerWrapper>(data, std::move(cache_lock));
+    bool data_ok(false);
+    std::vector<float> data_vector(stokes_slicer.slicer.length().product());
+
+    if (_image_cache->GetSlice(stokes_slicer, data_vector.data())) {
+        data_ok = true;
+    } else {
+        data_ok = _loader->GetSlice(stokes_slicer, data_vector.data());
     }
 
-    std::vector<float> data_vector(stokes_slicer.slicer.length().product());
-    if (_loader->GetSlice(stokes_slicer, data_vector.data())) {
+    if (data_ok) {
         return std::make_unique<VectorWrapper>(std::move(data_vector));
     }
-
     return nullptr;
 }
 
@@ -1502,37 +1498,23 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
     Timer t;
     std::vector<bool> region_mask;
 
-    if (IsCurrentZStokes(stokes_region.stokes_source)) {
-        try {
-            // Slice cached image data using LCRegion bounding box
-            bool slice_ok(false);
+    try {
+        // Slice cached image data using LCRegion bounding box
+        casacore::Slicer bounding_box = stokes_region.image_region.asLCRegion().boundingBox();
+        StokesSlicer stokes_slicer(stokes_region.stokes_source, bounding_box);
+        data.resize(bounding_box.length().product());
 
-            casacore::Slicer bounding_box = stokes_region.image_region.asLCRegion().boundingBox();
-            StokesSlicer stokes_slicer(stokes_region.stokes_source, bounding_box);
-            data.resize(bounding_box.length().product());
-
-            float* cached_data;
-            auto cache_lock = _image_cache->GetSlice(stokes_slicer, cached_data);
-            if (cache_lock) {
-                // Copy slice from cached data
-                ParallelCopy(cached_data, data.data(), data.size());
-                slice_ok = true;
-            } else {
-                // Read slice directly into vector in loader
-                slice_ok = _loader->GetSlice(stokes_slicer, data.data());
-            }
-
-            if (slice_ok) {
-                // Next get the LCRegion as a mask (LCRegion is a Lattice<bool>)
-                casacore::Array<bool> tmpmask = stokes_region.image_region.asLCRegion().get();
-                region_mask = tmpmask.tovector();
-            } else {
-                data.clear();
-            }
-        } catch (const casacore::AipsError& err) {
-            // ImageRegion underlying region was not LCRegion
+        // Only trying the cache here, because the next section handles the loader
+        if (_image_cache->GetSlice(stokes_slicer, data.data())) {
+            // Next get the LCRegion as a mask (LCRegion is a Lattice<bool>)
+            casacore::Array<bool> tmpmask = stokes_region.image_region.asLCRegion().get();
+            region_mask = tmpmask.tovector();
+        } else {
             data.clear();
         }
+    } catch (const casacore::AipsError& err) {
+        // ImageRegion underlying region was not LCRegion
+        data.clear();
     }
 
     // TODO some or all of this should be moved into the loader

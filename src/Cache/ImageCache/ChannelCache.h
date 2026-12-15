@@ -21,8 +21,6 @@ struct LockWrapper {
 
 protected:
     std::unique_ptr<queuing_rw_mutex_scoped> _lock;
-    casacore::Array<float> _array;
-    friend class ChannelCache;
 };
 
 using LockPtr = std::unique_ptr<LockWrapper>;
@@ -38,7 +36,7 @@ public:
     void Reset();
     LockPtr HasChannel(int z_index, int stokes_index);
     LockPtr GetChannel(int z_index, int stokes_index, float*& data);
-    LockPtr GetSlice(const StokesSlicer& stokes_slicer, float*& data);
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
 protected:
     bool Load();
@@ -50,8 +48,6 @@ protected:
     size_t _size;
     SharedAlignedDataPtr<float> _image_data;
     queuing_rw_mutex _data_mutex;
-
-    casacore::Array<float> _image_cache_as_array;
 
     int _z_index;
     int _stokes_index;
