@@ -133,7 +133,7 @@ struct RegionSpectralConfig {
 };
 
 struct SpectralCache {
-    std::shared_mutex mutex; // shared lock to read, unique lock to calculate and fill
+    std::shared_mutex mutex; // shared lock to read, unique lock to store complete profiles; not held during calculation
     bool valid = false;      // complete profiles calculated
     std::map<CARTA::StatsType, std::vector<double>> profiles;
 

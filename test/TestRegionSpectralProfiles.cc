@@ -7,6 +7,13 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <casacore/images/Images/TempImage.h>
+
+#include <atomic>
+#include <chrono>
+#include <future>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
@@ -369,3 +376,156 @@ TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
 
 INSTANTIATE_TEST_SUITE_P(
     RegionSpectralProfileTest, FluxDensitySpectralProfileTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);
+
+// Image in memory which takes `delay_ms` to read each channel, so that a small image has partial spectral profiles
+class SlowImage : public casacore::TempImage<float> {
+public:
+    SlowImage(const casacore::IPosition& shape, const casacore::CoordinateSystem& csys) : casacore::TempImage<float>(shape, csys) {}
+
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new SlowImage(*this);
+    }
+
+    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& slicer) override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms * slicer.length()(2)));
+        return casacore::TempImage<float>::doGetSlice(buffer, slicer);
+    }
+
+    static inline std::atomic<int> delay_ms = 0;
+};
+
+TEST_F(RegionSpectralProfileTest, SecondRequestGetsPartialProfilesWhileFirstRuns) {
+    constexpr int width(10), depth(40), file_id(0);
+    auto csys = casacore::CoordinateUtil::defaultCoords3D();
+    auto image = std::make_shared<SlowImage>(casacore::IPosition(3, width, width, depth), csys);
+    for (int z = 0; z < depth; ++z) {
+        casacore::Array<float> channel(casacore::IPosition(3, width, width, 1), float(z));
+        image->putSlice(channel, casacore::IPosition(3, 0, 0, z));
+    }
+    std::shared_ptr<Frame> frame(new Frame(file_id, carta::FileLoader::GetLoader(image, "slow_image"), "0"));
+
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {1, 1, 1, 8, 8, 8, 8, 1}, frame->CoordinateSystem(), false));
+    auto message = SetSpectralRequirements(file_id, region_id, "z");
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {message.spectral_profiles().begin(), message.spectral_profiles().end()}));
+
+    // Complete profile takes about 2 s; partial profiles are sent every second
+    SlowImage::delay_ms = 50;
+
+    // First request stops at its first partial profile, until the second request also has a partial profile
+    std::promise<void> first_partial, second_partial;
+    auto second_partial_future = second_partial.get_future();
+    bool first_has_partial(false), second_in_time(false);
+    CARTA::SpectralProfileData first_profile, second_profile;
+    std::thread first_request([&]() {
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                if (!first_has_partial) {
+                    first_has_partial = data.progress() < 1.0;
+                    first_partial.set_value();
+                    second_in_time = second_partial_future.wait_for(std::chrono::seconds(20)) == std::future_status::ready;
+                }
+                first_profile = data;
+            },
+            region_id, file_id, true);
+    });
+    first_partial.get_future().wait();
+
+    bool second_has_partial(false);
+    region_handler.FillSpectralProfileData(
+        [&](CARTA::SpectralProfileData data) {
+            if (!second_has_partial && (data.progress() < 1.0)) {
+                second_has_partial = true;
+                second_partial.set_value();
+            }
+            second_profile = data;
+        },
+        region_id, file_id, true);
+    first_request.join();
+
+    SlowImage::delay_ms = 0;
+
+    ASSERT_TRUE(first_has_partial);
+    ASSERT_TRUE(second_has_partial);
+    ASSERT_TRUE(second_in_time);
+
+    // Both requests, and the cache, have the complete profile
+    CARTA::SpectralProfileData cached_profile;
+    region_handler.FillSpectralProfileData([&](CARTA::SpectralProfileData data) { cached_profile = data; }, region_id, file_id, true);
+    for (const auto& data : {first_profile, second_profile, cached_profile}) {
+        ASSERT_EQ(data.progress(), 1.0);
+        ASSERT_EQ(data.profiles(3).stats_type(), CARTA::StatsType::Mean);
+        auto mean = GetSpectralProfileValues<double>(data.profiles(3));
+        ASSERT_EQ(mean.size(), depth);
+        for (int z = 0; z < depth; ++z) {
+            ASSERT_DOUBLE_EQ(mean[z], z);
+        }
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, ConcurrentHdf5RegionProfiles) {
+    // The loader accumulates these profiles in several steps, in a map for all regions
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "1000x1000x2_nans.hdf5"), "0"));
+    ASSERT_TRUE(frame->UseLoaderSpectralData(casacore::IPosition(2, 60, 60)));
+    auto csys = frame->CoordinateSystem();
+    constexpr int file_id(0), num_regions(2), num_threads(8);
+
+    // Set requirements for two new regions, then return their ids
+    auto set_regions = [&](carta::RegionHandler& region_handler) {
+        std::vector<int> region_ids;
+        for (float start : {100.0, 300.0}) {
+            int region_id(-1);
+            float end = start + 59;
+            EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, {start, start, start, end, end, end, end, start}, csys, false));
+            auto message = SetSpectralRequirements(file_id, region_id, "z");
+            EXPECT_TRUE(region_handler.SetSpectralRequirements(
+                region_id, file_id, frame, {message.spectral_profiles().begin(), message.spectral_profiles().end()}));
+            region_ids.push_back(region_id);
+        }
+        return region_ids;
+    };
+    auto get_profiles = [&](carta::RegionHandler& region_handler, int region_id) {
+        std::string profiles;
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                data.set_region_id(0); // compare profiles of regions with different ids
+                profiles = data.SerializeAsString();
+            },
+            region_id, file_id, true);
+        return profiles;
+    };
+
+    // Expected profiles calculated by a single thread
+    carta::RegionHandler region_handler;
+    std::vector<std::string> expected;
+    for (int region_id : set_regions(region_handler)) {
+        expected.push_back(get_profiles(region_handler, region_id));
+        ASSERT_FALSE(expected.back().empty());
+    }
+    ASSERT_NE(expected[0], expected[1]);
+
+    // New region ids each time, so that the loader does not have their profiles
+    for (int i = 0; i < 20; ++i) {
+        auto region_ids = set_regions(region_handler);
+        std::vector<std::string> results(num_threads);
+        std::atomic<bool> start(false);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < num_threads; ++t) {
+            threads.emplace_back([&, t]() {
+                while (!start) {
+                    std::this_thread::yield();
+                }
+                results[t] = get_profiles(region_handler, region_ids[t % num_regions]);
+            });
+        }
+        start = true;
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        for (int t = 0; t < num_threads; ++t) {
+            ASSERT_TRUE(results[t] == expected[t % num_regions]) << "thread " << t;
+        }
+    }
+}

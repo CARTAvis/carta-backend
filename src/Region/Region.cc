@@ -31,13 +31,17 @@ bool Region::UpdateRegion(const RegionState& new_state) {
         // discern changes
         auto state = GetRegionState();
         _region_changed = (state.RegionChanged(new_state));
+
+        // set new region state
+        {
+            std::lock_guard<std::mutex> guard(_region_state_mutex);
+            _region_state = new_state;
+        }
+
+        // Reset after setting new state, so anything cached after the reset is for the new state
         if (_region_changed) {
             ResetRegionCache();
         }
-
-        // set new region state
-        std::lock_guard<std::mutex> guard(_region_state_mutex);
-        _region_state = new_state;
     } else { // keep existing state
         _region_changed = false;
     }
@@ -51,6 +55,7 @@ void Region::ResetRegionCache() {
         std::lock_guard<std::mutex> guard(_lcregion_mutex);
         _lcregion.reset();
         _lcregion_set = false;
+        ++_lcregion_version;
     }
     {
         std::lock_guard<std::mutex> guard(_region_converter_mutex);
@@ -156,38 +161,46 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         return lcregion;
     }
 
-    // Check cache
-    lcregion = GetCachedLCRegion(file_id, stokes_source);
+    if (!IsInReferenceImage(file_id)) {
+        lcregion = GetCachedLCRegion(file_id, stokes_source);
+        if (!lcregion) {
+            lcregion = GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
+        }
+        return lcregion;
+    }
 
-    if (!lcregion) {
-        if (IsInReferenceImage(file_id)) {
-            if (!_lcregion_set || Stokes::IsComputed(stokes_source.stokes)) {
-                // Create LCRegion from TableRecord
-                casacore::TableRecord region_record;
-                if (GetRegionState().IsRotbox()) {
-                    // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
-                    region_record = GetRotboxRecordForLCRegion(image_shape);
-                } else {
-                    region_record = GetControlPointsRecord(image_shape);
-                }
+    // Check cache: LCRegion and flag must be read together
+    bool use_cache = stokes_source.IsOriginalImage();
+    int lcregion_version(0);
+    if (use_cache) {
+        std::lock_guard<std::mutex> guard(_lcregion_mutex);
+        if (_lcregion_set) {
+            return _lcregion; // nullptr if outside image
+        }
+        lcregion_version = _lcregion_version;
+    }
 
-                try {
-                    lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
-                } catch (const casacore::AipsError& err) {
-                    // Region is outside image
-                }
+    // Create LCRegion from TableRecord
+    casacore::TableRecord region_record;
+    if (GetRegionState().IsRotbox()) {
+        // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
+        region_record = GetRotboxRecordForLCRegion(image_shape);
+    } else {
+        region_record = GetControlPointsRecord(image_shape);
+    }
 
-                // Cache LCRegion and set flag
-                if (stokes_source.IsOriginalImage()) {
-                    if (lcregion) {
-                        std::lock_guard<std::mutex> guard(_lcregion_mutex);
-                        _lcregion = lcregion;
-                    }
-                    _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
-                }
-            }
-        } else {
-            return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
+    try {
+        lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
+    } catch (const casacore::AipsError& err) {
+        // Region is outside image
+    }
+
+    // Cache LCRegion and set flag, unless region changed since the cache was checked
+    if (use_cache) {
+        std::lock_guard<std::mutex> guard(_lcregion_mutex);
+        if (lcregion_version == _lcregion_version) {
+            _lcregion = lcregion;
+            _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
         }
     }
 

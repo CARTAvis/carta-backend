@@ -7,6 +7,12 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <cstring>
+#include <functional>
+#include <numeric>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
@@ -102,6 +108,183 @@ TEST_F(RegionTest, TestReferenceImageRectangleLCRegion) {
     ASSERT_EQ(lc_region->latticeShape()(0), image_shape(0));
     ASSERT_EQ(lc_region->latticeShape()(1), image_shape(1));
     ASSERT_EQ(lc_region->shape(), casacore::IPosition(2, 5, 3));
+}
+
+TEST_F(RegionTest, ConcurrentLCRegionWhileRegionChanges) {
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+    int file_id(0);
+
+    // Rectangles centered at (5, 5), inside image
+    auto region_state = [&](float width) {
+        return RegionState(file_id, CARTA::RegionType::RECTANGLE, {Message::Point(5, 5), Message::Point(width, 3)}, 0.0);
+    };
+    carta::Region region(region_state(4), csys);
+
+    constexpr int num_threads = 4;
+    for (int i = 0; i < 500; ++i) {
+        std::atomic<int> num_ready(0);
+        std::atomic<int> num_null(0);
+        std::vector<std::thread> threads;
+        for (int j = 0; j < num_threads; ++j) {
+            threads.emplace_back([&]() {
+                ++num_ready;
+                while (num_ready < num_threads) {
+                    std::this_thread::yield();
+                }
+                if (!region.GetLCRegion(file_id, csys, image_shape)) {
+                    ++num_null;
+                }
+            });
+        }
+
+        // Change region while threads get the LCRegion
+        while (num_ready < num_threads) {
+            std::this_thread::yield();
+        }
+        float width = (i % 2 == 0) ? 2 : 4;
+        bool updated = region.UpdateRegion(region_state(width));
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        ASSERT_TRUE(updated);
+        ASSERT_EQ(num_null, 0); // region is always inside image
+
+        // LCRegion for the previous region must not be cached
+        auto lc_region = region.GetLCRegion(file_id, csys, image_shape);
+        ASSERT_TRUE(lc_region);
+        ASSERT_EQ(lc_region->shape()(0), width + 1);
+
+        // Reset cache, so the next iteration creates the LCRegion
+        ASSERT_TRUE(region.UpdateRegion(region_state(6)));
+    }
+}
+
+static void RequestDataWhileRegionsChange(bool remove_regions) {
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+
+    // If regions are removed, they are recreated in the same order, so their ids are reused
+    constexpr int file_id(0), box_id(1), line_id(2);
+
+    // Set or move a box and a line region, with requirements for each type of data stream
+    auto set_regions = [&](float box_width) {
+        int new_box_id(region_handler.GetRegion(box_id) ? box_id : -1);
+        int new_line_id(region_handler.GetRegion(line_id) ? line_id : -1);
+        bool ok = RegionTest::SetRegion(region_handler, file_id, new_box_id, CARTA::RECTANGLE, {5, 5, box_width, 3}, 0, csys);
+        ok &= RegionTest::SetRegion(region_handler, file_id, new_line_id, CARTA::LINE, {1, 1, 8, 8}, 0, csys);
+        ok &= (new_box_id == box_id) && (new_line_id == line_id);
+
+        CARTA::HistogramConfig histogram_config;
+        histogram_config.set_coordinate("z");
+        histogram_config.set_channel(CURRENT_Z);
+        histogram_config.set_num_bins(2);
+        ok &= region_handler.SetHistogramRequirements(box_id, file_id, frame, {histogram_config});
+
+        CARTA::SetStatsRequirements_StatsConfig stats_config;
+        stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+        ok &= region_handler.SetStatsRequirements(box_id, file_id, frame, {stats_config});
+
+        CARTA::SetSpectralRequirements_SpectralConfig spectral_config;
+        spectral_config.set_coordinate("z");
+        spectral_config.add_stats_types(CARTA::StatsType::NumPixels);
+        ok &= region_handler.SetSpectralRequirements(box_id, file_id, frame, {spectral_config});
+
+        CARTA::SetSpatialRequirements_SpatialConfig spatial_config;
+        spatial_config.set_width(3);
+        ok &= region_handler.SetSpatialRequirements(line_id, file_id, frame, {spatial_config});
+        return ok;
+    };
+
+    // Number of pixels from each data stream for the box region
+    auto histogram_pixels = [&]() {
+        int num_pixels(0);
+        region_handler.FillRegionHistogramData(
+            [&](CARTA::RegionHistogramData data) {
+                const auto& bins = data.histograms().bins();
+                num_pixels = std::accumulate(bins.begin(), bins.end(), 0);
+            },
+            box_id, file_id);
+        return num_pixels;
+    };
+    auto stats_pixels = [&]() {
+        int num_pixels(0);
+        region_handler.FillRegionStatsData([&](CARTA::RegionStatsData data) { num_pixels = data.statistics(0).value(); }, box_id, file_id);
+        return num_pixels;
+    };
+    auto spectral_pixels = [&]() {
+        int num_pixels(0);
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                double value(0.0); // profile is sent as bytes
+                std::memcpy(&value, data.profiles(0).raw_values_fp64().data(), sizeof(value));
+                num_pixels = value;
+            },
+            box_id, file_id, true);
+        return num_pixels;
+    };
+    auto spatial_profile = [&]() { region_handler.FillSpatialProfileData([](CARTA::SpatialProfileData data) {}, file_id, line_id); };
+    auto pv_line_profiles = [&]() {
+        CARTA::PvRequest pv_request;
+        pv_request.set_file_id(file_id);
+        pv_request.set_region_id(line_id);
+        pv_request.set_width(3);
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float progress) {}, pv_response, pv_image);
+    };
+
+    ASSERT_TRUE(set_regions(4));
+
+    // Workers keep running while regions change
+    std::atomic<bool> stop(false);
+    std::vector<std::function<void()>> tasks = {histogram_pixels, stats_pixels, spectral_pixels, spatial_profile, pv_line_profiles};
+    std::vector<std::thread> threads;
+    for (auto& task : tasks) {
+        threads.emplace_back([&stop, &task]() {
+            while (!stop) {
+                task();
+            }
+        });
+    }
+
+    int num_set_failed(0), num_wrong_histogram(0), num_wrong_stats(0), num_wrong_spectral(0);
+    for (int i = 0; i < 300; ++i) {
+        if (remove_regions) {
+            region_handler.RemoveRegion(box_id);
+            region_handler.RemoveRegion(line_id);
+        }
+
+        // Change the size, to find any result for the previous region
+        int box_width = (i % 2 == 0) ? 2 : 4;
+        int expected_pixels = (box_width + 1) * 3;
+        num_set_failed += !set_regions(box_width);
+        num_wrong_histogram += (histogram_pixels() != expected_pixels);
+        num_wrong_stats += (stats_pixels() != expected_pixels);
+        num_wrong_spectral += (spectral_pixels() != expected_pixels);
+    }
+
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    ASSERT_EQ(num_set_failed, 0);
+    ASSERT_EQ(num_wrong_histogram, 0);
+    ASSERT_EQ(num_wrong_stats, 0);
+    ASSERT_EQ(num_wrong_spectral, 0);
+}
+
+TEST_F(RegionTest, MoveRegionsWhileWorkersRun) {
+    RequestDataWhileRegionsChange(false);
+}
+
+TEST_F(RegionTest, RemoveAndRecreateRegionsWhileWorkersRun) {
+    RequestDataWhileRegionsChange(true);
 }
 
 TEST_F(RegionTest, TestReferenceImageRotboxLCRegion) {

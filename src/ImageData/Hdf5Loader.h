@@ -48,6 +48,7 @@ private:
     std::unordered_map<int, std::unique_ptr<casacore::HDF5Lattice<float>>> _mipmaps;
 
     std::map<FileInfo::RegionStatsId, FileInfo::RegionSpectralStats> _region_stats;
+    std::mutex _region_stats_mutex; // protects _region_stats map and its accumulated stats; lock before the image mutex
 
     H5D_layout_t _layout;
 

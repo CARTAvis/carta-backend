@@ -109,8 +109,9 @@ private:
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
-    std::mutex _lcregion_mutex;
-    bool _lcregion_set; // may be nullptr if outside image
+    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set and _lcregion_version
+    bool _lcregion_set;         // may be nullptr if outside image
+    int _lcregion_version = 0;  // incremented when region changes
 
     // Converter to handle region applied to matched image
     // Access only through GetRegionConverter() and ResetRegionCache(), which hold _region_converter_mutex

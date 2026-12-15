@@ -285,6 +285,9 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
         z_range.to = _dims.depth - 1;
     }
 
+    // Several requests may accumulate or read the stats, including for the same region. Each call adds one slice only.
+    std::lock_guard<std::mutex> region_stats_lock(_region_stats_mutex);
+
     // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
     casacore::IPosition mask_shape(mask.shape());
