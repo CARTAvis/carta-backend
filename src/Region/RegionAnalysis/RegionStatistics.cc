@@ -45,8 +45,18 @@ std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
     return file_ids;
 }
 
+std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source) {
+    CacheId cache_id(file_id, _region_id, stokes_source.stokes, stokes_source.z_range.from);
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    auto& cache_entry = _cache[cache_id];
+    if (!cache_entry) {
+        cache_entry = std::make_shared<StatsCache>();
+    }
+    return cache_entry;
+}
+
 bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-    StokesRegion& stokes_region, CARTA::RegionStatsData& stats_data_message) {
+    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message) {
     bool success(false);
     int z(stokes_region.stokes_source.z_range.from);
     int stokes_index(stokes_region.stokes_source.stokes);
@@ -56,18 +66,6 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     std::vector<CARTA::StatsType> required_stats;
     for (int i = 0; i < config.stats_types_size(); ++i) {
         required_stats.push_back(config.stats_types(i));
-    }
-
-    // Get or create cache entry, then use this pointer (not the cache map)
-    CacheId cache_id = CacheId(file_id, _region_id, stokes_index, z);
-    std::shared_ptr<StatsCache> cache;
-    {
-        std::lock_guard<std::mutex> cache_lock(_cache_mutex);
-        auto& cache_entry = _cache[cache_id];
-        if (!cache_entry) {
-            cache_entry = std::make_shared<StatsCache>();
-        }
-        cache = cache_entry;
     }
 
     // Use cached stats if valid (shared lock allows concurrent readers)
@@ -129,7 +127,7 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
 }
 
 void RegionStatistics::ClearCache() {
-    // Entries still in use by other threads stay valid until released
+    // Only removes entries from the map: a thread still using an entry keeps it alive, and is not told that the region changed
     std::lock_guard<std::mutex> cache_lock(_cache_mutex);
     _cache.clear();
 }

@@ -53,16 +53,27 @@ public:
     std::vector<int> GetConfigFileIds(int file_id);
 
     /**
+     * @brief Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this,
+     * ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the
+     * order of these calls; there is no check that the entry is still in the map when results are stored.
+     * @param file_id File id for image frame
+     * @param stokes_source Struct describing stokes and z range
+     * @return Cache entry
+     */
+    std::shared_ptr<HistogramCache> GetCacheEntry(int file_id, const StokesSource& stokes_source);
+
+    /**
      * @brief Add cached or calculated histogram to message.
      * @param[in] file_id File id for image frame
      * @param[in] frame Image frame
      * @param[in] config Histogram configuration struct
      * @param[in] stokes_region Struct describing region, stokes, and z range
+     * @param[in] cache Cache entry from GetCacheEntry
      * @param[out] histogram_data_message Region histogram data message
      * @return Whether histogram was added
      */
     bool GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config, StokesRegion& stokes_region,
-        CARTA::RegionHistogramData& histogram_data_message);
+        std::shared_ptr<HistogramCache> cache, CARTA::RegionHistogramData& histogram_data_message);
 
     /** @brief Clear cache when region changes. */
     void ClearCache();
@@ -106,7 +117,7 @@ private:
     std::unordered_map<ConfigId, RegionHistogramConfig> _configs;
     std::mutex _config_mutex;
 
-    /** @brief Cache to hold calculated histograms. Entries are shared so they stay valid while in use after the cache is cleared. */
+    /** @brief Cache to hold calculated histograms. Entries are shared so a thread can finish using one after the cache is cleared. */
     std::unordered_map<CacheId, std::shared_ptr<HistogramCache>> _cache;
     std::mutex _cache_mutex; // protects the map only; entries have their own mutex
 };

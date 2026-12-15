@@ -1450,6 +1450,9 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
 
+                // Get cache entry before the region, so results for an old region are not cached for a changed region
+                auto cache = region_histogram->GetCacheEntry(hist_file_id, stokes_source);
+
                 auto region = GetRegion(hist_region_id);
                 auto lc_region = region->GetLCRegion(
                     hist_file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
@@ -1461,7 +1464,7 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
                 // Fill histogram message
                 CARTA::RegionHistogramData histogram_data_message;
                 if (region_histogram->GetRegionHistogramData(
-                        hist_file_id, frame, histogram_config, stokes_region, histogram_data_message)) {
+                        hist_file_id, frame, histogram_config, stokes_region, cache, histogram_data_message)) {
                     cb(histogram_data_message);
                     success = true;
                 }
@@ -1933,6 +1936,10 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 int z(_frames.at(stats_file_id)->CurrentZ());
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
+
+                // Get cache entry before the region, so results for an old region are not cached for a changed region
+                auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source);
+
                 auto lc_region = region->GetLCRegion(
                     stats_file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
 
@@ -1941,7 +1948,7 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 StokesRegion stokes_region(stokes_source, image_region);
                 CARTA::RegionStatsData stats_data_message;
 
-                if (region_statistics->GetRegionStatsData(stats_file_id, frame, stats_config, stokes_region, stats_data_message)) {
+                if (region_statistics->GetRegionStatsData(stats_file_id, frame, stats_config, stokes_region, cache, stats_data_message)) {
                     cb(stats_data_message);
                     success = true;
                 }

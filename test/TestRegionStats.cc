@@ -255,3 +255,32 @@ TEST_F(RegionStatsTest, Issue1641ConcurrentSameCacheEntry) {
         }
     }
 }
+
+TEST_F(RegionStatsTest, OldRegionResultNotCachedAfterClear) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    int file_id(0), region_id(1);
+    CARTA::SetStatsRequirements_StatsConfig config;
+    config.add_stats_types(CARTA::StatsType::NumPixels);
+    RegionStatistics region_statistics(region_id, file_id, {config});
+
+    // Old region is 2x2 pixels, new region is 4x4 pixels
+    StokesSource stokes_source(0, AxisRange(0));
+    auto shape = frame->ImageShape();
+    casacore::IPosition blc(shape.size(), 0), old_trc(shape.size(), 0), new_trc(shape.size(), 0);
+    old_trc(0) = old_trc(1) = 1;
+    new_trc(0) = new_trc(1) = 3;
+    StokesRegion old_region(stokes_source, casacore::ImageRegion(casacore::LCBox(blc, old_trc, shape)));
+    StokesRegion new_region(stokes_source, casacore::ImageRegion(casacore::LCBox(blc, new_trc, shape)));
+
+    // Region changes (cache cleared) after old region request gets its cache entry, but before it stores the result
+    auto old_cache = region_statistics.GetCacheEntry(file_id, stokes_source);
+    region_statistics.ClearCache();
+    CARTA::RegionStatsData data;
+    ASSERT_TRUE(region_statistics.GetRegionStatsData(file_id, frame, config, old_region, old_cache, data));
+    ASSERT_EQ(data.statistics(0).value(), 4);
+
+    // Next request must not use the old region result
+    auto new_cache = region_statistics.GetCacheEntry(file_id, stokes_source);
+    ASSERT_TRUE(region_statistics.GetRegionStatsData(file_id, frame, config, new_region, new_cache, data));
+    ASSERT_EQ(data.statistics(0).value(), 16);
+}

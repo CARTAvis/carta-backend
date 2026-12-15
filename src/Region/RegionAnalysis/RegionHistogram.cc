@@ -65,8 +65,18 @@ void RegionHistogram::AddDefaultHistogram(CARTA::RegionHistogramData& histogram_
     FillHistogram(histogram, 1, 0.0, 0.0, histogram_bins, DOUBLE_NAN, DOUBLE_NAN); // Message helper
 }
 
+std::shared_ptr<HistogramCache> RegionHistogram::GetCacheEntry(int file_id, const StokesSource& stokes_source) {
+    CacheId cache_id(file_id, _region_id, stokes_source.stokes, stokes_source.z_range.from);
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    auto& cache_entry = _cache[cache_id];
+    if (!cache_entry) {
+        cache_entry = std::make_shared<HistogramCache>();
+    }
+    return cache_entry;
+}
+
 bool RegionHistogram::GetRegionHistogramData(int file_id, std::shared_ptr<Frame> frame, const HistogramConfig& config,
-    StokesRegion& stokes_region, CARTA::RegionHistogramData& histogram_data_message) {
+    StokesRegion& stokes_region, std::shared_ptr<HistogramCache> cache, CARTA::RegionHistogramData& histogram_data_message) {
     auto image_region = stokes_region.image_region;
     auto stokes_source = stokes_region.stokes_source;
 
@@ -78,20 +88,6 @@ bool RegionHistogram::GetRegionHistogramData(int file_id, std::shared_ptr<Frame>
     }
 
     int num_bins = GetNumBins(config, frame, image_region); // config setting, or calculated from region shape
-
-    // Get or create cache entry, then use this pointer (not the cache map)
-    int stokes_index = stokes_source.stokes;
-    int z = stokes_source.z_range.from;
-    CacheId cache_id(file_id, _region_id, stokes_index, z);
-    std::shared_ptr<HistogramCache> cache;
-    {
-        std::lock_guard<std::mutex> cache_lock(_cache_mutex);
-        auto& cache_entry = _cache[cache_id];
-        if (!cache_entry) {
-            cache_entry = std::make_shared<HistogramCache>();
-        }
-        cache = cache_entry;
-    }
 
     BasicStats<float> stats;
     Histogram histogram;
@@ -149,7 +145,7 @@ int RegionHistogram::GetNumBins(const HistogramConfig& config, std::shared_ptr<F
 }
 
 void RegionHistogram::ClearCache() {
-    // Entries still in use by other threads stay valid until released
+    // Only removes entries from the map: a thread still using an entry keeps it alive, and is not told that the region changed
     std::lock_guard<std::mutex> cache_lock(_cache_mutex);
     _cache.clear();
 }
