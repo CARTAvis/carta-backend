@@ -196,6 +196,15 @@ bool ComputeFluxDensity(
         return false;
     }
     auto sums = stats_result.tovector();
+    return ComputeFluxDensityFromSum(image, npts, sums, result);
+}
+
+bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, const std::vector<double>& npts,
+    const std::vector<double>& sums, std::vector<double>& result) {
+    casacore::String bunit(image.units().getName());
+    if (bunit.empty() || npts.size() != sums.size()) {
+        return false;
+    }
 
     // Separate unit parts
     casacore::String flux_unit(bunit);
@@ -210,8 +219,11 @@ bool ComputeFluxDensity(
         return false;
     }
 
-    // Casacore supports "unit-1" and "/unit" syntax so check for both
-    bool per_pixel = flux_unit.contains("pixel-1") || (per_unit == "pixel") || (flux_unit.contains("Jy") && per_unit.empty());
+    // Casacore supports "unit-1" and "/unit" syntax so check for both.
+    // A Jy unit with no "/" is per pixel only when it has no "unit-1" part, unlike "Jy.beam-1".
+    bool has_inverse_unit = flux_unit.contains("beam-1") || flux_unit.contains("sr-1") || flux_unit.contains("arcsec-2");
+    bool plain_jy = flux_unit.contains("Jy") && per_unit.empty() && !has_inverse_unit;
+    bool per_pixel = flux_unit.contains("pixel-1") || (per_unit == "pixel") || plain_jy;
 
     // Get area for one pixel
     casacore::Quantity area_unit, pixel_area;
