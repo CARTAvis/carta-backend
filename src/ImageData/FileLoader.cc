@@ -1021,14 +1021,13 @@ typename FileLoader::ImageRef FileLoader::GetStokesImage(const StokesSource& sto
         return GetImage();
     }
 
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+
     if (_stokes_source != stokes_source) {
         // compute new stokes image with respect to the channel range
         carta::PolarizationCalculator polarization_calculator(
             GetImage(), _axes, _dims, AxisRange(stokes_source.z_range), AxisRange(stokes_source.x_range), AxisRange(stokes_source.y_range));
 
-        // TODO: in the refactored polarization calculator, the mutex should be passed in and used internally
-        // TODO: do we need to lock here to construct the subimage?
-        std::lock_guard<std::mutex> lguard(_image_mutex);
         if (stokes_source.stokes == CARTA::PolarizationType::Ptotal) {
             _computed_stokes_image = polarization_calculator.ComputeTotalPolarizedIntensity();
         } else if (stokes_source.stokes == CARTA::PolarizationType::PFtotal) {
