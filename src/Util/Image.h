@@ -318,7 +318,7 @@ struct DimsInfo {
      * @return The full axis range over the dimension.
      */
     static AxisRange Range(size_t dimension) {
-        return AxisRange(0, dimension - 1);
+        return AxisRange(0, dimension ? dimension - 1 : 0);
     }
 
     /**
@@ -332,9 +332,9 @@ struct DimsInfo {
           num_stokes(1),
           xy_size(1),
           xyz_size(1),
-          x_range(0, 1),
-          y_range(0, 1),
-          z_range(0, 1) {}
+          x_range(Range(1)),
+          y_range(Range(1)),
+          z_range(Range(1)) {}
 
     /**
      * @brief Constructor that initialises dimensions based on given axes and shape.
