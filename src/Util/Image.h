@@ -70,15 +70,15 @@ struct AxisRange {
     /**
      * @brief Constructs a range with the same start and end value.
      *
-     * @param from_and_to_ The value for both `from` and `to`.
+     * @param from_and_to The value for both `from` and `to`.
      */
     AxisRange(int from_and_to) : from(from_and_to), to(from_and_to) {}
 
     /**
      * @brief Constructs a range with a specified start and end.
      *
-     * @param from_ The start of the range.
-     * @param to_ The end of the range.
+     * @param from The start of the range.
+     * @param to The end of the range.
      */
     AxisRange(int from, int to) : from(from), to(to) {}
 
