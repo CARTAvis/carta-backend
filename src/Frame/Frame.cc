@@ -1604,7 +1604,6 @@ bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<
         // TODO in future we should refactor this component, and pass in the loader instead
         auto ulock = _loader->GetImageLock();
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
-        ulock.unlock();
     }
 
     return subimage_ok;
@@ -1621,7 +1620,6 @@ bool Frame::GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA:
         // TODO in future we should refactor this component, and pass in the loader instead
         auto ulock = _loader->GetImageLock();
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
-        ulock.unlock();
     }
     return subimage_ok;
 }
