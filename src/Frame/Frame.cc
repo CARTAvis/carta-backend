@@ -562,30 +562,31 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
             return true;
         }
 
-        // Otherwise _contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur
+        // Gaussian blur
+        if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur) {
+            // Smooth the image from cache
+            int mask_size = (_contour_settings.smoothing_factor - 1) * 2 + 1;
+            int64_t kernel_width = (mask_size - 1) / 2;
 
-        // Smooth the image from cache
-        int mask_size = (_contour_settings.smoothing_factor - 1) * 2 + 1;
-        int64_t kernel_width = (mask_size - 1) / 2;
+            int64_t source_width = _dims.width;
+            int64_t source_height = _dims.height;
+            int64_t dest_width = _dims.width - (2 * kernel_width);
+            int64_t dest_height = _dims.height - (2 * kernel_width);
+            std::unique_ptr<float[]> dest_array(new float[dest_width * dest_height]);
 
-        int64_t source_width = _dims.width;
-        int64_t source_height = _dims.height;
-        int64_t dest_width = _dims.width - (2 * kernel_width);
-        int64_t dest_height = _dims.height - (2 * kernel_width);
-        std::unique_ptr<float[]> dest_array(new float[dest_width * dest_height]);
+            smooth_successful = GaussianSmooth(channel->data(), dest_array.get(), source_width, source_height, dest_width, dest_height,
+                _contour_settings.smoothing_factor);
 
-        smooth_successful = GaussianSmooth(
-            channel->data(), dest_array.get(), source_width, source_height, dest_width, dest_height, _contour_settings.smoothing_factor);
+            // Can release lock early (if we have cached data), as we're no longer using the cache
+            channel->TryUnlock();
 
-        // Can release lock early (if we have cached data), as we're no longer using the cache
-        channel->TryUnlock();
-
-        if (smooth_successful) {
-            // Perform contouring with an offset based on the Gaussian smoothing apron size
-            offset = _contour_settings.smoothing_factor - 1;
-            TraceContours(dest_array.get(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                _contour_settings.chunk_size, partial_contour_callback);
-            return true;
+            if (smooth_successful) {
+                // Perform contouring with an offset based on the Gaussian smoothing apron size
+                offset = _contour_settings.smoothing_factor - 1;
+                TraceContours(dest_array.get(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
+                    _contour_settings.chunk_size, partial_contour_callback);
+                return true;
+            }
         }
     } else {
         // Block averaging
