@@ -45,7 +45,7 @@ public:
      *  @param loader The image loader to use to load chunk data
      *  @param pool The pool used to store reusable tile memory
      */
-    TileCache(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool) : _loader(loader), _pool(pool) {}
+    TileCache(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool) : _capacity(0), _loader(loader), _pool(pool) {}
 
     /** @brief Destructor
      *  @details This calls `Reset`.
