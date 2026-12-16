@@ -1989,18 +1989,14 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
 
     // Try to save file from loader (for entire LEL image in CASA format only)
     if (!region && !change_rest_freq) {
+        std::lock_guard<std::mutex> image_lock(_image_mutex);
         if (_loader->SaveFile(output_file_type, output_filename.string(), message)) {
             save_file_ack.set_success(true);
             return;
         }
     }
 
-    // Begin with entire image
     auto image_shape = ImageShape();
-    casacore::ImageInterface<float>* image = _loader->GetImage().get();
-
-    // Modify image to export
-    casacore::SubImage<float> sub_image;
     std::shared_ptr<casacore::LCRegion> image_region;
     casacore::IPosition region_shape;
 
@@ -2016,9 +2012,18 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
         region_shape = image_region->shape();
     }
 
+    // Lock the image until the file is saved and the SubImage is destroyed, because creating, copying and destroying it use the image
+    std::lock_guard<std::mutex> image_lock(_image_mutex);
+
+    // Begin with entire image
+    casacore::ImageInterface<float>* image = _loader->GetImage().get();
+
+    // Modify image to export
+    casacore::SubImage<float> sub_image;
+
     //// Todo: support saving computed stokes images
     if (image_shape.size() == 2) {
-        if (region && GetRegionSubImage(StokesRegion(StokesSource(), ImageRegion(image_region->cloneRegion())), sub_image)) {
+        if (region && _loader->GetSubImage(StokesRegion(StokesSource(), ImageRegion(image_region->cloneRegion())), sub_image)) {
             image = sub_image.cloneII();
             _loader->CloseImageIfUpdated();
         }
@@ -2063,21 +2068,17 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     // Export image data to file
     bool success(false);
     try {
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Lock the image while saving the file
-        {
-            switch (output_file_type) {
-                case CARTA::FileType::CASA:
-                    success = ExportCASAImage(*image, output_filename, message);
-                    break;
-                case CARTA::FileType::FITS:
-                    success = ExportFITSImage(*image, output_filename, message);
-                    break;
-                default:
-                    message = fmt::format("Could not export file. Unknown file type {}.", FileTypeString[output_file_type]);
-                    break;
-            }
+        switch (output_file_type) {
+            case CARTA::FileType::CASA:
+                success = ExportCASAImage(*image, output_filename, message);
+                break;
+            case CARTA::FileType::FITS:
+                success = ExportFITSImage(*image, output_filename, message);
+                break;
+            default:
+                message = fmt::format("Could not export file. Unknown file type {}.", FileTypeString[output_file_type]);
+                break;
         }
-        ulock.unlock(); // Unlock the image
 
         if (success) {
             spdlog::info("Exported a {} file \'{}\'.", FileTypeString[output_file_type], output_filename.string());

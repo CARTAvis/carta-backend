@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <functional>
 #include <numeric>
@@ -484,6 +485,55 @@ TEST_F(RegionTest, OpenAndCloseFilesWhileWorkersRun) {
     }
     ASSERT_EQ(num_set_failed, 0);
     ASSERT_EQ(num_no_data, 0);
+}
+
+// The HDF5 library is not thread-safe, so saving an image must not use it while a worker reads the image
+TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
+    auto folder = TestRoot() / "data" / "generated" / "save_hdf5_image";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+
+    for (std::string name : {"10x10.hdf5", "10x10x10.hdf5", "noise_iquv.hdf5"}) {
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / name), "0"));
+        carta::RegionHandler region_handler;
+        int file_id(0), region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
+        auto region = region_handler.GetRegion(region_id);
+
+        std::atomic<bool> stop(false);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 3; ++i) {
+            threads.emplace_back([&]() {
+                // Read the last channel from the file, because the current channel is in memory
+                auto slicer = frame->GetImageSlicer(AxisRange(frame->Depth() - 1), 0);
+                std::vector<float> data(slicer.slicer.length().product());
+                while (!stop) {
+                    frame->GetSlicerData(slicer, data.data());
+                    std::this_thread::sleep_for(std::chrono::microseconds(50)); // let the save get the lock
+                }
+            });
+        }
+
+        int num_failed(0);
+        for (int i = 0; i < 200; ++i) {
+            CARTA::SaveFile save_file;
+            save_file.set_output_file_directory(folder.string());
+            save_file.set_output_file_name("saved.fits");
+            save_file.set_output_file_type(CARTA::FileType::FITS);
+            save_file.set_rest_freq(NAN);
+            save_file.set_overwrite(true);
+            save_file.set_keep_degenerate(true);
+            CARTA::SaveFileAck ack;
+            frame->SaveFile("/", save_file, ack, (i % 2 == 0) ? region : nullptr);
+            num_failed += !ack.success();
+        }
+        stop = true;
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        EXPECT_EQ(num_failed, 0) << name;
+    }
+    fs::remove_all(folder);
 }
 
 TEST_F(RegionTest, SetSpectralRequirementsInSeveralThreads) {

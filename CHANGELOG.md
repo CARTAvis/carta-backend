@@ -14,9 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region spectral profiles for computed Stokes ([#1684](https://github.com/CARTAvis/carta-backend/issues/1684)).
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
-* Fixed backend crash from concurrent access to region statistics, histogram and spectral profile caches, and to the open files and spectral requirements of regions ([#1641](https://github.com/CARTAvis/carta-backend/issues/1641), [#1670](https://github.com/CARTAvis/carta-backend/issues/1670), [#1700](https://github.com/CARTAvis/carta-backend/issues/1700)).
+* Fixed backend crash from concurrent access to region statistics, histogram and spectral profile caches, and to the open files and spectral requirements of regions ([#1641](https://github.com/CARTAvis/carta-backend/issues/1641), [#1670](https://github.com/CARTAvis/carta-backend/issues/1670), [#1676](https://github.com/CARTAvis/carta-backend/issues/1676), [#1683](https://github.com/CARTAvis/carta-backend/issues/1683), [#1700](https://github.com/CARTAvis/carta-backend/issues/1700)).
 * Fixed the spectral profile of a region in an HDF5 image after the region changes but keeps its bounding box ([#1723](https://github.com/CARTAvis/carta-backend/issues/1723)).
 * Fixed wrong HDF5 region spectral profiles and PV images: a computed Stokes calculated after one of its Stokes, a PV image with a spectral range, and a profile after a failed read ([#1718](https://github.com/CARTAvis/carta-backend/issues/1718)).
+* Fixed backend crash when an HDF5 image is saved while its region data are calculated.
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 
