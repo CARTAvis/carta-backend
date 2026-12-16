@@ -336,6 +336,36 @@ TEST_F(RegionTest, OpenAndCloseFilesWhileWorkersRun) {
     ASSERT_EQ(num_no_data, 0);
 }
 
+TEST_F(RegionTest, SetSpectralRequirementsInSeveralThreads) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    CARTA::SetSpectralRequirements_SpectralConfig spectral_config;
+    spectral_config.set_coordinate("z");
+    spectral_config.add_stats_types(CARTA::StatsType::NumPixels);
+
+    // Each thread uses its own files, so the map of requirements grows while other threads use it
+    constexpr int num_rounds(20), num_threads(4), num_files(500);
+    std::atomic<int> num_set_failed(0);
+    for (int i = 0; i < num_rounds; ++i) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
+
+        std::vector<std::thread> threads;
+        for (int j = 0; j < num_threads; ++j) {
+            threads.emplace_back([&, j]() {
+                for (int file_id = j * num_files; file_id < (j + 1) * num_files; ++file_id) {
+                    num_set_failed += !region_handler.SetSpectralRequirements(region_id, file_id, frame, {spectral_config});
+                    num_set_failed += !region_handler.SetSpectralRequirements(region_id, file_id, frame, {});
+                }
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+    }
+    ASSERT_EQ(num_set_failed, 0);
+}
+
 TEST_F(RegionTest, TestReferenceImageRotboxLCRegion) {
     auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10
     auto loader = carta::FileLoader::GetLoader(image_path);

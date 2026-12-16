@@ -412,10 +412,9 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     // Clear all requirements for this file/region
     ConfigId config_id(file_id, region_id);
     if (spectral_profiles.empty()) {
+        std::lock_guard<std::mutex> guard(_spectral_mutex);
         if (_spectral_req.count(config_id)) {
-            std::unique_lock<std::mutex> ulock(_spectral_mutex);
             _spectral_req[config_id].configs.clear();
-            ulock.unlock();
         }
         return true;
     }
@@ -446,13 +445,9 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
         return false;
     }
 
-    if (_spectral_req.count(config_id) && !_spectral_req[config_id].configs.empty()) {
+    auto current_configs = GetSpectralConfigs(config_id);
+    if (!current_configs.empty()) {
         // Diff existing requirements to set new_stats in new_configs
-        std::vector<SpectralConfig> current_configs;
-        std::unique_lock<std::mutex> ulock(_spectral_mutex);
-        current_configs.insert(current_configs.begin(), _spectral_req[config_id].configs.begin(), _spectral_req[config_id].configs.end());
-        ulock.unlock();
-
         // Find matching requirement to set new_stats in new configs
         for (auto& new_config : new_configs) {
             for (auto& current_config : current_configs) {
@@ -488,15 +483,17 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     return true;
 }
 
+std::vector<SpectralConfig> RegionHandler::GetSpectralConfigs(const ConfigId& config_id) {
+    std::lock_guard<std::mutex> guard(_spectral_mutex);
+    auto it = _spectral_req.find(config_id);
+    return it == _spectral_req.end() ? std::vector<SpectralConfig>() : it->second.configs;
+}
+
 bool RegionHandler::HasSpectralRequirements(
     int region_id, int file_id, const std::string& coordinate, const std::vector<CARTA::StatsType>& required_stats) {
     // Search _spectral_req for given file, region, and stokes; check if _any_ requested stats still valid.
     // Used to check for cancellation.
-    ConfigId config_id(file_id, region_id);
-    std::vector<SpectralConfig> spectral_configs;
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
-    spectral_configs.insert(spectral_configs.begin(), _spectral_req[config_id].configs.begin(), _spectral_req[config_id].configs.end());
-    ulock.unlock();
+    auto spectral_configs = GetSpectralConfigs(ConfigId(file_id, region_id));
 
     bool has_stat(false);
     for (auto& config : spectral_configs) {

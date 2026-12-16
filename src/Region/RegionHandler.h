@@ -101,6 +101,7 @@ private:
     void EraseFrame(int file_id);
 
     // Requirements helpers
+    std::vector<SpectralConfig> GetSpectralConfigs(const ConfigId& config_id);
     bool HasSpectralRequirements(
         int region_id, int file_id, const std::string& coordinate, const std::vector<CARTA::StatsType>& required_stats);
     void UpdateNewSpectralRequirements(int region_id);
