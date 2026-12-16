@@ -76,39 +76,10 @@ static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileTy
     {CARTA::FileType::DS9_REG, "DS9"}, {CARTA::FileType::FITS, "FITS"}, {CARTA::FileType::HDF5, "HDF5"},
     {CARTA::FileType::MIRIAD, "MIRIAD"}, {CARTA::FileType::UNKNOWN, "Unknown"}};
 
-struct DataWrapper {
-    DataWrapper() {}
-    virtual ~DataWrapper() = default;
-    virtual float* data() {
-        return nullptr;
-    }
-    virtual void TryUnlock() {}
-};
-
-struct CachePointerWrapper : public DataWrapper {
-    CachePointerWrapper(float* data, std::unique_ptr<LockWrapper>&& lock_wrapper) : _data(data), _lock_wrapper(std::move(lock_wrapper)) {}
-    float* data() override {
-        return _data;
-    };
-    void TryUnlock() override {
-        if (_lock_wrapper) {
-            _lock_wrapper->Unlock();
-        }
-    }
-
-protected:
-    float* _data;
-    std::unique_ptr<LockWrapper> _lock_wrapper;
-};
-
-struct VectorWrapper : public DataWrapper {
-    VectorWrapper(std::vector<float>&& data_vector) : _data_vector(std::move(data_vector)) {}
-    float* data() override {
-        return _data_vector.data();
-    };
-
-protected:
-    std::vector<float> _data_vector;
+// Z and Stokes indices, which must be read and changed together
+struct ImageChannel {
+    int z;
+    int stokes;
 };
 
 class Frame {
@@ -132,6 +103,7 @@ public:
     size_t Height();    // length of y axis
     size_t Depth();     // length of z axis
     size_t NumStokes(); // if no stokes axis, nstokes=1
+    ImageChannel CurrentChannel();
     int CurrentZ();
     int CurrentStokes();
     int SpectralAxis();
@@ -156,7 +128,7 @@ public:
     };
 
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
-    bool SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message);
+    bool SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message);
 
     // Cursor
     bool SetCursor(float x, float y);
@@ -263,8 +235,9 @@ protected:
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
 
-    std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
-    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
+    // Get data from the cache or the loader. The data does not change while the pointer is held. Returns a null pointer on failure.
+    SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index);
+    SharedAlignedDataPtr<float> GetSlice(const StokesSlicer& stokes_slicer);
 
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
@@ -313,8 +286,9 @@ protected:
     casacore::IPosition _image_shape;
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
-    int _z_index, _stokes_index; // current index
+    std::atomic<ImageChannel> _current_channel;
     std::set<int> _channel_map_z;
+    std::mutex _channel_mutex; // held while the current channel, the channel map or the cached channels change
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;

@@ -42,6 +42,10 @@ TilePtr TileCache::GetTile(Key key) {
 
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
 
+    if (_capacity == 0) {
+        return nullptr;
+    }
+
     if (_map.find(key) != _map.end()) {
         // Key is in cache
         Touch(key);

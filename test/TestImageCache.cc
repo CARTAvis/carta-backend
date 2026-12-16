@@ -33,6 +33,22 @@ public:
         data = *tile_data;
         return ok;
     }
+
+    bool IsCached(int z, int stokes) {
+        return bool(_image_cache->HasChannel(z, stokes));
+    }
+
+    std::vector<float> ChannelData(int z, int stokes) {
+        auto channel = GetChannel(z, stokes);
+        return channel ? std::vector<float>(channel.get(), channel.get() + _dims.xy_size) : std::vector<float>();
+    }
+
+    const std::set<int>& ChannelMapZ() {
+        return _channel_map_z;
+    }
+
+    using Frame::GetChannel;
+    using Frame::GetSlice;
 };
 
 class CacheTestSession : public Session {
@@ -72,6 +88,40 @@ public:
 
 class ImageCacheTest : public ::testing::Test {
 public:
+    // The image must have Stokes I, Q, U and V
+    static std::unique_ptr<CacheTestFrame> OpenIquvFrame(const fs::path& path) {
+        auto loader = FileLoader::GetLoader(path);
+        // The session sets these from the header
+        loader->SetStokesCrval(1);
+        loader->SetStokesCrpix(1);
+        loader->SetStokesCdelt(1);
+        return std::make_unique<CacheTestFrame>(loader);
+    }
+
+    static int StokesIndex(Frame& frame, const std::string& name) {
+        int stokes(-1);
+        EXPECT_TRUE(frame.GetStokesTypeIndex(name + "z", stokes));
+        return stokes;
+    }
+
+    static void SetChannel(Frame& frame, int z, int stokes) {
+        std::string message;
+        EXPECT_TRUE(frame.SetImageChannels(z, stokes, message)) << message;
+    }
+
+    static void SetChannelMap(Frame& frame, int z, const std::set<int>& channel_map_z) {
+        std::string message;
+        EXPECT_TRUE(frame.SetImageChannels(z, channel_map_z, message)) << message;
+    }
+
+    static void SetContours(Frame& frame, bool enable) {
+        CARTA::SetContourParameters parameters;
+        if (enable) {
+            parameters.add_levels(0.0);
+        }
+        frame.SetContourParameters(parameters);
+    }
+
     static bool SameValues(const std::vector<float>& a, const std::vector<float>& b) {
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
                                            [](float x, float y) { return (std::isnan(x) && std::isnan(y)) || x == y; });
@@ -81,11 +131,7 @@ public:
     static void ChangeChannelDuringCursorRequests(const fs::path& image_path, DataReader& reader, bool contours) {
         CacheTestFrame frame(FileLoader::GetLoader(image_path));
         ASSERT_TRUE(frame.IsValid());
-        if (contours) {
-            CARTA::SetContourParameters contour_parameters;
-            contour_parameters.add_levels(0.0);
-            frame.SetContourParameters(contour_parameters);
-        }
+        SetContours(frame, contours);
 
         const int depth = frame.Depth();
         const int x(3), y(4);
@@ -156,27 +202,18 @@ TEST_F(ImageCacheTest, CursorDuringChannelChangeTiledHdf5WithContours) {
 
 TEST_F(ImageCacheTest, CompressedComputedStokesTileKeepsNans) {
     auto path = TiledIquvImage();
-    int stokes;
-    auto open_frame = [&]() {
-        auto loader = FileLoader::GetLoader(path);
-        // The session sets these from the header
-        loader->SetStokesCrval(1);
-        loader->SetStokesCrpix(1);
-        loader->SetStokesCdelt(1);
-        auto frame = std::make_unique<CacheTestFrame>(loader);
-        std::string message;
-        EXPECT_TRUE(frame->GetStokesTypeIndex("Plinearz", stokes));
-        EXPECT_TRUE(frame->SetImageChannels(0, stokes, message));
-        return frame;
-    };
+    auto reference_frame = OpenIquvFrame(path);
+    auto frame = OpenIquvFrame(path);
+    int stokes = StokesIndex(*frame, "Plinear");
+    SetChannel(*reference_frame, 0, stokes);
+    SetChannel(*frame, 0, stokes);
 
     Tile tile{0, 0, 0}; // the whole image, downsampled
     std::vector<float> expected, data;
-    ASSERT_TRUE(open_frame()->GetTile(0, stokes, tile, expected));
+    ASSERT_TRUE(reference_frame->GetTile(0, stokes, tile, expected));
     ASSERT_TRUE(std::any_of(expected.begin(), expected.end(), [](float value) { return std::isnan(value); }));
 
     // Compression replaces some NaN values in the data that it is given
-    auto frame = open_frame();
     CARTA::RasterTileData tile_message;
     bool error(false);
     ASSERT_TRUE(frame->FillRasterTileData(tile_message, tile, 0, stokes, CARTA::CompressionType::ZFP, 11, true, error));
@@ -245,5 +282,158 @@ TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
         ASSERT_EQ(responses.size(), 1);
         EXPECT_TRUE(responses[0].success()) << responses[0].message();
         EXPECT_EQ(responses[0].open_file_acks_size(), 1);
+    }
+}
+
+TEST_F(ImageCacheTest, TiledImageKeepsFullChannelOnlyWhenNeeded) {
+    auto frame = OpenIquvFrame(TiledIquvImage());
+    int plinear = StokesIndex(*frame, "Plinear");
+    EXPECT_FALSE(frame->IsCached(0, 0));
+
+    // Computed Stokes
+    SetChannel(*frame, 1, plinear);
+    EXPECT_TRUE(frame->IsCached(1, plinear));
+    SetChannel(*frame, 1, 0);
+    EXPECT_FALSE(frame->IsCached(1, 0));
+
+    // Contours
+    SetContours(*frame, true);
+    EXPECT_TRUE(frame->IsCached(1, 0));
+    SetChannel(*frame, 0, 0);
+    EXPECT_TRUE(frame->IsCached(0, 0));
+    std::weak_ptr<float[]> data = frame->GetChannel(0, 0);
+    SetContours(*frame, false);
+    EXPECT_FALSE(frame->IsCached(0, 0));
+    EXPECT_TRUE(data.expired());
+
+    // Both
+    SetContours(*frame, true);
+    SetChannel(*frame, 0, plinear);
+    SetContours(*frame, false);
+    EXPECT_TRUE(frame->IsCached(0, plinear));
+}
+
+TEST_F(ImageCacheTest, HeldChannelDataDoesNotChange) {
+    for (auto& path : {FitsImages() / "noise_iquv.fits", TiledIquvImage()}) {
+        auto frame = OpenIquvFrame(path);
+        SetContours(*frame, true);
+        auto expected = frame->ChannelData(0, 0);
+
+        auto channel = frame->GetChannel(0, 0);
+        SetChannel(*frame, 1, 0);
+        EXPECT_FALSE(SameValues(frame->ChannelData(1, 0), expected));
+        SetContours(*frame, false);
+        SetChannel(*frame, 0, 1);
+        EXPECT_TRUE(SameValues(std::vector<float>(channel.get(), channel.get() + expected.size()), expected));
+    }
+}
+
+TEST_F(ImageCacheTest, ChannelMapUsesCurrentStokes) {
+    auto path = FitsImages() / "noise_iquv.fits";
+    FitsDataReader reader(path);
+    auto frame = OpenIquvFrame(path);
+    SetChannel(*frame, 0, 1);
+    SetChannelMap(*frame, 2, {2, 3});
+    EXPECT_EQ(frame->ChannelMapZ(), std::set<int>({2, 3}));
+    EXPECT_EQ(frame->CurrentZ(), 0);
+    EXPECT_TRUE(frame->IsCached(0, 1));
+    EXPECT_TRUE(frame->IsCached(2, 1));
+    EXPECT_TRUE(SameValues(frame->ChannelData(2, 1), reader.ReadXY(2, 1)));
+
+    SetChannelMap(*frame, 3, {2, 3});
+    EXPECT_TRUE(SameValues(frame->ChannelData(3, 1), reader.ReadXY(3, 1)));
+}
+
+TEST_F(ImageCacheTest, ChannelMapFirstReadIsSlice) {
+    auto path = FitsImages() / "noise_iquv.fits";
+    FitsDataReader reader(path);
+    auto frame = OpenIquvFrame(path);
+    SetChannelMap(*frame, 2, {2});
+    auto slice = frame->GetSlice(frame->GetImageSlicer(AxisRange(3), AxisRange(4), AxisRange(2), 0));
+    ASSERT_NE(slice, nullptr);
+    EXPECT_EQ(slice[0], reader.ReadPointXY(3, 4, 2, 0));
+}
+
+TEST_F(ImageCacheTest, ClosedChannelMapIsReleased) {
+    auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
+    SetChannelMap(*frame, 2, {2});
+    EXPECT_TRUE(frame->IsCached(2, 0));
+
+    // The user closes the channel map and stays on the same channel
+    std::string message;
+    EXPECT_FALSE(frame->SetImageChannels(0, 0, message));
+    EXPECT_TRUE(message.empty());
+    EXPECT_FALSE(frame->IsCached(2, 0));
+    EXPECT_TRUE(frame->ChannelMapZ().empty());
+    EXPECT_TRUE(frame->IsCached(0, 0));
+}
+
+TEST_F(ImageCacheTest, ChannelMapOfTiledImage) {
+    auto path = TiledIquvImage();
+    auto frame = OpenIquvFrame(path);
+    auto other_frame = OpenIquvFrame(path);
+
+    for (int stokes : {0, StokesIndex(*frame, "Plinear")}) {
+        std::string message;
+        frame->SetImageChannels(0, stokes, message);
+        SetChannelMap(*frame, 1, {1});
+        EXPECT_EQ(frame->IsCached(1, stokes), carta::Stokes::IsComputed(stokes));
+        SetChannel(*other_frame, 1, stokes);
+
+        for (auto tile : {Tile{0, 0, 2}, Tile{0, 0, 0}}) { // full resolution and downsampled
+            std::vector<float> data, expected;
+            ASSERT_TRUE(frame->GetTile(1, stokes, tile, data) && other_frame->GetTile(1, stokes, tile, expected));
+            EXPECT_TRUE(SameValues(data, expected));
+        }
+    }
+}
+
+// Tiles and channel data must be those of the channel that was requested
+TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
+    for (auto& path : {FitsImages() / "noise_iquv.fits", TiledIquvImage()}) {
+        auto frame = OpenIquvFrame(path);
+        auto reference_frame = OpenIquvFrame(path);
+        std::vector<ImageChannel> channels;
+        for (int stokes : {0, StokesIndex(*frame, "Plinear"), StokesIndex(*frame, "Ptotal")}) {
+            channels.push_back({0, stokes});
+            channels.push_back({1, stokes});
+        }
+        std::map<std::pair<int, int>, std::vector<float>> expected_tiles, expected_channels;
+        for (auto [z, stokes] : channels) {
+            ASSERT_TRUE(reference_frame->GetTile(z, stokes, {0, 0, 0}, expected_tiles[{z, stokes}]));
+            expected_channels[{z, stokes}] = reference_frame->ChannelData(z, stokes);
+        }
+
+        std::atomic<bool> stop(false);
+        std::atomic<int> num_requests(0), num_wrong(0);
+        std::vector<std::thread> threads;
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&]() {
+                while (!stop) {
+                    auto [z, stokes] = frame->CurrentChannel();
+                    std::vector<float> tile;
+                    num_wrong += !frame->GetTile(z, stokes, {0, 0, 0}, tile) || !SameValues(tile, expected_tiles.at({z, stokes}));
+                    num_wrong += !SameValues(frame->ChannelData(z, stokes), expected_channels.at({z, stokes}));
+                    ++num_requests;
+                }
+            });
+        }
+
+        auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        for (int i = 0; std::chrono::steady_clock::now() < end; ++i) {
+            auto [z, stokes] = channels[(i * 5 + 1) % channels.size()];
+            std::string message;
+            frame->SetImageChannels(z, stokes, message);
+            SetContours(*frame, i % 3 == 0);
+            if (i % 4 == 0) {
+                SetChannelMap(*frame, 1 - z, {1 - z});
+            }
+        }
+        stop = true;
+        for (auto& thread : threads) {
+            thread.join();
+        }
+        EXPECT_GT(num_requests, 0);
+        EXPECT_EQ(num_wrong, 0);
     }
 }

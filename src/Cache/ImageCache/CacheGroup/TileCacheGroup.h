@@ -7,10 +7,11 @@
 #ifndef CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
 #define CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_TILECACHEGROUP_H_
 
+#include <mutex>
+
 #include "Cache/ImageCache/CacheGroup/ChannelCacheGroup.h"
 #include "Cache/ImageCache/TileCache.h"
 #include "CacheGroup.h"
-#include "Util/Concurrency.h"
 
 namespace carta {
 
@@ -18,38 +19,38 @@ class TileCacheGroup : public CacheGroup {
 public:
     TileCacheGroup(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool);
 
-    bool Initialise() override;
-    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) override;
-    void InvalidateChannelMap(int new_z_index) override;
+    bool SetChannel(int z_index, int stokes_index) override;
+    bool SetChannelMapChannel(int z_index, int stokes_index) override;
+    void DisableChannelMap() override;
     void SetContoursEnabled(bool enable) override;
 
-    LockPtr HasChannel(int z_index, int stokes_index) override;
-    LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
+    bool HasChannel(int z_index, int stokes_index) override;
+    SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index) override;
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
     TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) override;
 
-
 protected:
+    // Contours need the full channel. So does a computed Stokes, because it has no mipmaps to make downsampled tiles from.
+    bool NeedsFullChannel(int stokes_index);
+
     // TODO refine capacities of individual caches
     int _starting_capacity;
 
+    // The current channel
+    std::mutex _channel_mutex;
     int _z_index;
     int _stokes_index;
-    queuing_rw_mutex _channel_mutex;
 
-    // Full-resolution tiles for a single channel
-    std::shared_ptr<TileCache> _main_cache;
+    bool _contours_enabled;
 
-    // Supplementary cache for channel map (enabled / disabled with channel map)
-    // Contains full-resolution tiles
-    std::shared_ptr<TileCache> _supplementary_cache;
-    bool _supp_cache_enabled;
-    queuing_rw_mutex _supp_cache_mutex;
+    // Full-resolution tiles of the current channel
+    TileCache _main_cache;
 
-    // Channel cache(s) needed for contours (enabled / disabled with contours)
-    std::shared_ptr<ChannelCacheGroup> _contours_cache;
-    bool _contours_cache_enabled;
-    queuing_rw_mutex _contours_cache_mutex;
+    // Full-resolution tiles of other channels, for the channel map. It has no capacity when the channel map is disabled.
+    TileCache _supplementary_cache;
+
+    // Empty unless the full channel is needed
+    ChannelCacheGroup _full_channel_cache;
 };
 
 } // namespace carta

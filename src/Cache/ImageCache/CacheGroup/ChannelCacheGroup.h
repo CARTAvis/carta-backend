@@ -8,31 +8,28 @@
 #define CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_CHANNELCACHEGROUP_H_
 
 #include "CacheGroup.h"
-#include "Util/Concurrency.h"
 
 namespace carta {
 
 class ChannelCacheGroup : public CacheGroup {
 public:
-    ChannelCacheGroup(std::shared_ptr<FileLoader> loader)
-        : _main_cache(std::make_shared<ChannelCache>(loader)),
-          _supplementary_cache(std::make_shared<ChannelCache>(loader)),
-          _supp_cache_enabled(false) {}
+    ChannelCacheGroup(std::shared_ptr<FileLoader> loader) : _main_cache(loader), _supplementary_cache(loader) {}
 
-    bool Initialise() override;
-    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) override;
-    void InvalidateChannelMap(int new_z_index) override;
+    bool SetChannel(int z_index, int stokes_index) override;
+    bool SetChannelMapChannel(int z_index, int stokes_index) override;
+    void DisableChannelMap() override;
 
-    LockPtr HasChannel(int z_index, int stokes_index) override;
-    LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
+    /** @brief Release the memory of all caches. */
+    void Reset();
+
+    bool HasChannel(int z_index, int stokes_index) override;
+    SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index) override;
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
 
 protected:
-    std::shared_ptr<ChannelCache> _main_cache;
-
-    std::shared_ptr<ChannelCache> _supplementary_cache;
-    bool _supp_cache_enabled;
-    queuing_rw_mutex _supp_cache_mutex;
+    ChannelCache _main_cache;
+    // For the channel map
+    ChannelCache _supplementary_cache;
 };
 
 } // namespace carta

@@ -17,41 +17,4 @@ std::shared_ptr<CacheGroup> CacheGroup::GetCache(std::shared_ptr<FileLoader> loa
     return std::make_shared<ChannelCacheGroup>(loader);
 }
 
-bool CacheGroup::Initialise() {
-    // Must be implemented in subclasses
-    return false;
-}
-
-void CacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) {
-    // Must be implemented in subclasses
-}
-
-void CacheGroup::InvalidateChannelMap(int new_z_index) {
-    // Must be implemented in subclasses
-}
-
-void CacheGroup::SetContoursEnabled(bool enable) {
-    // Must be implemented in subclasses
-}
-
-LockPtr CacheGroup::HasChannel(int z_index, int stokes_index) {
-    // Must be implemented in subclasses
-    return nullptr;
-}
-
-LockPtr CacheGroup::GetChannel(int z_index, int stokes_index, float*& data) {
-    // Must be implemented in subclasses
-    return nullptr;
-}
-
-bool CacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
-    // Must be implemented in subclasses
-    return false;
-}
-
-TilePtr CacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {
-    // Must be implemented in subclasses
-    return nullptr;
-}
-
 } // namespace carta
