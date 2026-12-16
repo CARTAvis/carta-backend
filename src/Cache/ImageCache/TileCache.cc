@@ -6,7 +6,6 @@
 
 #include "TileCache.h"
 
-
 #include "Util/Image.h"
 
 using namespace carta;
