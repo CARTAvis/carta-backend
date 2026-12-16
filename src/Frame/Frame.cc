@@ -1189,7 +1189,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_x = tile_index(start); tile_x <= tile_index(end - 1); tile_x += TILE_SIZE) {
                                 // The cursor has moved outside this chunk row
-                                if (is_cursor && !ignore_interrupt && !same_chunk(Cursor().y, tile_y)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().y), tile_y)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1215,7 +1215,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_y = tile_index(start); tile_y <= tile_index(end - 1); tile_y += TILE_SIZE) {
                                 // The cursor has moved outside this chunk column
-                                if (is_cursor && !ignore_interrupt && !same_chunk(Cursor().x, tile_x)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().x), tile_x)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);

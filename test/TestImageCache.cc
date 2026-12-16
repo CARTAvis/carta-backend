@@ -60,6 +60,12 @@ public:
         std::unique_lock<std::mutex> y_lock(_ignore_interrupt_Y_mutex, std::try_to_lock);
         return x_lock && y_lock;
     }
+
+    // Fill the cursor profile while another request has the locks, so that it stops if the cursor has moved
+    bool FillInterruptibleProfile(std::vector<CARTA::SpatialProfileData>& messages) {
+        std::scoped_lock lock(_ignore_interrupt_X_mutex, _ignore_interrupt_Y_mutex);
+        return std::async(std::launch::async, [&]() { return FillSpatialProfileData(messages); }).get();
+    }
 };
 
 class CacheTestSession : public Session {
@@ -546,6 +552,21 @@ TEST_F(ImageCacheTest, ProfileReleasesInterruptLocks) {
     std::vector<CARTA::SpatialProfileData> messages;
     ASSERT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
     std::thread([&]() { EXPECT_TRUE(frame.InterruptLocksAreFree()); }).join();
+}
+
+TEST_F(ImageCacheTest, CursorNearChunkEdgeHasNotMoved) {
+    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
+    ASSERT_TRUE(frame.IsValid());
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
+    configs[0].set_coordinate("x");
+    configs[1].set_coordinate("y");
+    frame.SetSpatialRequirements(configs);
+    frame.SetCursor(511.7, 511.7); // pixel 512 is in the next chunk
+
+    std::vector<CARTA::SpatialProfileData> messages;
+    ASSERT_TRUE(frame.FillInterruptibleProfile(messages));
+    ASSERT_EQ(messages.size(), 1);
+    EXPECT_EQ(messages[0].profiles_size(), 2);
 }
 
 TEST_F(ImageCacheTest, CloseCheckDoesNotWaitForBusyImage) {
