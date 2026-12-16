@@ -666,3 +666,14 @@ TEST_F(ImageCacheTest, CursorDuringStokesChange) {
     EXPECT_TRUE(seen_first && seen_second);
     EXPECT_EQ(num_wrong, 0);
 }
+
+TEST_F(ImageCacheTest, DeletedFileDoesNotThrow) {
+    auto path = TestRoot() / "data" / "generated" / "deleted.fits";
+    fs::copy_file(FitsImages() / "noise_3d.fits", path, fs::copy_options::overwrite_existing);
+    auto loader = FileLoader::GetLoader(path);
+    CacheTestFrame frame(loader);
+    ASSERT_TRUE(frame.IsValid());
+    fs::remove(path);
+    EXPECT_NO_THROW(frame.ChannelData(1, 0));
+    EXPECT_NO_THROW(loader->CloseImageIfUpdated());
+}
