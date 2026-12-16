@@ -162,8 +162,8 @@ TEST_F(RegionTest, ConcurrentLCRegionWhileRegionChanges) {
     }
 }
 
-static void RequestDataWhileRegionsChange(bool remove_regions) {
-    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10
+// Image must be 10x10 pixels
+static void RequestDataWhileRegionsChange(const fs::path& image_path, bool remove_regions) {
     std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
     auto csys = frame->CoordinateSystem();
     carta::RegionHandler region_handler;
@@ -281,11 +281,59 @@ static void RequestDataWhileRegionsChange(bool remove_regions) {
 }
 
 TEST_F(RegionTest, MoveRegionsWhileWorkersRun) {
-    RequestDataWhileRegionsChange(false);
+    RequestDataWhileRegionsChange(FitsImages() / "noise_3d.fits", false);
+}
+
+TEST_F(RegionTest, MoveRegionsWhileWorkersRunHdf5) {
+    RequestDataWhileRegionsChange(Hdf5Images() / "noise_iquv.hdf5", false);
 }
 
 TEST_F(RegionTest, RemoveAndRecreateRegionsWhileWorkersRun) {
-    RequestDataWhileRegionsChange(true);
+    RequestDataWhileRegionsChange(FitsImages() / "noise_3d.fits", true);
+}
+
+TEST_F(RegionTest, RemoveAndRecreateRegionsWhileWorkersRunHdf5) {
+    RequestDataWhileRegionsChange(Hdf5Images() / "noise_iquv.hdf5", true);
+}
+
+TEST_F(RegionTest, OpenAndCloseFilesWhileWorkersRun) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+    ASSERT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, {stats_config}));
+
+    // Workers request data for the first file, which stays open
+    std::atomic<bool> stop(false);
+    std::atomic<int> num_no_data(0);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            while (!stop) {
+                num_no_data += !region_handler.FillRegionStatsData([](CARTA::RegionStatsData data) {}, region_id, file_id);
+            }
+        });
+    }
+
+    // Open and close enough other files to make the map of files grow
+    constexpr int num_files(40);
+    int num_set_failed(0);
+    for (int i = 0; i < 2000; ++i) {
+        for (int other_id = 1; other_id <= num_files; ++other_id) {
+            num_set_failed += !region_handler.SetStatsRequirements(region_id, other_id, frame, {stats_config});
+        }
+        for (int other_id = 1; other_id <= num_files; ++other_id) {
+            region_handler.RemoveFrame(other_id);
+        }
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    ASSERT_EQ(num_set_failed, 0);
+    ASSERT_EQ(num_no_data, 0);
 }
 
 TEST_F(RegionTest, TestReferenceImageRotboxLCRegion) {

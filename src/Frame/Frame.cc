@@ -1652,8 +1652,10 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
 
     if (data.empty()) {
         // Apply region to image to get SubImage data
+        // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+        std::lock_guard<std::mutex> guard(_image_mutex);
         casacore::SubImage<float> sub_image;
-        bool subimage_ok = GetRegionSubImage(stokes_region, sub_image);
+        bool subimage_ok = _loader->GetSubImage(stokes_region, sub_image);
 
         if (!subimage_ok) {
             return false;
@@ -1670,8 +1672,7 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             casacore::Slicer slicer(start, count); // entire subimage
             bool is_computed_stokes(!stokes_region.stokes_source.IsOriginalImage());
 
-            // Get image data and mask, with image mutex locked
-            std::unique_lock<std::mutex> ulock(_image_mutex);
+            // Get image data and mask
             if (_loader->IsGenerated() || is_computed_stokes) { // For the image in memory
                 casacore::Array<float> tmpdata;
                 sub_image.doGetSlice(tmpdata, slicer);
@@ -1685,7 +1686,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             // Get mask that defines region in subimage bounding box
             casacore::Array<bool> tmpmask;
             sub_image.doGetMaskSlice(tmpmask, slicer);
-            ulock.unlock();
             region_mask = tmpmask.tovector();
         } catch (const casacore::AipsError& err) {
             data.clear();
@@ -1748,12 +1748,13 @@ bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
 bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
     std::map<CARTA::StatsType, std::vector<double>>& stats_values) {
     // Get stats for image data with a region applied
+    // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+    std::lock_guard<std::mutex> guard(_image_mutex);
     casacore::SubImage<float> sub_image;
-    bool subimage_ok = GetRegionSubImage(stokes_region, sub_image);
+    bool subimage_ok = _loader->GetSubImage(stokes_region, sub_image);
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
     }
 
@@ -1763,12 +1764,13 @@ bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<
 bool Frame::GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA::StatsType>& required_stats, bool per_z,
     std::map<CARTA::StatsType, std::vector<double>>& stats_values) {
     // Get stats for image data with a slicer applied
+    // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+    std::lock_guard<std::mutex> guard(_image_mutex);
     casacore::SubImage<float> sub_image;
-    bool subimage_ok = GetSlicerSubImage(stokes_slicer, sub_image);
+    bool subimage_ok = _loader->GetSubImage(stokes_slicer, sub_image);
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
         return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
     }
     return subimage_ok;

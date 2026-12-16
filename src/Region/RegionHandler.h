@@ -95,6 +95,11 @@ private:
     bool RegionSet(int region_id, bool check_annotation = false);
     bool FrameSet(int file_id);
 
+    // Access to _frames. GetFrame returns nullptr if the file is not set.
+    std::shared_ptr<Frame> GetFrame(int file_id);
+    void SetFrame(int file_id, std::shared_ptr<Frame> frame);
+    void EraseFrame(int file_id);
+
     // Requirements helpers
     bool HasSpectralRequirements(
         int region_id, int file_id, const std::string& coordinate, const std::vector<CARTA::StatsType>& required_stats);
@@ -154,6 +159,7 @@ private:
 
     // Frames: key is file_id
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
+    std::mutex _frame_mutex;
 
     // Region analysis
     std::unordered_map<int, std::shared_ptr<RegionHistogram>> _region_histograms;
