@@ -324,7 +324,8 @@ SharedAlignedDataPtr<float> Frame::GetChannel(int z_index, int stokes_index) {
     }
 
     try {
-        auto data = MakeSharedAlignedDataPtr<float>(_dims.xy_size);
+        // Not page-aligned, because glibc then cannot reuse the memory of the last read. Cube histograms were 50% slower.
+        SharedAlignedDataPtr<float> data(new float[_dims.xy_size]);
         return _loader->GetChannel(z_index, stokes_index, data.get()) ? data : nullptr;
     } catch (const std::bad_alloc&) {
         spdlog::error("Not enough memory for channel {}.", z_index);
@@ -334,7 +335,7 @@ SharedAlignedDataPtr<float> Frame::GetChannel(int z_index, int stokes_index) {
 
 SharedAlignedDataPtr<float> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
     try {
-        auto data = MakeSharedAlignedDataPtr<float>(stokes_slicer.slicer.length().product());
+        SharedAlignedDataPtr<float> data(new float[stokes_slicer.slicer.length().product()]);
         bool data_ok = _image_cache->GetSlice(stokes_slicer, data.get()) || _loader->GetSlice(stokes_slicer, data.get());
         return data_ok ? data : nullptr;
     } catch (const std::bad_alloc&) {
