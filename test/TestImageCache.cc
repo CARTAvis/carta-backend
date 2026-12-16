@@ -123,8 +123,8 @@ public:
     }
 
     static bool SameValues(const std::vector<float>& a, const std::vector<float>& b) {
-        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
-                                           [](float x, float y) { return (std::isnan(x) && std::isnan(y)) || x == y; });
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](float x, float y) { return (std::isnan(x) && std::isnan(y)) || x == y; });
     }
 
     // Each message must have the data of the channel that it names
