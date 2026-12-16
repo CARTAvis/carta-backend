@@ -17,7 +17,10 @@ jobs:
       - name: Install clang-format 23.1.2
         run: pipx install clang-format==23.1.2
       - name: Run format check
-        run: ./scripts/style.py --clang-format clang-format all check
+        run: |
+          CLANG_FORMAT="$(pipx environment --value PIPX_BIN_DIR)/clang-format"
+          "$CLANG_FORMAT" --version
+          ./scripts/style.py --clang-format "$CLANG_FORMAT" all check
 
 
   doxygen-check:
