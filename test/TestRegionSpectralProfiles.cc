@@ -7,11 +7,15 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <H5Cpp.h>
+
 #include <casacore/images/Images/TempImage.h>
 
 #include <atomic>
 #include <chrono>
+#include <fstream>
 #include <future>
+#include <random>
 #include <thread>
 
 #include "CommonTestUtilities.h"
@@ -394,6 +398,51 @@ public:
     static inline std::atomic<int> delay_ms = 0;
 };
 
+// Writes a 30x10 HDF5 image with 5 channels, Stokes I, Q, U and V, and swizzled data. The loader reads a region this wide in 3 steps.
+static fs::path WideSwizzledImage() {
+    constexpr hsize_t width(30), height(10), depth(5), num_stokes(4);
+    auto path = TestRoot() / "data" / "generated" / "wide_swizzled.hdf5";
+    // Use the header of a small image
+    fs::copy_file(Hdf5Images() / "noise_iquv.hdf5", path, fs::copy_options::overwrite_existing);
+
+    std::vector<float> data(num_stokes * depth * height * width), swizzled_data(data.size());
+    std::mt19937 generator(1);
+    std::normal_distribution<float> normal(0.0, 1.0);
+    size_t i(0);
+    for (size_t stokes = 0; stokes < num_stokes; ++stokes) {
+        for (size_t z = 0; z < depth; ++z) {
+            for (size_t y = 0; y < height; ++y) {
+                for (size_t x = 0; x < width; ++x) {
+                    data[i] = normal(generator);
+                    swizzled_data[((stokes * width + x) * height + y) * depth + z] = data[i++];
+                }
+            }
+        }
+    }
+
+    H5::H5File file(path, H5F_ACC_RDWR);
+    auto group = file.openGroup("0");
+    for (auto name : {"DATA", "PermutedData", "Statistics", "SwizzledData"}) {
+        group.unlink(name);
+    }
+    std::vector<std::pair<std::string, int64_t>> axes = {{"NAXIS1", width}, {"NAXIS2", height}, {"NAXIS3", depth}};
+    for (auto& [key, value] : axes) {
+        group.openAttribute(key).write(H5::PredType::NATIVE_INT64, &value);
+    }
+    hsize_t dims[] = {num_stokes, depth, height, width};
+    group.createDataSet("DATA", H5::PredType::IEEE_F32LE, H5::DataSpace(4, dims)).write(data.data(), H5::PredType::NATIVE_FLOAT);
+
+    hsize_t swizzled_dims[] = {num_stokes, width, height, depth};
+    hsize_t chunk_dims[] = {1, 1, height, depth};
+    H5::DSetCreatPropList properties;
+    properties.setChunk(4, chunk_dims);
+    properties.setFletcher32(); // so that reading a damaged chunk fails
+    auto swizzled_group = group.createGroup("SwizzledData");
+    auto dataset = swizzled_group.createDataSet("ZYXW", H5::PredType::IEEE_F32LE, H5::DataSpace(4, swizzled_dims), properties);
+    dataset.write(swizzled_data.data(), H5::PredType::NATIVE_FLOAT);
+    return path;
+}
+
 // The results must be those of the new region, also when it has the bounding box and the id of the old region
 TEST_F(RegionSpectralProfileTest, NewRegionWithSameBoundingBox) {
     const std::vector<float> square = {0, 0, 9, 0, 9, 9, 0, 9};
@@ -452,14 +501,117 @@ TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
     casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true));
     ASSERT_TRUE(frame.UseLoaderSpectralData(mask.shape()));
 
-    int depth = frame.Depth();
-    for (auto& z_range : {AxisRange(0, 1), AxisRange(0, depth - 1), AxisRange(1, 3)}) {
+    auto get_profiles = [&](const AxisRange& z_range) {
         std::map<CARTA::StatsType, std::vector<double>> results;
         float progress(0.0);
-        ASSERT_TRUE(frame.GetLoaderSpectralData(1, z_range, 0, mask, casacore::IPosition(2, 0, 0), results, progress));
+        EXPECT_TRUE(frame.GetLoaderSpectralData(1, z_range, 0, mask, casacore::IPosition(2, 0, 0), results, progress));
         EXPECT_EQ(progress, 1.0);
-        EXPECT_EQ(results[CARTA::StatsType::NumPixels], std::vector<double>(z_range.to - z_range.from + 1, 9));
+        return results;
+    };
+
+    int depth = frame.Depth();
+    auto all_channels = get_profiles(AxisRange(0, depth - 1));
+    for (auto& z_range : {AxisRange(0, 1), AxisRange(0, depth - 1), AxisRange(1, 3)}) {
+        for (auto& [stats_type, profile] : get_profiles(z_range)) {
+            auto& expected = all_channels[stats_type];
+            EXPECT_EQ(profile, std::vector<double>(expected.begin() + z_range.from, expected.begin() + z_range.to + 1))
+                << CARTA::StatsType_Name(stats_type) << " of channels " << z_range.from << " to " << z_range.to;
+        }
     }
+}
+
+// The last profile of a computed Stokes must use the whole region for each Stokes, also if one of them was calculated before
+TEST_F(RegionSpectralProfileTest, Hdf5ComputedStokesAfterOneStokes) {
+    auto image_path = WideSwizzledImage();
+    const int file_id(0);
+
+    // Returns the last profile of the last coordinate
+    auto last_profile = [&](const std::vector<std::string>& coordinates) {
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, {0, 0, 29, 0, 29, 9, 0, 9}, frame->CoordinateSystem(), false));
+        std::vector<double> profile;
+        for (auto& coordinate : coordinates) {
+            CARTA::SetSpectralRequirements_SpectralConfig config;
+            config.set_coordinate(coordinate);
+            config.add_stats_types(CARTA::StatsType::Sum);
+            EXPECT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+            float progress(0.0);
+            EXPECT_TRUE(region_handler.FillSpectralProfileData(
+                [&](CARTA::SpectralProfileData data) {
+                    progress = data.progress();
+                    profile = GetSpectralProfileValues<double>(data.profiles(0));
+                },
+                region_id, file_id, false));
+            EXPECT_EQ(progress, 1.0);
+        }
+        return profile;
+    };
+
+    for (std::string computed : {"Ptotalz", "PFtotalz", "Plinearz", "PFlinearz", "Panglez"}) {
+        auto expected = last_profile({computed});
+        EXPECT_EQ(expected.size(), 5);
+        EXPECT_EQ(last_profile({"Qz", computed}), expected) << computed << " after Q";
+        EXPECT_EQ(last_profile({"Uz", computed}), expected) << computed << " after U";
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, Hdf5ProfileAfterFailedRead) {
+    auto image_path = WideSwizzledImage();
+    casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 30, 10), true));
+    auto next_step = [&](Frame& frame, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
+        return frame.GetLoaderSpectralData(1, AxisRange(0, 4), 0, mask, casacore::IPosition(2, 0, 0), results, progress);
+    };
+    auto complete = [&](Frame& frame) {
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        float progress(0.0);
+        while (progress < 1.0 && next_step(frame, results, progress)) {
+        }
+        EXPECT_EQ(progress, 1.0);
+        return results;
+    };
+    std::map<CARTA::StatsType, std::vector<double>> expected;
+    {
+        // Closed before the file is damaged, because HDF5 shares its cached chunks with other readers of the file
+        Frame good_frame(0, carta::FileLoader::GetLoader(image_path), "0");
+        expected = complete(good_frame);
+    }
+
+    // Find column 15, which the loader reads in the second step
+    haddr_t chunk_address;
+    {
+        H5::H5File file(image_path, H5F_ACC_RDONLY);
+        auto dataset = file.openDataSet("0/SwizzledData/ZYXW");
+        hsize_t chunk_offset[] = {0, 15, 0, 0};
+        unsigned filter_mask;
+        hsize_t chunk_bytes;
+        ASSERT_GE(H5Dget_chunk_info_by_coord(dataset.getId(), chunk_offset, &filter_mask, &chunk_address, &chunk_bytes), 0);
+    }
+    auto swap_bytes = [&](std::string& bytes) {
+        std::fstream file(image_path, std::ios::in | std::ios::out | std::ios::binary);
+        std::string old_bytes(bytes.size(), 0);
+        file.seekg(chunk_address);
+        file.read(old_bytes.data(), old_bytes.size());
+        file.seekp(chunk_address);
+        file.write(bytes.data(), bytes.size());
+        bytes = old_bytes;
+        return file.good();
+    };
+
+    Frame frame(0, carta::FileLoader::GetLoader(image_path), "0");
+    std::map<CARTA::StatsType, std::vector<double>> results;
+    float progress(0.0);
+    ASSERT_TRUE(next_step(frame, results, progress));
+    ASSERT_LT(progress, 1.0);
+
+    std::string bytes("damaged");
+    ASSERT_TRUE(swap_bytes(bytes));
+    ASSERT_FALSE(next_step(frame, results, progress));
+    ASSERT_TRUE(swap_bytes(bytes)); // repair the file
+    auto after_failure = complete(frame);
+    EXPECT_EQ(after_failure[CARTA::StatsType::NumPixels], std::vector<double>(5, 300));
+    EXPECT_EQ(after_failure, expected);
 }
 
 // Every profile must be of one of the two regions, not of the position of one and the mask of the other

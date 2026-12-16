@@ -1799,11 +1799,17 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     return false;
                 }
 
-                // Get partial profile
+                // Get partial profile. A computed stokes is complete when all of its stokes are complete.
+                float min_progress(1.0);
                 auto get_profiles_data = [&](ProfilesMap& tmp_results, std::string tmp_coordinate) {
                     int tmp_stokes_index;
-                    return (frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) &&
-                            frame->GetLoaderSpectralData(region_id, z_range, tmp_stokes_index, mask, xy_origin, tmp_results, progress));
+                    float tmp_progress(0.0);
+                    if (!frame->GetStokesTypeIndex(tmp_coordinate, tmp_stokes_index) ||
+                        !frame->GetLoaderSpectralData(region_id, z_range, tmp_stokes_index, mask, xy_origin, tmp_results, tmp_progress)) {
+                        return false;
+                    }
+                    min_progress = std::min(min_progress, tmp_progress);
+                    return true;
                 };
 
                 ProfilesMap partial_profiles;
@@ -1811,6 +1817,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     if (!GetComputedStokesProfiles(partial_profiles, stokes_index, get_profiles_data)) {
                         return false;
                     }
+                    progress = min_progress;
                 } else { // For regular stokes I, Q, U, or V
                     if (!frame->GetLoaderSpectralData(region_id, z_range, stokes_index, mask, xy_origin, partial_profiles, progress)) {
                         return false;

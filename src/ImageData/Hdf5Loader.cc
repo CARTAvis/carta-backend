@@ -386,6 +386,8 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
 
     for (size_t x = x_start; x < max_x; ++x) {
         if (!GetCursorSpectralData(slice_data, stokes, x + x_min, 1, y_min, height, image_mutex)) {
+            // The stats have only some columns of this step, so the next call must start again
+            _region_stats.erase(region_stats_id);
             return false;
         }
 
@@ -396,7 +398,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
             }
 
             for (size_t z = z_range.from; z < z_range.to + 1; z++) {
-                double v = slice_data[y * depth + z];
+                double v = slice_data[y * _dims.depth + z];
 
                 // skip all NaN pixels
                 if (std::isfinite(v)) {
