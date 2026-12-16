@@ -161,8 +161,8 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
+    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor = false);
 
     // Spectral: cursor
     bool SetSpectralRequirements(int region_id, const std::vector<CARTA::SetSpectralRequirements_SpectralConfig>& configs);
@@ -295,6 +295,8 @@ protected:
 
     // Current cursor position
     PointXy _cursor;
+    std::mutex _cursor_mutex; // for _cursor and _cursor_spatial_configs
+    PointXy Cursor();
 
     // Contour settings
     ContourSettings _contour_settings;
