@@ -273,7 +273,7 @@ protected:
     std::string _open_image_error;
 
     // Trigger job cancellation when false
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;

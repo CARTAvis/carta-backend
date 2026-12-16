@@ -1537,6 +1537,9 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
 
                 // Get cache entry before the region, so results for an old region are not cached for a changed region
                 auto cache = region_histogram->GetCacheEntry(hist_file_id, stokes_source);
+                if (!frame->IsConnected()) {
+                    break; // file was closed; its id may be reused, so do not cache its histogram
+                }
 
                 auto region = GetRegion(hist_region_id);
                 if (!region) {
@@ -2043,6 +2046,9 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
 
                 // Get cache entry before the region, so results for an old region are not cached for a changed region
                 auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source);
+                if (!frame->IsConnected()) {
+                    break; // file was closed; its id may be reused, so do not cache its statistics
+                }
 
                 auto lc_region = region->GetLCRegion(
                     stats_file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);

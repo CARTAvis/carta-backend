@@ -273,3 +273,40 @@ TEST_F(RegionHistogramTest, OldRegionResultNotCachedAfterClear) {
     ASSERT_TRUE(region_histogram.GetRegionHistogramData(file_id, frame, config, new_region, new_cache, data));
     ASSERT_EQ(std::accumulate(data.histograms().bins().begin(), data.histograms().bins().end(), 0), 16);
 }
+
+TEST_F(RegionHistogramTest, ClosedFileResultNotCached) {
+    const std::vector<float> points = {1, 1, 1, 4, 4, 4, 4, 1};
+    auto old_path = FitsImages() / "noise_3d.fits";
+    auto new_path = FitsImages() / "noise_10px_10px.fits";
+    CARTA::RegionHistogramData old_expected, new_expected;
+    ASSERT_TRUE(RegionHistogram(old_path, points, old_expected));
+    ASSERT_TRUE(RegionHistogram(new_path, points, new_expected));
+    ASSERT_NE(old_expected.histograms().mean(), new_expected.histograms().mean());
+
+    std::shared_ptr<Frame> old_frame(new Frame(0, carta::FileLoader::GetLoader(old_path), "0"));
+    std::shared_ptr<Frame> new_frame(new Frame(0, carta::FileLoader::GetLoader(new_path), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, old_frame->CoordinateSystem(), false));
+    auto config = SetHistogramRequirements(file_id, region_id).histograms(0);
+
+    // Close the file between the results of two configs, as when it is closed while a worker calculates histograms
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, old_frame, {config, config}));
+    int num_results(0);
+    region_handler.FillRegionHistogramData(
+        [&](CARTA::RegionHistogramData data) {
+            if (++num_results == 1) {
+                old_frame->WaitForTaskCancellation();
+                region_handler.RemoveFrame(file_id);
+            }
+        },
+        region_id, file_id);
+    EXPECT_EQ(num_results, 1);
+
+    // Another file with the same id must not use the histogram of the closed file
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, new_frame, {config}));
+    CARTA::RegionHistogramData data;
+    ASSERT_TRUE(region_handler.FillRegionHistogramData(
+        [&](CARTA::RegionHistogramData histogram_data) { data = histogram_data; }, region_id, file_id));
+    EXPECT_EQ(data.histograms().mean(), new_expected.histograms().mean());
+}
