@@ -77,6 +77,7 @@ public:
     std::shared_ptr<casacore::LCRegion> GetLCRegion(int file_id, std::shared_ptr<casacore::CoordinateSystem> image_csys,
         const casacore::IPosition& image_shape, const StokesSource& stokes_source = StokesSource(), bool report_error = true);
     casacore::ArrayLattice<casacore::Bool> GetImageRegionMask(int file_id);
+    static casacore::ArrayLattice<casacore::Bool> GetLCRegionMask(const std::shared_ptr<casacore::LCRegion>& lcregion);
 
     // Record for region applied to image, for export.  Not for converting to LCRegion for analytics.
     casacore::TableRecord GetImageRegionRecord(
@@ -92,9 +93,9 @@ private:
     std::shared_ptr<casacore::LCRegion> GetCachedLCRegion(int file_id, const StokesSource& stokes_source);
 
     // Record in pixel coordinates from control points, for reference image
-    casacore::TableRecord GetControlPointsRecord(const casacore::IPosition& shape);
-    casacore::TableRecord GetRotboxRecordForLCRegion(const casacore::IPosition& shape);
-    void CompleteRegionRecord(casacore::TableRecord& record, const casacore::IPosition& image_shape);
+    casacore::TableRecord GetControlPointsRecord(RegionState& region_state, const casacore::IPosition& shape);
+    casacore::TableRecord GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& shape);
+    void CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape);
 
     // Coordinate system of reference image
     std::shared_ptr<casacore::CoordinateSystem> _coord_sys;

@@ -185,6 +185,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
     SetFrame(file_id, frame);
 
     // Set Region from RegionProperties; if successful, add RegionInfo to ack message
+    std::lock_guard<std::mutex> region_guard(_region_mutex);
     int region_id = GetNextRegionId();
     bool success(false);
 
@@ -192,9 +193,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
         auto region = std::shared_ptr<Region>(new Region(props.state, csys));
 
         if (region && region->IsValid()) {
-            std::unique_lock<std::mutex> region_lock(_region_mutex);
             _regions[region_id] = std::move(region);
-            region_lock.unlock();
 
             Message::AddImportedRegion(
                 import_ack, region_id, props.state.type, props.state.control_points, props.state.rotation, props.style);
@@ -1717,7 +1716,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
 
     // Get 2D region with original image coordinate to check if inside image and whether to use loader.
     // A computed stokes is calculated from the image's own stokes, so it uses the LCRegion of the image too.
-    // Only that LCRegion is cached, and the loader takes its mask from the cache.
+    // Get the region state first, to cancel the profile if the region changes after this.
+    RegionState initial_region_state = region->GetRegionState();
     auto lc_region = region->GetLCRegion(file_id, frame->CoordinateSystem(), frame->ImageShape());
 
     if (!lc_region) {
@@ -1726,9 +1726,6 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         partial_results_callback(results, progress);
         return true;
     }
-
-    // Get initial region info to cancel profile if it changes
-    RegionState initial_region_state = region->GetRegionState();
 
     // Use loader swizzled data for efficiency
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
@@ -1772,8 +1769,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         casacore::IPosition origin = lc_region->boundingBox().start();
         casacore::IPosition xy_origin = origin.keepAxes(casacore::IPosition(2, 0, 1)); // keep first two axes only
 
-        // Get mask; LCRegion for file id is cached
-        casacore::ArrayLattice<casacore::Bool> mask = region->GetImageRegionMask(file_id);
+        casacore::ArrayLattice<casacore::Bool> mask = Region::GetLCRegionMask(lc_region);
         if (!mask.shape().empty()) {
             // start the timer
             auto t_start = std::chrono::high_resolution_clock::now();

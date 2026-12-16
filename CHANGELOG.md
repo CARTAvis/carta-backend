@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
 * Fixed backend crash from concurrent access to region statistics, histogram and spectral profile caches, and to the open files and spectral requirements of regions ([#1641](https://github.com/CARTAvis/carta-backend/issues/1641), [#1670](https://github.com/CARTAvis/carta-backend/issues/1670), [#1700](https://github.com/CARTAvis/carta-backend/issues/1700)).
+* Fixed the spectral profile of a region in an HDF5 image after the region changes but keeps its bounding box ([#1676](https://github.com/CARTAvis/carta-backend/issues/1676)).
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 

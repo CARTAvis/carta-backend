@@ -10,10 +10,13 @@
 #include <map>
 #include <vector>
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
 #include <casacore/images/Images/ImageInterface.h>
 #include <casacore/images/Images/SubImage.h>
 
 #include <carta-protobuf/defs.pb.h>
+
+#include "Util/Image.h"
 
 namespace carta {
 namespace FileInfo {
@@ -45,14 +48,17 @@ struct RegionStatsId {
 
 struct RegionSpectralStats {
     casacore::IPosition origin;
-    casacore::IPosition shape;
+    casacore::Array<casacore::Bool> mask;
+    AxisRange z_range;
     std::map<CARTA::StatsType, std::vector<double>> stats;
     volatile bool completed = false;
     size_t latest_x = 0;
 
     RegionSpectralStats() {}
 
-    RegionSpectralStats(casacore::IPosition origin, casacore::IPosition shape, int num_channels) : origin(origin), shape(shape) {
+    RegionSpectralStats(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range)
+        : origin(origin), mask(mask.copy()), z_range(z_range) {
+        int num_channels(z_range.to - z_range.from + 1);
         std::vector<CARTA::StatsType> supported_stats = {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum,
             CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min,
             CARTA::StatsType::Max, CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity};
@@ -62,8 +68,10 @@ struct RegionSpectralStats {
         }
     }
 
-    bool IsValid(casacore::IPosition origin, casacore::IPosition shape) {
-        return (origin.isEqual(this->origin) && shape.isEqual(this->shape));
+    // Compares the mask too, because a region can change and keep its bounding box
+    bool IsValid(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range) {
+        return origin.isEqual(this->origin) && z_range == this->z_range && mask.shape().isEqual(this->mask.shape()) &&
+               casacore::allEQ(mask, this->mask);
     }
     bool IsCompleted() {
         return completed;

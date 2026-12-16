@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <numeric>
+#include <set>
 #include <thread>
 
 #include "CommonTestUtilities.h"
@@ -160,6 +161,81 @@ TEST_F(RegionTest, ConcurrentLCRegionWhileRegionChanges) {
         // Reset cache, so the next iteration creates the LCRegion
         ASSERT_TRUE(region.UpdateRegion(region_state(6)));
     }
+}
+
+TEST_F(RegionTest, ChangeRotationDuringLCRegion) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+    int file_id(0);
+
+    // Both rectangles are wider than they are high
+    std::vector<CARTA::Point> small = {Message::Point(5, 5), Message::Point(2, 1)}, large = {Message::Point(5, 5), Message::Point(6, 1)};
+    RegionState unrotated(file_id, CARTA::RegionType::RECTANGLE, small, 0.0);
+    RegionState rotated(file_id, CARTA::RegionType::RECTANGLE, large, 90.0);
+    auto get_shape = [&](carta::Region& region) { return region.GetLCRegion(file_id, csys, image_shape)->shape(); };
+    carta::Region region(unrotated, csys), rotated_region(rotated, csys);
+    auto unrotated_shape = get_shape(region), rotated_shape = get_shape(rotated_region);
+
+    std::atomic<bool> stop(false);
+    std::atomic<int> num_wrong(0);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            while (!stop) {
+                auto shape = get_shape(region);
+                num_wrong += !shape.isEqual(unrotated_shape) && !shape.isEqual(rotated_shape);
+            }
+        });
+    }
+    auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (std::chrono::steady_clock::now() < end) {
+        region.UpdateRegion(rotated);
+        region.UpdateRegion(unrotated);
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(num_wrong, 0);
+}
+
+TEST_F(RegionTest, ImportRegionsWhileTemporaryRegionsChange) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+    const int file_id(0), num_imports(2000);
+
+    // Workers set and remove temporary regions, as for a PV image
+    std::atomic<bool> stop(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            while (!stop) {
+                std::vector<int> region_ids(50, TEMP_REGION_ID);
+                for (auto& region_id : region_ids) {
+                    SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, csys);
+                }
+                for (auto& region_id : region_ids) {
+                    region_handler.RemoveRegion(region_id);
+                }
+            }
+        });
+    }
+
+    std::set<int> region_ids;
+    for (int i = 0; i < num_imports; ++i) {
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(file_id, frame, CARTA::DS9_REG, "image\nbox(5,5,4,3)", false, import_ack);
+        for (auto& region : import_ack.regions()) {
+            region_ids.insert(region.first);
+        }
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(region_ids.size(), num_imports);
 }
 
 // Image must be 10x10 pixels

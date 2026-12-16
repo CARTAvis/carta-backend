@@ -291,9 +291,14 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
     casacore::IPosition mask_shape(mask.shape());
-    if (_region_stats.count(region_stats_id) && _region_stats[region_stats_id].IsValid(origin, mask_shape) && all_z &&
-        _region_stats[region_stats_id].IsCompleted()) {
-        results = _region_stats[region_stats_id].stats;
+    const auto& mask_array = mask.asArray();
+    auto region_stats = _region_stats.find(region_stats_id);
+    if (region_stats != _region_stats.end() && !region_stats->second.IsValid(origin, mask_array, z_range)) { // region stats expired
+        _region_stats.erase(region_stats);
+        region_stats = _region_stats.end();
+    }
+    if (region_stats != _region_stats.end() && all_z && region_stats->second.IsCompleted()) {
+        results = region_stats->second.stats;
         progress = 1.0;
         return true;
     }
@@ -303,14 +308,9 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     int depth = z_range.to - z_range.from + 1;
     double flux_factor = FluxDensityFactor();
 
-    if (_region_stats.find(region_stats_id) == _region_stats.end()) { // region stats never calculated
+    if (region_stats == _region_stats.end()) {
         _region_stats.emplace(
-            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth));
-    } else if (!_region_stats[region_stats_id].IsValid(origin, mask_shape)) { // region stats expired
-        _region_stats[region_stats_id].origin = origin;
-        _region_stats[region_stats_id].shape = mask_shape;
-        _region_stats[region_stats_id].completed = false;
-        _region_stats[region_stats_id].latest_x = 0;
+            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_array, z_range));
     }
 
     int x_min = origin(0);

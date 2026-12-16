@@ -182,11 +182,12 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
 
     // Create LCRegion from TableRecord
     casacore::TableRecord region_record;
-    if (GetRegionState().IsRotbox()) {
+    auto region_state = GetRegionState();
+    if (region_state.IsRotbox()) {
         // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
-        region_record = GetRotboxRecordForLCRegion(image_shape);
+        region_record = GetRotboxRecordForLCRegion(region_state, image_shape);
     } else {
-        region_record = GetControlPointsRecord(image_shape);
+        region_record = GetControlPointsRecord(region_state, image_shape);
     }
 
     try {
@@ -230,10 +231,11 @@ casacore::ArrayLattice<casacore::Bool> Region::GetImageRegionMask(int file_id) {
     // Return pixel mask for region applied to image.
     // Requires that LCRegion for this file id has been set and cached (via GetImageRegion),
     // else returns empty mask.
-    casacore::ArrayLattice<casacore::Bool> mask;
-    auto stokes_source = StokesSource();
-    auto lcregion = GetCachedLCRegion(file_id, stokes_source);
+    return GetLCRegionMask(GetCachedLCRegion(file_id, StokesSource()));
+}
 
+casacore::ArrayLattice<casacore::Bool> Region::GetLCRegionMask(const std::shared_ptr<casacore::LCRegion>& lcregion) {
+    casacore::ArrayLattice<casacore::Bool> mask;
     if (lcregion) {
         // LCRegion is an extension region or a fixed region, depending on whether image is reference or matched.
         auto extended_region = dynamic_cast<casacore::LCExtension*>(lcregion.get());
@@ -256,29 +258,29 @@ casacore::TableRecord Region::GetImageRegionRecord(
     // Return Record describing any region type applied to image, in pixel coordinates.
     // Can be a line or annotation region. Rotated box is a polygon describing corners *without rotation*, for export.
     casacore::TableRecord record;
+    auto region_state = GetRegionState();
 
-    if (IsInReferenceImage(file_id)) {
-        record = GetControlPointsRecord(image_shape);
+    if (file_id == region_state.reference_file_id) {
+        record = GetControlPointsRecord(region_state, image_shape);
     } else {
         record = GetRegionConverter()->GetImageRegionRecord(file_id, csys, image_shape);
     }
 
     if (!record.isDefined("isRegion")) {
         // Record created from control points instead of LCRegion::toRecord
-        CompleteRegionRecord(record, image_shape);
+        CompleteRegionRecord(region_state, record, image_shape);
     }
     return record;
 }
 
 // ***************************************************************
 
-casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& image_shape) {
+casacore::TableRecord Region::GetControlPointsRecord(RegionState& region_state, const casacore::IPosition& image_shape) {
     // Return region Record in pixel coords in format of LCRegion::toRecord() from control points.
     // Rotated box is returned as unrotated LCBox, rotation retrieved from RegionState.
     // For rotated box for analytics, use GetRotboxRecordForLCRegion() as polygon.
     casacore::TableRecord record;
 
-    auto region_state = GetRegionState();
     auto region_type = region_state.type;
 
     switch (region_type) {
@@ -306,7 +308,7 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
             // Rectangle is LCPolygon with 4 corners; calculate from center and width/height
             casacore::Vector<casacore::Double> x, y;
             bool apply_rotation(false);
-            if (GetRegionState().GetRectangleCorners(x, y, apply_rotation)) {
+            if (region_state.GetRectangleCorners(x, y, apply_rotation)) {
                 // LCPolygon::toRecord includes last point as first point to close region
                 x.resize(5, true);
                 y.resize(5, true);
@@ -345,7 +347,7 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
                 record.define("name", "LCPolygon");
             } else {
                 // CARTA USE ONLY, line region names not in casacore because not an LCRegion
-                record.define("name", _region_state.GetLineRegionName());
+                record.define("name", region_state.GetLineRegionName());
             }
             record.define("x", x);
             record.define("y", y);
@@ -391,15 +393,15 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
         default: // Annulus not implemented
             break;
     }
-    CompleteRegionRecord(record, image_shape);
+    CompleteRegionRecord(region_state, record, image_shape);
     return record;
 }
 
-casacore::TableRecord Region::GetRotboxRecordForLCRegion(const casacore::IPosition& image_shape) {
+casacore::TableRecord Region::GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& image_shape) {
     // Convert rotated box corners to polygon and create LCPolygon-type record
     casacore::TableRecord record;
     casacore::Vector<casacore::Double> x, y;
-    if (GetRegionState().GetRectangleCorners(x, y)) {
+    if (region_state.GetRectangleCorners(x, y)) {
         // LCPolygon::toRecord includes last point as first point to close region
         x.resize(5, true);
         y.resize(5, true);
@@ -410,11 +412,11 @@ casacore::TableRecord Region::GetRotboxRecordForLCRegion(const casacore::IPositi
         record.define("x", x);
         record.define("y", y);
     }
-    CompleteRegionRecord(record, image_shape);
+    CompleteRegionRecord(region_state, record, image_shape);
     return record;
 }
 
-void Region::CompleteRegionRecord(casacore::TableRecord& record, const casacore::IPosition& image_shape) {
+void Region::CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape) {
     // Add common Record fields for record defining region
     if (!record.empty()) {
         record.define("isRegion", casacore::RegionType::LC);
@@ -423,7 +425,7 @@ void Region::CompleteRegionRecord(casacore::TableRecord& record, const casacore:
 
         if (!image_shape.empty()) {
             casacore::Vector<int> record_shape;
-            if (_region_state.IsPoint()) {
+            if (region_state.IsPoint()) {
                 // LCBox uses entire image shape
                 record_shape = image_shape.asVector();
             } else {

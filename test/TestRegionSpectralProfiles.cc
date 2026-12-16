@@ -394,6 +394,151 @@ public:
     static inline std::atomic<int> delay_ms = 0;
 };
 
+// The results must be those of the new region, also when it has the bounding box and the id of the old region
+TEST_F(RegionSpectralProfileTest, NewRegionWithSameBoundingBox) {
+    const std::vector<float> square = {0, 0, 9, 0, 9, 9, 0, 9};
+    const std::vector<float> notched_square = {0, 0, 9, 0, 9, 9, 5, 3, 0, 9};
+    const int file_id(0);
+
+    for (auto& image_path : {FitsImages() / "noise_iquv.fits", Hdf5Images() / "noise_iquv.hdf5"}) {
+        for (bool recreate : {false, true}) {
+            // Returns the number of pixels in each channel for the last region
+            auto num_pixels = [&](const std::vector<std::vector<float>>& regions) {
+                std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+                carta::RegionHandler region_handler;
+                int region_id(-1);
+                std::vector<double> profile;
+                for (auto& points : regions) {
+                    if (recreate && region_id > 0) {
+                        region_handler.RemoveRegion(region_id);
+                        region_id = -1;
+                    }
+                    EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, points, frame->CoordinateSystem(), false));
+                    EXPECT_EQ(region_id, 1);
+                    auto message = SetSpectralRequirements(file_id, region_id, "z");
+                    EXPECT_TRUE(region_handler.SetSpectralRequirements(
+                        region_id, file_id, frame, {message.spectral_profiles().begin(), message.spectral_profiles().end()}));
+                    EXPECT_TRUE(region_handler.FillSpectralProfileData(
+                        [&](CARTA::SpectralProfileData data) { profile = GetSpectralProfileValues<double>(data.profiles(0)); }, region_id,
+                        file_id, true));
+                }
+                return profile;
+            };
+
+            auto expected = num_pixels({notched_square});
+            EXPECT_LT(expected[0], 100);
+            EXPECT_EQ(num_pixels({square, notched_square}), expected) << image_path << (recreate ? ", recreated" : ", moved");
+        }
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
+    Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0");
+    casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true));
+    ASSERT_TRUE(frame.UseLoaderSpectralData(mask.shape()));
+
+    int depth = frame.Depth();
+    for (auto& z_range : {AxisRange(0, 1), AxisRange(0, depth - 1), AxisRange(1, 3)}) {
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        float progress(0.0);
+        ASSERT_TRUE(frame.GetLoaderSpectralData(1, z_range, 0, mask, casacore::IPosition(2, 0, 0), results, progress));
+        EXPECT_EQ(progress, 1.0);
+        EXPECT_EQ(results[CARTA::StatsType::NumPixels], std::vector<double>(z_range.to - z_range.from + 1, 9));
+    }
+}
+
+// Every profile must be of one of the two regions, not of the position of one and the mask of the other
+TEST_F(RegionSpectralProfileTest, MoveHdf5RegionDuringProfile) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0"));
+    auto csys = frame->CoordinateSystem();
+    const int file_id(0);
+    const std::vector<std::vector<float>> regions = {{6, 6, 8, 6, 8, 8, 6, 8}, {1, 1, 5, 1, 5, 5, 1, 5}};
+
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::StatsType::Sum);
+
+    auto sum = [&](carta::RegionHandler& region_handler, int region_id) {
+        double value(std::numeric_limits<double>::quiet_NaN());
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) { value = GetSpectralProfileValues<double>(data.profiles(0))[0]; }, region_id, file_id,
+            true);
+        return value;
+    };
+
+    std::vector<double> expected;
+    for (auto& points : regions) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, csys, false));
+        ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+        expected.push_back(sum(region_handler, region_id));
+    }
+
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, regions[0], csys, false));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {config}));
+    auto region = region_handler.GetRegion(region_id);
+
+    std::atomic<bool> stop(false);
+    std::atomic<int> num_profiles(0), num_wrong(0);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            while (!stop) {
+                double value = sum(region_handler, region_id);
+                if (!std::isnan(value)) { // else cancelled
+                    ++num_profiles;
+                    num_wrong += (value != expected[0] && value != expected[1]);
+                }
+            }
+        });
+    }
+    auto end = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    for (int i = 1; std::chrono::steady_clock::now() < end; ++i) {
+        SetRegion(region_handler, file_id, region_id, regions[i % 2], csys, false);
+        region->GetLCRegion(file_id, csys, frame->ImageShape()); // cache it, as other requests do
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_GT(num_profiles, 0);
+    EXPECT_EQ(num_wrong, 0);
+}
+
+TEST_F(RegionSpectralProfileTest, ChangeCursorRequirementsDuringProfile) {
+    Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0");
+    frame.SetCursor(3, 4);
+    std::vector<CARTA::SetSpectralRequirements_SpectralConfig> configs(4);
+    const std::vector<std::string> coordinates = {"Iz", "Qz", "Uz", "Vz"};
+    for (int i = 0; i < 4; ++i) {
+        configs[i].set_coordinate(coordinates[i]);
+        configs[i].add_stats_types(CARTA::StatsType::Sum);
+    }
+
+    std::atomic<bool> stop(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            while (!stop) {
+                frame.FillSpectralProfileData([](CARTA::SpectralProfileData data) {}, CURSOR_REGION_ID, false);
+            }
+        });
+    }
+    auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (std::chrono::steady_clock::now() < end) {
+        frame.SetSpectralRequirements(CURSOR_REGION_ID, configs);
+        frame.SetSpectralRequirements(CURSOR_REGION_ID, {});
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    SUCCEED();
+}
+
 TEST_F(RegionSpectralProfileTest, SecondRequestGetsPartialProfilesWhileFirstRuns) {
     constexpr int width(10), depth(40), file_id(0);
     auto csys = casacore::CoordinateUtil::defaultCoords3D();

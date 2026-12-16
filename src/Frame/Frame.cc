@@ -1394,11 +1394,6 @@ bool Frame::SetSpectralRequirements(int region_id, const std::vector<CARTA::SetS
         return false;
     }
 
-    if (configs.empty()) {
-        _cursor_spectral_configs.clear();
-        return true;
-    }
-
     std::vector<SpectralConfig> spectral_configs;
     for (auto& config : configs) {
         std::string coordinate(config.coordinate());
@@ -1429,7 +1424,10 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     }
 
     // No spectral profile requirements
-    if (_cursor_spectral_configs.empty()) {
+    std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    auto current_configs = _cursor_spectral_configs;
+    ulock.unlock();
+    if (current_configs.empty()) {
         return false;
     }
 
@@ -1438,10 +1436,6 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
 
     Timer t;
-    std::vector<SpectralConfig> current_configs;
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
-    current_configs.insert(current_configs.begin(), _cursor_spectral_configs.begin(), _cursor_spectral_configs.end());
-    ulock.unlock();
 
     for (auto& config : current_configs) {
         if (!(_cursor == start_cursor) || !IsConnected()) {
