@@ -263,8 +263,14 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     }
 
     // Set the index first, so that tasks for the old channel can stop early
+    const auto previous = CurrentChannel();
     _current_channel = {new_z, new_stokes};
-    _image_cache->SetChannel(new_z, new_stokes);
+    if (!_image_cache->SetChannel(new_z, new_stokes)) {
+        _current_channel = previous;
+        _image_cache->SetChannel(previous.z, previous.stokes);
+        message = fmt::format("Cannot load channel {} and Stokes {}", new_z, new_stokes);
+        return false;
+    }
     return true;
 }
 
@@ -280,8 +286,11 @@ bool Frame::SetImageChannels(int new_z, const std::set<int>& channel_map_z, std:
     }
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
+    if (!_image_cache->SetChannelMapChannel(new_z, CurrentStokes())) {
+        message = fmt::format("Cannot load channel {}", new_z);
+        return false;
+    }
     _channel_map_z = channel_map_z;
-    _image_cache->SetChannelMapChannel(new_z, CurrentStokes());
     return true;
 }
 
@@ -305,14 +314,24 @@ SharedAlignedDataPtr<float> Frame::GetChannel(int z_index, int stokes_index) {
         return channel;
     }
 
-    auto data = MakeSharedAlignedDataPtr<float>(_dims.xy_size);
-    return _loader->GetChannel(z_index, stokes_index, data.get()) ? data : nullptr;
+    try {
+        auto data = MakeSharedAlignedDataPtr<float>(_dims.xy_size);
+        return _loader->GetChannel(z_index, stokes_index, data.get()) ? data : nullptr;
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory for channel {}.", z_index);
+        return nullptr;
+    }
 }
 
 SharedAlignedDataPtr<float> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
-    auto data = MakeSharedAlignedDataPtr<float>(stokes_slicer.slicer.length().product());
-    bool data_ok = _image_cache->GetSlice(stokes_slicer, data.get()) || _loader->GetSlice(stokes_slicer, data.get());
-    return data_ok ? data : nullptr;
+    try {
+        auto data = MakeSharedAlignedDataPtr<float>(stokes_slicer.slicer.length().product());
+        bool data_ok = _image_cache->GetSlice(stokes_slicer, data.get()) || _loader->GetSlice(stokes_slicer, data.get());
+        return data_ok ? data : nullptr;
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory for an image slice.");
+        return nullptr;
+    }
 }
 
 bool Frame::GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter) {
@@ -523,11 +542,12 @@ bool Frame::SetContourParameters(const CARTA::SetContourParameters& message) {
         message.smoothing_factor(), message.decimation_factor(), message.compression_level(), message.contour_chunk_size(),
         message.reference_file_id()};
 
+    std::lock_guard<std::mutex> guard(_channel_mutex);
+
     // Contours have been toggled on or off
     bool enabled(!_contour_settings.levels.empty());
     bool new_enabled(!new_settings.levels.empty());
     if (enabled != new_enabled) {
-        std::lock_guard<std::mutex> guard(_channel_mutex);
         _image_cache->SetContoursEnabled(new_enabled);
     }
 
@@ -538,32 +558,36 @@ bool Frame::SetContourParameters(const CARTA::SetContourParameters& message) {
     return false;
 }
 
-bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
+ContourSettings Frame::GetContourParameters() {
+    std::lock_guard<std::mutex> guard(_channel_mutex);
+    return _contour_settings;
+}
+
+bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z, int stokes, const ContourSettings& settings) {
     double scale = 1.0;
     double offset = 0;
     bool smooth_successful = false;
     std::vector<std::vector<float>> vertex_data;
     std::vector<std::vector<int>> index_data;
-    const int stokes(CurrentStokes());
 
     // TODO: refactor to decouple downsampling from GetRasterData and unify these cases
-    if (_contour_settings.smoothing_factor <= 1 || _contour_settings.smoothing_mode != CARTA::SmoothingMode::BlockAverage) {
+    if (settings.smoothing_factor <= 1 || settings.smoothing_mode != CARTA::SmoothingMode::BlockAverage) {
         auto channel = GetChannel(z, stokes);
         if (!channel) {
             return false;
         }
 
         // No smoothing
-        if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || _contour_settings.smoothing_factor <= 1) {
-            TraceContours(channel.get(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                _contour_settings.chunk_size, partial_contour_callback);
+        if (settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || settings.smoothing_factor <= 1) {
+            TraceContours(channel.get(), _dims.width, _dims.height, scale, offset, settings.levels, vertex_data, index_data,
+                settings.chunk_size, partial_contour_callback);
             return true;
         }
 
         // Gaussian blur
-        if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur) {
+        if (settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur) {
             // Smooth the image from cache
-            int mask_size = (_contour_settings.smoothing_factor - 1) * 2 + 1;
+            int mask_size = (settings.smoothing_factor - 1) * 2 + 1;
             int64_t kernel_width = (mask_size - 1) / 2;
 
             int64_t source_width = _dims.width;
@@ -573,16 +597,16 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
             std::unique_ptr<float[]> dest_array(new float[dest_width * dest_height]);
 
             smooth_successful = GaussianSmooth(
-                channel.get(), dest_array.get(), source_width, source_height, dest_width, dest_height, _contour_settings.smoothing_factor);
+                channel.get(), dest_array.get(), source_width, source_height, dest_width, dest_height, settings.smoothing_factor);
 
             // The data is no longer needed
             channel.reset();
 
             if (smooth_successful) {
                 // Perform contouring with an offset based on the Gaussian smoothing apron size
-                offset = _contour_settings.smoothing_factor - 1;
-                TraceContours(dest_array.get(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                    _contour_settings.chunk_size, partial_contour_callback);
+                offset = settings.smoothing_factor - 1;
+                TraceContours(dest_array.get(), dest_width, dest_height, scale, offset, settings.levels, vertex_data, index_data,
+                    settings.chunk_size, partial_contour_callback);
                 return true;
             }
         }
@@ -590,14 +614,14 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
         // Block averaging
         std::vector<float> raster_data;
         CARTA::ImageBounds image_bounds = Message::ImageBounds(0, _dims.width, 0, _dims.height);
-        if (GetRasterData(z, stokes, raster_data, image_bounds, _contour_settings.smoothing_factor, true)) {
+        if (GetRasterData(z, stokes, raster_data, image_bounds, settings.smoothing_factor, true)) {
             // Perform contouring with an offset based on the block size, and a scale factor equal to block size
             offset = 0;
-            scale = _contour_settings.smoothing_factor;
-            size_t dest_width = ceil(double(image_bounds.x_max()) / _contour_settings.smoothing_factor);
-            size_t dest_height = ceil(double(image_bounds.y_max()) / _contour_settings.smoothing_factor);
-            TraceContours(raster_data.data(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                _contour_settings.chunk_size, partial_contour_callback);
+            scale = settings.smoothing_factor;
+            size_t dest_width = ceil(double(image_bounds.x_max()) / settings.smoothing_factor);
+            size_t dest_height = ceil(double(image_bounds.y_max()) / settings.smoothing_factor);
+            TraceContours(raster_data.data(), dest_width, dest_height, scale, offset, settings.levels, vertex_data, index_data,
+                settings.chunk_size, partial_contour_callback);
             return true;
         }
         spdlog::warn("Smoothing mode not implemented yet!");
@@ -655,20 +679,21 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
 
     int stokes;
     bool have_valid_histogram(false);
+    const auto current = CurrentChannel();
     for (auto& histogram_config : requirements) {
         Timer t;
 
         // Set channel
         int z = histogram_config.channel;
         if ((z == CURRENT_Z) || (Depth() == 1)) {
-            z = CurrentZ();
+            z = current.z;
         }
 
         // Use number of bins in requirements
         int num_bins = histogram_config.num_bins;
 
         // Set stokes
-        if (!GetStokesTypeIndex(histogram_config.coordinate, stokes)) {
+        if (!GetStokesTypeIndex(histogram_config.coordinate, stokes, current.stokes)) {
             continue;
         }
 
@@ -687,7 +712,8 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
 
             // calculate image histogram
             BasicStats<float> stats;
-            if (GetBasicStats(z, stokes, stats)) {
+            SharedAlignedDataPtr<float> channel; // tiled images do not cache it, so do not read it twice
+            if (GetBasicStats(z, stokes, stats, &channel)) {
                 // Set histogram bounds
                 auto bounds = histogram_config.GetBounds(stats);
 
@@ -696,8 +722,10 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
 
                 if (!histogram_filled) {
                     Histogram hist;
-                    histogram_filled = CalculateHistogram(region_id, z, stokes, num_bins, bounds, hist);
-                    FillHistogram(histogram, stats, hist);
+                    histogram_filled = CalculateHistogram(region_id, z, stokes, num_bins, bounds, hist, channel);
+                    if (histogram_filled) {
+                        FillHistogram(histogram, stats, hist);
+                    }
                 }
             }
 
@@ -766,7 +794,7 @@ bool Frame::FillHistogramFromFrameCache(int z, int stokes, int num_bins, const H
     return have_histogram;
 }
 
-bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
+bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data) {
     // Return basic stats from cache, or calculate (no loader option); also used for cube histogram
     if (z == ALL_Z) { // cube
         if (_cube_basic_stats.count(stokes)) {
@@ -791,6 +819,9 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
 
         // cache results
         _image_basic_stats[cache_key] = stats;
+        if (channel_data) {
+            *channel_data = channel;
+        }
         return true;
     }
     return false;
@@ -827,7 +858,8 @@ bool Frame::GetCachedCubeHistogram(int stokes, int num_bins, const HistogramBoun
     return false;
 }
 
-bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist) {
+bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
+    SharedAlignedDataPtr<float> channel) {
     // Calculate histogram for given parameters, return results
     if ((region_id > IMAGE_REGION_ID) || (region_id < CUBE_REGION_ID)) { // does not handle other regions
         return false;
@@ -841,7 +873,9 @@ bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, c
         num_bins = AutoBinSize();
     }
 
-    auto channel = GetChannel(z, stokes);
+    if (!channel) {
+        channel = GetChannel(z, stokes);
+    }
     if (!channel) {
         return false;
     }
@@ -894,12 +928,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false; // not requested
     }
 
-    int z(CurrentZ()); // Use current channel
+    const auto [z, current_stokes] = CurrentChannel();
 
     for (auto stats_config : _image_required_stats) {
         // Get stokes index
         int stokes;
-        if (!GetStokesTypeIndex(stats_config.coordinate(), stokes)) {
+        if (!GetStokesTypeIndex(stats_config.coordinate(), stokes, current_stokes)) {
             continue;
         }
 
@@ -1034,7 +1068,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
     for (auto& config : configs) {
         // Get stokes
         int stokes;
-        if (!GetStokesTypeIndex(config.coordinate(), stokes)) {
+        if (!GetStokesTypeIndex(config.coordinate(), stokes, current_stokes)) {
             continue;
         }
         stokes_configs[stokes].push_back(config);
@@ -1326,6 +1360,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     std::shared_lock lock(GetActiveTaskMutex());
 
     PointXy start_cursor = Cursor(); // if cursor changes, cancel profiles
+    const int current_stokes = CurrentStokes();
 
     Timer t;
     std::vector<SpectralConfig> current_configs;
@@ -1351,7 +1386,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
         // Send spectral profile data if cursor inside image
         if (start_cursor.InImage(_dims.width, _dims.height)) {
             int stokes;
-            if (!GetStokesTypeIndex(coordinate, stokes)) {
+            if (!GetStokesTypeIndex(coordinate, stokes, current_stokes)) {
                 continue;
             }
 
@@ -1360,7 +1395,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
             if (!Stokes::IsComputed(stokes) &&
                 _loader->GetCursorSpectralData(spectral_data, stokes, (start_cursor.x + 0.5), xy_count, (start_cursor.y + 0.5), xy_count)) {
                 // Send final profile message with loader data
-                auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
+                auto profile_message = Message::SpectralProfileData(current_stokes, 1.0);
                 Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
 
                 cb(profile_message);
@@ -1439,7 +1474,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
                     if (progress >= 1.0) {
                         // send final profile message
-                        auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
+                        auto profile_message = Message::SpectralProfileData(current_stokes, 1.0);
                         Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
 
                         cb(profile_message);
@@ -1447,7 +1482,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                         // reset profile timer and send partial profile message
                         t_start_profile = t_end_slice;
 
-                        auto profile_message = Message::SpectralProfileData(CurrentStokes(), progress);
+                        auto profile_message = Message::SpectralProfileData(current_stokes, progress);
                         Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
 
                         cb(profile_message);
@@ -1522,10 +1557,13 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
         // Slice cached image data using LCRegion bounding box
         casacore::Slicer bounding_box = stokes_region.image_region.asLCRegion().boundingBox();
         StokesSlicer stokes_slicer(stokes_region.stokes_source, bounding_box);
-        data.resize(bounding_box.length().product());
 
         // Only trying the cache here, because the next section handles the loader
-        if (_image_cache->GetSlice(stokes_slicer, data.data())) {
+        auto& source = stokes_region.stokes_source;
+        if (source.z_range.from == source.z_range.to && _image_cache->HasChannel(source.z_range.from, source.stokes)) {
+            data.resize(bounding_box.length().product());
+        }
+        if (!data.empty() && _image_cache->GetSlice(stokes_slicer, data.data())) {
             // Next get the LCRegion as a mask (LCRegion is a Lattice<bool>)
             casacore::Array<bool> tmpmask = stokes_region.image_region.asLCRegion().get();
             region_mask = tmpmask.tovector();
@@ -1645,7 +1683,14 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {
     std::shared_lock lock(GetActiveTaskMutex());
-    _moment_generator.reset(new MomentGenerator(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source)));
+    auto image = _loader->GetStokesImage(stokes_region.stokes_source);
+    if (!image) {
+        moment_response.set_success(false);
+        moment_response.set_message("Cannot open the image");
+        return false;
+    }
+    _moment_generator.reset(new MomentGenerator(GetFileName(), image));
+    image.reset();
     _loader->CloseImageIfUpdated();
 
     if (region_state.control_points.empty()) {
@@ -1664,7 +1709,7 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
         // TODO in future we should refactor this component, and pass in the loader instead
         auto ulock = _loader->GetImageLock();
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
-            moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
+            moment_request, moment_response, collapse_results, region_state, GetStokesType(stokes_region.stokes_source.stokes));
         ulock.unlock();
     }
 
@@ -1684,7 +1729,10 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
     }
 
     bool success = false;
-    const auto current = CurrentChannel();
+    auto current = CurrentChannel();
+    if (stokes_region) {
+        current = {stokes_region->stokes_source.z_range.from, stokes_region->stokes_source.stokes};
+    }
 
     if (_image_fitter) {
         std::vector<CARTA::Beam> beams;
@@ -2210,12 +2258,12 @@ casacore::Slicer Frame::GetExportRegionSlicer(const CARTA::SaveFile& save_file_m
     return casacore::Slicer(start, end, stride, casacore::Slicer::endIsLast);
 }
 
-bool Frame::GetStokesTypeIndex(const string& coordinate, int& stokes_index) {
+bool Frame::GetStokesTypeIndex(const string& coordinate, int& stokes_index, std::optional<int> current_stokes) {
     // Coordinate could be profile (x, y, z), stokes string (I, Q, U), or combination (Ix, Qy).
     // Returns stokes axis index for coordinate or computed stokes, and whether this index exists or can be computed.
     if (coordinate.empty() || coordinate == 'x' || coordinate == 'y' || coordinate == 'z') {
         // Profile only or blank; use current Stokes
-        stokes_index = CurrentStokes();
+        stokes_index = current_stokes.value_or(CurrentStokes());
         return true;
     }
 

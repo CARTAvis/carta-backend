@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -48,8 +49,11 @@ public:
         return _channel_map_z;
     }
 
+    bool GetCachedSlice(const StokesSlicer& stokes_slicer, float* data) {
+        return _image_cache->GetSlice(stokes_slicer, data);
+    }
+
     using Frame::GetChannel;
-    using Frame::GetSlice;
 
     bool InterruptLocksAreFree() {
         std::unique_lock<std::mutex> x_lock(_ignore_interrupt_X_mutex, std::try_to_lock);
@@ -68,6 +72,24 @@ public:
 
     int Depth() {
         return _frames.at(FILE_ID)->Depth();
+    }
+
+    std::shared_ptr<Frame> GetFrame() {
+        return _frames.at(FILE_ID);
+    }
+
+    // Return the Stokes of each message
+    std::set<int> RequestContours() {
+        SendContourData(FILE_ID);
+        std::set<int> stokes;
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::CONTOUR_IMAGE_DATA) {
+                stokes.insert(Message::DecodeMessage<CARTA::ContourImageData>(view).stokes());
+            }
+        }
+        return stokes;
     }
 
     std::vector<CARTA::MomentResponse> RequestMoment(int region_id, int z_min, int z_max) {
@@ -155,6 +177,12 @@ public:
         return path;
     }
 
+    // Run for one second, or longer on a slow machine that has not done everything yet
+    static bool KeepRunning(std::chrono::steady_clock::time_point start, bool all_done) {
+        auto elapsed = std::chrono::steady_clock::now() - start;
+        return elapsed < std::chrono::seconds(1) || (!all_done && elapsed < std::chrono::seconds(30));
+    }
+
     // Each message must have the data of the channel that it names
     static void ChangeChannelDuringCursorRequests(const fs::path& image_path, DataReader& reader, bool contours) {
         CacheTestFrame frame(FileLoader::GetLoader(image_path));
@@ -170,8 +198,10 @@ public:
             profiles.push_back(reader.ReadProfileX(y, z));
         }
 
+        const auto start = std::chrono::steady_clock::now();
         std::atomic<bool> stop(false);
-        std::atomic<int> num_messages(0), num_failed(0), num_wrong(0);
+        std::atomic<int> num_failed(0), num_wrong(0);
+        std::vector<std::atomic<bool>> seen(depth);
         std::vector<std::thread> threads;
         for (int i = 0; i < 4; ++i) {
             threads.emplace_back([&]() {
@@ -182,7 +212,7 @@ public:
                     std::vector<CARTA::SpatialProfileData> messages;
                     num_failed += !frame.FillSpatialProfileData(point, {config}, messages);
                     for (auto& message : messages) {
-                        ++num_messages;
+                        seen[message.channel()] = true;
                         const auto& bytes = message.profiles(0).raw_values_fp32();
                         std::vector<float> profile(bytes.size() / sizeof(float));
                         std::memcpy(profile.data(), bytes.data(), bytes.size());
@@ -193,8 +223,8 @@ public:
             });
         }
 
-        auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-        for (int z = 0; std::chrono::steady_clock::now() < end; z = (z + 1) % depth) {
+        auto all_seen = [&]() { return std::all_of(seen.begin(), seen.end(), [](auto& z_seen) { return z_seen.load(); }); };
+        for (int z = 0; KeepRunning(start, all_seen()); z = (z + 1) % depth) {
             std::string message;
             frame.SetImageChannels(z, 0, message);
             std::this_thread::yield();
@@ -204,7 +234,7 @@ public:
             thread.join();
         }
 
-        EXPECT_GT(num_messages, 0);
+        EXPECT_TRUE(all_seen());
         EXPECT_EQ(num_failed, 0);
         EXPECT_EQ(num_wrong, 0);
     }
@@ -359,9 +389,9 @@ TEST_F(ImageCacheTest, ChannelMapFirstReadIsSlice) {
     FitsDataReader reader(path);
     auto frame = OpenIquvFrame(path);
     SetChannelMap(*frame, 2, {2});
-    auto slice = frame->GetSlice(frame->GetImageSlicer(AxisRange(3), AxisRange(4), AxisRange(2), 0));
-    ASSERT_NE(slice, nullptr);
-    EXPECT_EQ(slice[0], reader.ReadPointXY(3, 4, 2, 0));
+    float value;
+    ASSERT_TRUE(frame->GetCachedSlice(frame->GetImageSlicer(AxisRange(3), AxisRange(4), AxisRange(2), 0), &value));
+    EXPECT_EQ(value, reader.ReadPointXY(3, 4, 2, 0));
 }
 
 TEST_F(ImageCacheTest, ClosedChannelMapIsReleased) {
@@ -414,8 +444,13 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
             expected_channels[{z, stokes}] = reference_frame->ChannelData(z, stokes);
         }
 
+        const auto start = std::chrono::steady_clock::now();
         std::atomic<bool> stop(false);
-        std::atomic<int> num_requests(0), num_wrong(0);
+        std::atomic<int> num_wrong(0);
+        std::map<std::pair<int, int>, std::atomic<bool>> seen;
+        for (auto [z, stokes] : channels) {
+            seen[{z, stokes}] = false;
+        }
         std::vector<std::thread> threads;
         for (int i = 0; i < 4; ++i) {
             threads.emplace_back([&]() {
@@ -424,13 +459,13 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
                     std::vector<float> tile;
                     num_wrong += !frame->GetTile(z, stokes, {0, 0, 0}, tile) || !SameValues(tile, expected_tiles.at({z, stokes}));
                     num_wrong += !SameValues(frame->ChannelData(z, stokes), expected_channels.at({z, stokes}));
-                    ++num_requests;
+                    seen.at({z, stokes}) = true;
                 }
             });
         }
 
-        auto end = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-        for (int i = 0; std::chrono::steady_clock::now() < end; ++i) {
+        auto change_seen = [&]() { return std::count_if(seen.begin(), seen.end(), [](auto& entry) { return entry.second.load(); }) > 1; };
+        for (int i = 0; KeepRunning(start, change_seen()); ++i) {
             auto [z, stokes] = channels[(i * 5 + 1) % channels.size()];
             std::string message;
             frame->SetImageChannels(z, stokes, message);
@@ -443,7 +478,7 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
         for (auto& thread : threads) {
             thread.join();
         }
-        EXPECT_GT(num_requests, 0);
+        EXPECT_TRUE(change_seen());
         EXPECT_EQ(num_wrong, 0);
     }
 }
@@ -554,4 +589,80 @@ TEST_F(ImageCacheTest, SaveEverySecondStokes) {
     ASSERT_EQ(saved->NumStokes(), 2);
     EXPECT_TRUE(SameValues(saved->ChannelData(1, 0), frame->ChannelData(1, 0)));
     EXPECT_TRUE(SameValues(saved->ChannelData(1, 1), frame->ChannelData(1, 2)));
+}
+
+TEST_F(ImageCacheTest, FailedChannelChangeKeepsPreviousChannel) {
+    // The image has no Stokes Q and U
+    const int plinear = carta::Stokes::Get("Plinear");
+    CacheTestFrame frame(FileLoader::GetLoader(FitsImages() / "noise_3d.fits"));
+    ASSERT_TRUE(frame.IsValid());
+    auto expected = frame.ChannelData(0, 0);
+
+    for (int i = 0; i < 2; ++i) {
+        std::string message;
+        EXPECT_FALSE(frame.SetImageChannels(1, plinear, message));
+        EXPECT_FALSE(message.empty());
+        EXPECT_EQ(frame.CurrentZ(), 0);
+        EXPECT_EQ(frame.CurrentStokes(), 0);
+        EXPECT_TRUE(frame.IsCached(0, 0));
+        EXPECT_TRUE(SameValues(frame.ChannelData(0, 0), expected));
+    }
+}
+
+TEST_F(ImageCacheTest, ContoursHaveOneStokes) {
+    CacheTestSession session(TiledIquvImage());
+    auto frame = session.GetFrame();
+    CARTA::SetContourParameters parameters;
+    for (double level : {-1.0, -0.5, 0.0, 0.5, 1.0}) {
+        parameters.add_levels(level);
+    }
+    parameters.set_contour_chunk_size(2000);
+    parameters.set_smoothing_factor(1);
+    parameters.set_decimation_factor(4);
+    frame->SetContourParameters(parameters);
+
+    for (int i = 0; i < 20; ++i) {
+        std::string message;
+        frame->SetImageChannels(0, 0, message);
+        auto stokes = std::async(std::launch::async, [&]() { return session.RequestContours(); });
+        std::this_thread::sleep_for(std::chrono::milliseconds(1 + i % 8));
+        frame->SetImageChannels(0, 1, message);
+        ASSERT_EQ(stokes.get().size(), 1);
+    }
+}
+
+// The current Stokes of a profile without a Stokes name must belong to the same channel change as z
+TEST_F(ImageCacheTest, CursorDuringStokesChange) {
+    auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
+    const auto start = std::chrono::steady_clock::now();
+    std::atomic<bool> stop(false), seen_first(false), seen_second(false);
+    std::atomic<int> num_wrong(0);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&]() {
+            CARTA::SetSpatialRequirements_SpatialConfig config;
+            config.set_coordinate("x");
+            while (!stop) {
+                std::vector<CARTA::SpatialProfileData> messages;
+                frame->FillSpatialProfileData(PointXy(3, 4), {config}, messages);
+                for (auto& message : messages) {
+                    bool first(message.channel() == 0 && message.stokes() == 0), second(message.channel() == 1 && message.stokes() == 1);
+                    seen_first = seen_first || first;
+                    seen_second = seen_second || second;
+                    num_wrong += !first && !second;
+                }
+            }
+        });
+    }
+    for (int i = 0; KeepRunning(start, seen_first && seen_second); ++i) {
+        std::string message;
+        frame->SetImageChannels(i % 2, i % 2, message);
+        std::this_thread::yield();
+    }
+    stop = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    EXPECT_TRUE(seen_first && seen_second);
+    EXPECT_EQ(num_wrong, 0);
 }

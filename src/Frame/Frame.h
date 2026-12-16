@@ -14,6 +14,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 
@@ -139,17 +140,17 @@ public:
 
     // Functions used for smoothing and contouring
     bool SetContourParameters(const CARTA::SetContourParameters& message);
-    inline ContourSettings& GetContourParameters() {
-        return _contour_settings;
-    };
-    bool ContourImage(ContourCallback& partial_contour_callback, int z);
+    ContourSettings GetContourParameters();
+    bool ContourImage(ContourCallback& partial_contour_callback, int z, int stokes, const ContourSettings& settings);
 
     // Histograms: image and cube
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> region_histogram_callback, int region_id,
         int file_id, bool channel_changed);
-    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats);
-    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist);
+    // Also return the channel data in `channel_data`, if it was read
+    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data = nullptr);
+    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
+        SharedAlignedDataPtr<float> channel = nullptr);
     bool GetCubeHistogramConfig(HistogramConfig& config);
     void CacheCubeStats(int stokes, BasicStats<float>& stats);
     void CacheCubeHistogram(int stokes, Histogram& hist);
@@ -208,7 +209,7 @@ public:
     void SaveFile(const std::string& root_folder, const CARTA::SaveFile& save_file_msg, CARTA::SaveFileAck& save_file_ack,
         std::shared_ptr<Region> image_region);
 
-    bool GetStokesTypeIndex(const string& coordinate, int& stokes_index);
+    bool GetStokesTypeIndex(const string& coordinate, int& stokes_index, std::optional<int> current_stokes = std::nullopt);
     std::string GetStokesType(int stokes_index);
 
     std::shared_mutex& GetActiveTaskMutex();
@@ -288,7 +289,7 @@ protected:
     DimsInfo _dims;
     std::atomic<ImageChannel> _current_channel;
     std::set<int> _channel_map_z;
-    std::mutex _channel_mutex; // held while the current channel, the channel map or the cached channels change
+    std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;

@@ -1356,8 +1356,9 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     // Save frame pointer
     _frames[file_id] = frame;
 
-    AxisRange z_range(frame->CurrentZ());
-    int stokes_index = frame->CurrentStokes();
+    const auto current = frame->CurrentChannel();
+    AxisRange z_range(current.z);
+    int stokes_index = current.stokes;
     StokesSource stokes_source(stokes_index, z_range);
 
     auto region = GetRegion(region_id);

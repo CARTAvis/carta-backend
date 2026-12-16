@@ -696,12 +696,10 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return;
     }
 
-    int requested_z(z);
-    bool is_current_z(z == CURRENT_Z);
-    if (is_current_z) {
-        requested_z = _frames.at(file_id)->CurrentZ();
-    }
-    auto stokes = _frames.at(file_id)->CurrentStokes();
+    const auto current = _frames.at(file_id)->CurrentChannel();
+    const bool is_current_z(z == CURRENT_Z);
+    const int requested_z(is_current_z ? current.z : z);
+    const int stokes(current.stokes);
     auto sync_id = ++_sync_id;
 
     int num_tiles = message.tiles_size();
@@ -1973,25 +1971,25 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
         auto frame = _frames.at(file_id);
         const ContourSettings settings = frame->GetContourParameters();
         int num_levels = settings.levels.size();
-        int contour_channel = channel == CURRENT_Z ? frame->CurrentZ() : channel;
+        const auto current = frame->CurrentChannel();
+        const int contour_channel = channel == CURRENT_Z ? current.z : channel;
+        const int stokes = current.stokes;
 
         if (!num_levels) {
             if (ignore_empty) {
                 return false;
             } else {
                 auto empty_response =
-                    Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, frame->CurrentStokes(), 1.0);
+                    Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, 1.0);
                 SendFileEvent(file_id, CARTA::EventType::CONTOUR_IMAGE_DATA, 0, empty_response);
                 return true;
             }
         }
 
-        int64_t total_vertices = 0;
-
         auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
             // Currently only supports identical reference file IDs
             auto partial_response =
-                Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, frame->CurrentStokes(), progress);
+                Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
             std::vector<char> compression_buffer;
             const float pixel_rounding = std::max(1, std::min(32, settings.decimation));
 #if _DISABLE_CONTOUR_COMPRESSION_
@@ -2004,7 +2002,6 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             contour_set->set_level(level);
 
             const int N = vertices.size();
-            total_vertices += N;
 
             if (N) {
                 if (compression_level < 1) {
@@ -2032,7 +2029,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             SendFileEvent(partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, 0, partial_response, compression_level < 1);
         };
 
-        if (frame->ContourImage(callback, contour_channel)) {
+        if (frame->ContourImage(callback, contour_channel, stokes, settings)) {
             return true;
         }
         SendLogEvent("Error processing contours", {"contours"}, CARTA::ErrorSeverity::WARNING);

@@ -35,7 +35,13 @@ bool ChannelCache::Load(int z_index, int stokes_index) {
 
     // Do not overwrite data that a reader still holds
     if (!_image_data || _image_data.use_count() > 1) {
-        _image_data = MakeSharedAlignedDataPtr<float>(dims.xy_size);
+        _image_data.reset();
+        try {
+            _image_data = MakeSharedAlignedDataPtr<float>(dims.xy_size);
+        } catch (const std::bad_alloc&) {
+            spdlog::error("Not enough memory for the image cache.");
+            return false;
+        }
     }
     // See the last reads of a holder in another thread before overwriting the data, because use_count does not synchronize
     std::atomic_thread_fence(std::memory_order_acquire);
