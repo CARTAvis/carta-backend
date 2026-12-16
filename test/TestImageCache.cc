@@ -116,6 +116,17 @@ public:
         return path;
     }
 
+    static constexpr int NUM_READERS = 4;
+
+    // Wait until at least one request has started and finished since the call. Otherwise the readers may never get a lock.
+    static void WaitForRequest(const std::atomic<int>& num_finished) {
+        const int target = num_finished + NUM_READERS + 1;
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (num_finished < target && std::chrono::steady_clock::now() < end) {
+            std::this_thread::sleep_for(std::chrono::microseconds(20));
+        }
+    }
+
     // Each message must have the data of the channel that it names
     static void ChangeChannelDuringCursorRequests(const fs::path& image_path, DataReader& reader, bool contours) {
         CacheTestFrame frame(FileLoader::GetLoader(image_path));
@@ -136,9 +147,9 @@ public:
         }
 
         std::atomic<bool> stop(false);
-        std::atomic<int> num_messages(0), num_failed(0), num_wrong(0);
+        std::atomic<int> num_finished(0), num_messages(0), num_failed(0), num_wrong(0);
         std::vector<std::thread> threads;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < NUM_READERS; ++i) {
             threads.emplace_back([&]() {
                 CARTA::SetSpatialRequirements_SpatialConfig config;
                 config.set_coordinate("x");
@@ -154,6 +165,7 @@ public:
                         num_wrong += !SameValues({message.value()}, {values[message.channel()]});
                         num_wrong += !SameValues(profile, profiles[message.channel()]);
                     }
+                    ++num_finished;
                 }
             });
         }
@@ -162,7 +174,7 @@ public:
         for (int z = 0; std::chrono::steady_clock::now() < end; z = (z + 1) % depth) {
             std::string message;
             frame.SetImageChannels(z, 0, message);
-            std::this_thread::yield();
+            WaitForRequest(num_finished);
         }
         stop = true;
         for (auto& thread : threads) {
