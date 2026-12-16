@@ -48,8 +48,10 @@ private:
     std::unique_ptr<casacore::HDF5Lattice<float>> _swizzled_image;
     std::unordered_map<int, std::unique_ptr<casacore::HDF5Lattice<float>>> _mipmaps;
 
-    std::map<FileInfo::RegionStatsId, FileInfo::RegionSpectralStats> _region_stats;
-    std::mutex _region_stats_mutex; // protects _region_stats map and its accumulated stats; lock before the image mutex
+    // Each entry has its own mutex, held during reads. The map mutex is held only to find, add or remove an entry, so that
+    // RemoveRegionSpectralData does not wait for reads.
+    std::map<FileInfo::RegionStatsId, std::shared_ptr<FileInfo::RegionSpectralStats>> _region_stats;
+    std::mutex _region_stats_mutex;
 
     H5D_layout_t _layout;
 

@@ -8,6 +8,7 @@
 #define CARTA_SRC_IMAGEDATA_FILEINFO_H_
 
 #include <map>
+#include <mutex>
 #include <vector>
 
 #include <casacore/casa/Arrays/ArrayLogical.h>
@@ -47,11 +48,14 @@ struct RegionStatsId {
 };
 
 struct RegionSpectralStats {
+    // Not changed after construction
     casacore::IPosition origin;
     casacore::Array<casacore::Bool> mask; // shares the mask of the LCRegion
     AxisRange z_range;
+
+    std::mutex mutex; // protects the members below; lock before the image mutex
     std::map<CARTA::StatsType, std::vector<double>> stats;
-    volatile bool completed = false;
+    bool completed = false;
     size_t latest_x = 0;
 
     RegionSpectralStats() {}
@@ -69,7 +73,7 @@ struct RegionSpectralStats {
     }
 
     // Compares the mask too, because a region can change and keep its bounding box
-    bool IsValid(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range) {
+    bool IsValid(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range) const {
         if (!origin.isEqual(this->origin) || !(z_range == this->z_range) || !mask.shape().isEqual(this->mask.shape())) {
             return false;
         }

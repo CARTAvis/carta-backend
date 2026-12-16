@@ -545,6 +545,53 @@ TEST_F(RegionSpectralProfileTest, RemovedRegionReleasesHdf5Mask) {
     EXPECT_EQ(masks[2].nrefs(), 1);
 }
 
+// Removing a region runs on the main thread, so it must not wait until the loader has read data for another region
+TEST_F(RegionSpectralProfileTest, RemoveRegionDuringHdf5Read) {
+    // A mask that stops the loader during a read, until the test continues it
+    class BlockingMask : public casacore::ArrayLattice<casacore::Bool> {
+    public:
+        BlockingMask() : casacore::ArrayLattice<casacore::Bool>(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true)) {}
+        casacore::Bool getAt(const casacore::IPosition& where) const override {
+            if (!_is_reading.exchange(true)) {
+                _reading.set_value();
+                _continue_future.wait();
+            }
+            return casacore::ArrayLattice<casacore::Bool>::getAt(where);
+        }
+        mutable std::atomic<bool> _is_reading = false;
+        mutable std::promise<void> _reading;
+        std::promise<void> _continue;
+        std::shared_future<void> _continue_future = _continue.get_future().share();
+    };
+
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0"));
+    carta::RegionHandler region_handler;
+    std::vector<int> region_ids;
+    for (int i = 0; i < 2; ++i) {
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, {0, 0, 2, 0, 2, 2, 0, 2}, frame->CoordinateSystem(), false));
+        auto message = SetSpectralRequirements(0, region_id, "z");
+        ASSERT_TRUE(region_handler.SetSpectralRequirements(
+            region_id, 0, frame, {message.spectral_profiles().begin(), message.spectral_profiles().end()}));
+        region_ids.push_back(region_id);
+    }
+
+    BlockingMask mask;
+    auto read = std::async(std::launch::async, [&]() {
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        float progress(0.0);
+        return frame->GetLoaderSpectralData(region_ids[0], AxisRange(0, 4), 0, mask, casacore::IPosition(2, 0, 0), results, progress);
+    });
+    bool is_reading = mask._reading.get_future().wait_for(std::chrono::seconds(10)) == std::future_status::ready;
+    auto remove = std::async(std::launch::async, [&]() { region_handler.RemoveRegion(region_ids[1]); });
+    bool is_removed = remove.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+    mask._continue.set_value();
+
+    EXPECT_TRUE(is_reading);
+    EXPECT_TRUE(is_removed);
+    EXPECT_TRUE(read.get());
+}
+
 TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
     Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0");
     casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true));
@@ -601,8 +648,9 @@ TEST_F(RegionSpectralProfileTest, Hdf5ComputedStokesAfterOneStokes) {
     for (std::string computed : {"Ptotalz", "PFtotalz", "Plinearz", "PFlinearz", "Panglez"}) {
         auto expected = last_profile({computed});
         EXPECT_EQ(expected.size(), 5);
-        EXPECT_EQ(last_profile({"Qz", computed}), expected) << computed << " after Q";
-        EXPECT_EQ(last_profile({"Uz", computed}), expected) << computed << " after U";
+        for (std::string stokes : {"Qz", "Uz", "Vz"}) {
+            EXPECT_EQ(last_profile({stokes, computed}), expected) << computed << " after " << stokes;
+        }
     }
 }
 
