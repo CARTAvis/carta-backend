@@ -35,6 +35,10 @@ fs::path Issues(std::string issue);
 // arcsec square. Removes BMAJ, BMIN and BPA unless `keep_beam`. Returns the path of the copy.
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam = true);
 
+// Writes a 600x600 HDF5 image with 2 channels and Stokes I, Q, U and V to the generated folder. It is chunked, so the backend uses the
+// tile cache. It has no mipmaps. Pixel values are random, with a square of NaNs. Returns the path of the image.
+fs::path TiledIquvImage();
+
 // Pixel size of the copies made by CopyImageWithUnit, so that the pixel area is not 1 arcsec2
 constexpr double FLUX_TEST_PIXEL_ARCSEC = 2.0;
 

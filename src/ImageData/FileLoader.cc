@@ -423,7 +423,13 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     bool data_ok(false);
 
     // Get the opened casacore image or computed stokes image
-    auto image = GetStokesImage(stokes_source);
+    ImageRef image;
+    try {
+        image = GetStokesImage(stokes_source);
+    } catch (const casacore::AipsError& err) {
+        // The image may have been closed, and cannot be opened again
+        spdlog::error("Error opening image: {}", err.getMesg());
+    }
 
     if (!image) {
         return false;
@@ -976,11 +982,6 @@ bool FileLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
 }
 
 bool FileLoader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
-    // Must be implemented in subclasses
-    return false;
-}
-
-bool FileLoader::GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes) {
     // Must be implemented in subclasses
     return false;
 }

@@ -28,7 +28,6 @@ public:
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
     TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) override;
 
-    void PutTile(int z_index, int stokes_index, int mip, int x_min, int y_min, TilePtr tile) override;
 
 protected:
     // TODO refine capacities of individual caches
@@ -41,12 +40,8 @@ protected:
     // Full-resolution tiles for a single channel
     std::shared_ptr<TileCache> _main_cache;
 
-    // Downsampled tiles (computed Stokes only; enabled if image has computed Stokes)
-    std::shared_ptr<TileCache> _downsampled_cache;
-    bool _downsampled_cache_enabled;
-
     // Supplementary cache for channel map (enabled / disabled with channel map)
-    // Contains full-resolution tiles and downsampled tiles (computed Stokes only)
+    // Contains full-resolution tiles
     std::shared_ptr<TileCache> _supplementary_cache;
     bool _supp_cache_enabled;
     queuing_rw_mutex _supp_cache_mutex;

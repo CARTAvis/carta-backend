@@ -59,11 +59,6 @@ TilePtr TileCache::GetTile(Key key) {
     return nullptr;
 }
 
-void TileCache::PutTile(Key key, TilePtr tile) {
-    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
-    Insert(key, tile);
-}
-
 TilePtr TileCache::UnsafePeek(Key key) {
     // Assumes that the tile is in the cache
     return _map.find(key)->second->second;
@@ -114,12 +109,17 @@ bool TileCache::LoadChunk(Key key) {
     int chunk_x_min = (key.x_min / CHUNK_SIZE) * CHUNK_SIZE;
     int chunk_y_min = (key.y_min / CHUNK_SIZE) * CHUNK_SIZE;
 
-    int data_width;
-    int data_height;
+    auto dims = loader->GetDims();
+    int data_width = std::min(CHUNK_SIZE, (int)dims.width - chunk_x_min);
+    int data_height = std::min(CHUNK_SIZE, (int)dims.height - chunk_y_min);
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_x_min, chunk_y_min, key.z_index, key.stokes_index)) {
+    auto slicer = loader->GetImageSlicer(AxisRange(chunk_x_min, chunk_x_min + data_width - 1),
+        AxisRange(chunk_y_min, chunk_y_min + data_height - 1), AxisRange(key.z_index), key.stokes_index);
+    _chunk.resize(data_width * data_height);
+
+    if (!loader->GetSlice(slicer, _chunk.data())) {
         return false;
-    };
+    }
 
     // split the chunk into four tiles
     // TODO it should be possible to do this much more cleanly with a casacore slice -- but would it be faster?

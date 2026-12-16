@@ -461,41 +461,6 @@ bool Hdf5Loader::GetDownsampledRasterData(std::vector<float>& data, int z, int s
     return data_ok;
 }
 
-bool Hdf5Loader::GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes) {
-    bool data_ok(false);
-
-    data_width = std::min(CHUNK_SIZE, (int)_dims.width - min_x);
-    data_height = std::min(CHUNK_SIZE, (int)_dims.height - min_y);
-
-    StokesSource stokes_source(stokes, AxisRange(z), AxisRange(min_x, min_x + data_width - 1), AxisRange(min_y, min_y + data_height - 1));
-    if (!stokes_source.IsOriginalImage()) { // Reset the start position of the slicer as 0 for the computed stokes image
-        stokes = 0;
-        z = 0;
-        min_x = 0;
-        min_y = 0;
-    }
-
-    casacore::Slicer slicer;
-    if (_num_dims == 4) {
-        slicer = casacore::Slicer(casacore::IPosition(4, min_x, min_y, z, stokes), casacore::IPosition(4, data_width, data_height, 1, 1));
-    } else if (_num_dims == 3) {
-        slicer = casacore::Slicer(casacore::IPosition(3, min_x, min_y, z), casacore::IPosition(3, data_width, data_height, 1));
-    } else if (_num_dims == 2) {
-        slicer = casacore::Slicer(casacore::IPosition(2, min_x, min_y), casacore::IPosition(2, data_width, data_height));
-    }
-
-    data.resize(data_width * data_height);
-
-    try {
-        GetSlice(StokesSlicer(stokes_source, slicer), data.data());
-        data_ok = true;
-    } catch (casacore::AipsError& err) {
-        std::cerr << "Could not load image tile. AIPS ERROR: " << err.getMesg() << std::endl;
-    }
-
-    return data_ok;
-}
-
 bool Hdf5Loader::UseTileCache() const {
     return _layout == H5D_CHUNKED;
 }
