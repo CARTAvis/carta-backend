@@ -563,8 +563,8 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
             int64_t dest_height = _dims.height - (2 * kernel_width);
             std::unique_ptr<float[]> dest_array(new float[dest_width * dest_height]);
 
-            smooth_successful = GaussianSmooth(channel.get(), dest_array.get(), source_width, source_height, dest_width, dest_height,
-                _contour_settings.smoothing_factor);
+            smooth_successful = GaussianSmooth(
+                channel.get(), dest_array.get(), source_width, source_height, dest_width, dest_height, _contour_settings.smoothing_factor);
 
             // The data is no longer needed
             channel.reset();
