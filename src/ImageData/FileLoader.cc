@@ -351,60 +351,62 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
 
     // Slice x axis
     if (_axes.x >= 0) {
-        int start_x(x_range.from), end_x(x_range.to);
-
-        // Normalize x constants
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.x) = start_x;
-            end(_axes.x) = end_x;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.x) = 0;
-            end(_axes.x) = end_x - start_x;
-        }
+        start(_axes.x) = x_range.from;
+        end(_axes.x) = x_range.to;
     }
 
     // Slice y axis
     if (_axes.y >= 0) {
-        int start_y(y_range.from), end_y(y_range.to);
-
-        // Normalize y constants
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.y) = start_y;
-            end(_axes.y) = end_y;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.y) = 0;
-            end(_axes.y) = end_y - start_y;
-        }
+        start(_axes.y) = y_range.from;
+        end(_axes.y) = y_range.to;
     }
 
     // Slice z axis
     if (_axes.z >= 0) {
-        int start_z(z_range.from), end_z(z_range.to);
-
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.z) = start_z;
-            end(_axes.z) = end_z;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.z) = 0;
-            end(_axes.z) = end_z - start_z;
-        }
+        start(_axes.z) = z_range.from;
+        end(_axes.z) = z_range.to;
     }
 
     // Slice stokes axis
     if (_axes.stokes >= 0) {
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.stokes) = stokes;
-            end(_axes.stokes) = stokes;
-        } else {
-            // Reset the slice cut for the computed stokes image
-            start(_axes.stokes) = 0;
-            end(_axes.stokes) = 0;
-        }
+        start(_axes.stokes) = stokes;
+        end(_axes.stokes) = stokes;
     }
 
     // slicer for image data
     casacore::Slicer section(start, end, casacore::Slicer::endIsLast);
     return StokesSlicer(stokes_source, section);
+}
+
+casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) {
+    auto source = stokes_slicer.stokes_source;
+    auto start = stokes_slicer.slicer.start();
+    auto end = stokes_slicer.slicer.end();
+
+    // Adjust slicer for image computed from this Stokes source
+    if (!source.IsOriginalImage()) {
+        if (_axes.x >= 0) {
+            start(_axes.x) = 0;
+            end(_axes.x) = source.x_range.to - source.x_range.from;
+        }
+
+        if (_axes.y >= 0) {
+            start(_axes.y) = 0;
+            end(_axes.y) = source.y_range.to - source.y_range.from;
+        }
+
+        if (_axes.z >= 0) {
+            start(_axes.z) = 0;
+            end(_axes.z) = source.z_range.to - source.z_range.from;
+        }
+
+        if (_axes.stokes >= 0) {
+            start(_axes.stokes) = 0;
+            end(_axes.stokes) = 0;
+        }
+    }
+    casacore::Slicer new_slicer(start, end, casacore::Slicer::endIsLast);
+    return new_slicer;
 }
 
 bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* data) {
@@ -414,7 +416,7 @@ bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* da
 
 bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
-    casacore::Slicer slicer = stokes_slicer.slicer;
+    casacore::Slicer slicer = GetLoaderSlicer(stokes_slicer);
 
     casacore::Array<float> data_as_array(slicer.length(), data, casacore::StorageInitPolicy::SHARE);
 
@@ -515,7 +517,7 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
 
 bool FileLoader::GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
-    casacore::Slicer slicer = stokes_slicer.slicer;
+    casacore::Slicer slicer = GetLoaderSlicer(stokes_slicer);
 
     // Get the opened casacore image or computed stokes image
     auto image = GetStokesImage(stokes_source);

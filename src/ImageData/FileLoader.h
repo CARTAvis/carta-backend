@@ -97,6 +97,8 @@ public:
     // Slicer for main image or computed stokes image (to be refactored)
     StokesSlicer GetImageSlicer(const AxisRange& z_range, int stokes);
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
+    // Adjust slicer for original or computed image
+    casacore::Slicer GetLoaderSlicer(const StokesSlicer& stokes_slicer);
 
     // Create a slicer for a single channel for this z and Stokes; assume data is allocated; forward to GetSlice
     bool GetChannel(const int z_index, const int stokes_index, float* data);

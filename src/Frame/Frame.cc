@@ -210,6 +210,10 @@ StokesSlicer Frame::GetImageSlicer(const AxisRange& x_range, const AxisRange& y_
     return _loader->GetImageSlicer(x_range, y_range, z_range, stokes);
 }
 
+casacore::Slicer Frame::GetLoaderSlicer(const StokesSlicer& stokes_slicer) {
+    return _loader->GetLoaderSlicer(stokes_slicer);
+}
+
 bool Frame::CheckZ(int z) {
     return ((z >= 0) && (z < Depth()));
 }

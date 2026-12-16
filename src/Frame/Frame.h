@@ -145,6 +145,7 @@ public:
     // Slicer to set z and stokes ranges with full xy plane: moved to the loader, but wrapped here because region code needs access
     StokesSlicer GetImageSlicer(const AxisRange& z_range, int stokes);
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
+    casacore::Slicer GetLoaderSlicer(const StokesSlicer& stokes_slicer);
 
     // Image view for z index
     inline void SetAnimationViewSettings(const CARTA::AddRequiredTiles& required_animation_tiles) {
