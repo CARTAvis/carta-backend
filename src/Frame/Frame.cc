@@ -1472,7 +1472,7 @@ bool Frame::GetImageRegion(int file_id, const AxisRange& z_range, int stokes, St
     try {
         StokesSlicer stokes_slicer = GetImageSlicer(z_range, stokes);
         stokes_region.stokes_source = stokes_slicer.stokes_source;
-        casacore::LCSlicer lcslicer(stokes_slicer.slicer);
+        casacore::LCSlicer lcslicer(GetLoaderSlicer(stokes_slicer));
         casacore::ImageRegion image_region(lcslicer);
         stokes_region.image_region = image_region;
         return true;
