@@ -12,12 +12,11 @@ permissions:
 jobs:
   icd:
     name: ICD-RxJS tests
-    uses: ./.github/workflows/icd_run.yml
+    uses: CARTAvis/ICD-RxJS/.github/workflows/icd_run.yml@dev
     with:
       carta_backend_branch: ${{ github.ref_name }}
       icd_rxjs_ref: dev
       stages: all
-      platforms: all
 
   notify-email:
     name: Send email on failure
