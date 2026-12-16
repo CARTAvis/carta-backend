@@ -27,15 +27,10 @@ bool ChannelCache::Load(int z_index, int stokes_index) {
 
     Timer t;
 
-    _valid = false;
-    _z_index = z_index;
-    _stokes_index = stokes_index;
-
     auto dims = loader->GetDims();
 
     // Do not overwrite data that a reader still holds
     if (!_image_data || _image_data.use_count() > 1) {
-        _image_data.reset();
         try {
             _image_data = MakeSharedAlignedDataPtr<float>(dims.xy_size);
         } catch (const std::bad_alloc&) {
@@ -43,6 +38,11 @@ bool ChannelCache::Load(int z_index, int stokes_index) {
             return false;
         }
     }
+
+    _valid = false;
+    _z_index = z_index;
+    _stokes_index = stokes_index;
+
     // See the last reads of a holder in another thread before overwriting the data, because use_count does not synchronize
     std::atomic_thread_fence(std::memory_order_acquire);
 
@@ -110,7 +110,7 @@ bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
         slicer_end(axes.stokes) = 0;
     }
 
-    casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
+    casacore::Slicer cache_slicer(slicer_start, slicer_end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
 
     // Wrap destination buffer in an array
     casacore::Array<float> data_as_array(cache_slicer.length(), data, casacore::StorageInitPolicy::SHARE);

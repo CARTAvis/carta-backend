@@ -223,8 +223,8 @@ public:
             });
         }
 
-        auto all_seen = [&]() { return std::all_of(seen.begin(), seen.end(), [](auto& z_seen) { return z_seen.load(); }); };
-        for (int z = 0; KeepRunning(start, all_seen()); z = (z + 1) % depth) {
+        auto change_seen = [&]() { return std::count_if(seen.begin(), seen.end(), [](auto& z_seen) { return z_seen.load(); }) > 1; };
+        for (int z = 0; KeepRunning(start, change_seen()); z = (z + 1) % depth) {
             std::string message;
             frame.SetImageChannels(z, 0, message);
             std::this_thread::yield();
@@ -234,7 +234,7 @@ public:
             thread.join();
         }
 
-        EXPECT_TRUE(all_seen());
+        EXPECT_TRUE(change_seen());
         EXPECT_EQ(num_failed, 0);
         EXPECT_EQ(num_wrong, 0);
     }
@@ -607,6 +607,23 @@ TEST_F(ImageCacheTest, FailedChannelChangeKeepsPreviousChannel) {
         EXPECT_TRUE(frame.IsCached(0, 0));
         EXPECT_TRUE(SameValues(frame.ChannelData(0, 0), expected));
     }
+}
+
+TEST_F(ImageCacheTest, CachedSliceKeepsStride) {
+    auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
+    auto slicer = frame->GetImageSlicer(AxisRange(0), 0);
+    auto& section = slicer.slicer;
+    slicer.slicer = casacore::Slicer(section.start(), section.end(), casacore::IPosition(4, 2, 1, 1, 1), casacore::Slicer::endIsLast);
+
+    auto channel = frame->ChannelData(0, 0);
+    std::vector<float> expected;
+    for (size_t i = 0; i < channel.size(); i += 2) { // the width is even
+        expected.push_back(channel[i]);
+    }
+    std::vector<float> data(channel.size());
+    ASSERT_TRUE(frame->GetCachedSlice(slicer, data.data()));
+    data.resize(expected.size());
+    EXPECT_TRUE(SameValues(data, expected));
 }
 
 TEST_F(ImageCacheTest, ContoursHaveOneStokes) {

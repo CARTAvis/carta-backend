@@ -254,6 +254,12 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
         return false;
     }
 
+    int stokes_index;
+    if (Stokes::IsComputed(new_stokes) && !GetStokesTypeIndex(Stokes::Name(Stokes::Get(new_stokes)), stokes_index)) {
+        message = fmt::format("Stokes {} cannot be computed from this image", new_stokes);
+        return false;
+    }
+
     std::lock_guard<std::mutex> guard(_channel_mutex);
     _channel_map_z.clear();
 
@@ -1562,6 +1568,8 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
         auto& source = stokes_region.stokes_source;
         if (source.z_range.from == source.z_range.to && _image_cache->HasChannel(source.z_range.from, source.stokes)) {
             data.resize(bounding_box.length().product());
+        } else {
+            data.clear();
         }
         if (!data.empty() && _image_cache->GetSlice(stokes_slicer, data.data())) {
             // Next get the LCRegion as a mask (LCRegion is a Lattice<bool>)
