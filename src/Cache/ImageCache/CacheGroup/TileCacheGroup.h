@@ -28,7 +28,6 @@ public:
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
     TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) override;
 
-
 protected:
     // TODO refine capacities of individual caches
     int _starting_capacity;
