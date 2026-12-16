@@ -858,8 +858,8 @@ bool Frame::GetCachedCubeHistogram(int stokes, int num_bins, const HistogramBoun
     return false;
 }
 
-bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
-    SharedAlignedDataPtr<float> channel) {
+bool Frame::CalculateHistogram(
+    int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist, SharedAlignedDataPtr<float> channel) {
     // Calculate histogram for given parameters, return results
     if ((region_id > IMAGE_REGION_ID) || (region_id < CUBE_REGION_ID)) { // does not handle other regions
         return false;

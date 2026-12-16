@@ -1979,8 +1979,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             if (ignore_empty) {
                 return false;
             } else {
-                auto empty_response =
-                    Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, 1.0);
+                auto empty_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, 1.0);
                 SendFileEvent(file_id, CARTA::EventType::CONTOUR_IMAGE_DATA, 0, empty_response);
                 return true;
             }
@@ -1988,8 +1987,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
 
         auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
             // Currently only supports identical reference file IDs
-            auto partial_response =
-                Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
+            auto partial_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
             std::vector<char> compression_buffer;
             const float pixel_rounding = std::max(1, std::min(32, settings.decimation));
 #if _DISABLE_CONTOUR_COMPRESSION_
