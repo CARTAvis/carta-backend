@@ -510,7 +510,7 @@ bool Frame::GetRasterTileData(
     if (!loaded_data) {
         loaded_data = GetRasterData(z, *tile_data_ptr, bounds, mip, true);
 
-        if (loaded_data && mip > 1 && !Stokes::IsComputed(_stokes_index)) {
+        if (loaded_data && mip > 1 && Stokes::IsComputed(_stokes_index)) {
             // Try to save the downsampled computed Stokes tile in the cache
             _image_cache->PutTile(z, _stokes_index, mip, bounds.x_min(), bounds.y_min(), tile_data_ptr);
         }
