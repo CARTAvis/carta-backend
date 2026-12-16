@@ -163,7 +163,7 @@ public:
     }
 
     // Damage the first chunk of channel 0 in a copy of the tiled image, so that its checksum is wrong
-    static fs::path DamagedImage(hsize_t stokes) {
+    static fs::path DamagedImage(hsize_t stokes, haddr_t* damaged_address = nullptr) {
         auto path = TestRoot() / "data" / "generated" / fmt::format("damaged_chunk_{}.hdf5", stokes);
         fs::copy_file(TiledIquvImage(), path, fs::copy_options::overwrite_existing);
 
@@ -180,6 +180,9 @@ public:
         file.seekp(chunk_address);
         file.write("damaged", 7);
         EXPECT_TRUE(file.good());
+        if (damaged_address) {
+            *damaged_address = chunk_address;
+        }
         return path;
     }
 
@@ -714,4 +717,38 @@ TEST_F(ImageCacheTest, DeletedFileDoesNotThrow) {
     fs::remove(path);
     EXPECT_NO_THROW(frame.ChannelData(1, 0));
     EXPECT_NO_THROW(loader->CloseImageIfUpdated());
+}
+
+TEST_F(ImageCacheTest, FailedChannelLoadKeepsPreviousChannel) {
+    CacheTestFrame frame(FileLoader::GetLoader(DamagedImage(0)));
+    ASSERT_TRUE(frame.IsValid());
+    SetChannel(frame, 1, 0);
+    SetContours(frame, true); // the full channel is loaded when the channel is set
+    auto expected = frame.ChannelData(1, 0);
+
+    std::string message;
+    EXPECT_FALSE(frame.SetImageChannels(0, 0, message));
+    EXPECT_FALSE(message.empty());
+    EXPECT_EQ(frame.CurrentZ(), 1);
+    EXPECT_TRUE(frame.IsCached(1, 0));
+    EXPECT_TRUE(SameValues(frame.ChannelData(1, 0), expected));
+}
+
+TEST_F(ImageCacheTest, SameChannelIsLoadedAgainAfterFailure) {
+    haddr_t address;
+    auto path = DamagedImage(0, &address);
+    CacheTestFrame frame(FileLoader::GetLoader(path));
+    ASSERT_TRUE(frame.IsValid());
+    SetContours(frame, true);
+    ASSERT_FALSE(frame.IsCached(0, 0));
+
+    // Repair the file
+    std::vector<char> bytes(7);
+    std::ifstream(TiledIquvImage(), std::ios::binary).seekg(address).read(bytes.data(), bytes.size());
+    std::fstream(path, std::ios::in | std::ios::out | std::ios::binary).seekp(address).write(bytes.data(), bytes.size());
+
+    std::string message;
+    EXPECT_FALSE(frame.SetImageChannels(0, 0, message)); // the channel has not changed
+    EXPECT_TRUE(message.empty());
+    EXPECT_TRUE(frame.IsCached(0, 0));
 }

@@ -264,7 +264,8 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     _channel_map_z.clear();
 
     if (!ZStokesChanged(new_z, new_stokes)) {
-        _image_cache->DisableChannelMap();
+        // Disable the channel map, and load the channel if an earlier load failed
+        _image_cache->SetChannel(new_z, new_stokes);
         return false;
     }
 
@@ -273,7 +274,9 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     _current_channel = {new_z, new_stokes};
     if (!_image_cache->SetChannel(new_z, new_stokes)) {
         _current_channel = previous;
-        _image_cache->SetChannel(previous.z, previous.stokes);
+        if (!_image_cache->SetChannel(previous.z, previous.stokes)) {
+            spdlog::error("Cannot load the previous channel {} and Stokes {} again.", previous.z, previous.stokes);
+        }
         message = fmt::format("Cannot load channel {} and Stokes {}", new_z, new_stokes);
         return false;
     }

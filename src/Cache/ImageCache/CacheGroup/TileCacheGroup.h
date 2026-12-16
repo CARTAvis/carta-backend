@@ -43,7 +43,7 @@ protected:
 
     bool _contours_enabled;
 
-    // Full-resolution tiles of the current channel
+    // Full-resolution tiles of the current channel, and of earlier channels until they are evicted
     TileCache _main_cache;
 
     // Full-resolution tiles of other channels, for the channel map. It has no capacity when the channel map is disabled.
