@@ -439,6 +439,17 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     return true;
 }
 
+void Hdf5Loader::RemoveRegionSpectralData(int region_id) {
+    std::lock_guard<std::mutex> region_stats_lock(_region_stats_mutex);
+    for (auto it = _region_stats.begin(); it != _region_stats.end();) {
+        if (region_id == ALL_REGIONS || it->first.region_id == region_id) {
+            it = _region_stats.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 bool Hdf5Loader::GetDownsampledRasterData(
     std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex) {
     if (!HasMip(mip)) {

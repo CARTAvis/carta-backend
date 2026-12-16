@@ -496,6 +496,55 @@ TEST_F(RegionSpectralProfileTest, RegionSpectralStatsMask) {
     EXPECT_FALSE(stats.IsValid(origin, other_mask, z_range));
 }
 
+// The loader keeps the mask of a region, which can be large, until the region is removed
+TEST_F(RegionSpectralProfileTest, RemovedRegionReleasesHdf5Mask) {
+    carta::RegionHandler region_handler;
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (int file_id : {0, 1}) {
+        frames.emplace_back(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0"));
+    }
+    auto csys = frames[0]->CoordinateSystem();
+
+    // Set a region with requirements in both images, and read its profiles with a mask that the test can check
+    auto add_region = [&](casacore::Array<casacore::Bool>& mask) {
+        int region_id(-1);
+        EXPECT_TRUE(SetRegion(region_handler, 0, region_id, {0, 0, 2, 0, 2, 2, 0, 2}, csys, false));
+        for (int file_id : {0, 1}) {
+            auto message = SetSpectralRequirements(file_id, region_id, "z");
+            EXPECT_TRUE(region_handler.SetSpectralRequirements(
+                region_id, file_id, frames[file_id], {message.spectral_profiles().begin(), message.spectral_profiles().end()}));
+            for (int stokes : {0, 1}) {
+                std::map<CARTA::StatsType, std::vector<double>> results;
+                float progress(0.0);
+                casacore::ArrayLattice<casacore::Bool> mask_lattice(mask);
+                EXPECT_TRUE(frames[file_id]->GetLoaderSpectralData(
+                    region_id, AxisRange(0, 4), stokes, mask_lattice, casacore::IPosition(2, 0, 0), results, progress));
+            }
+        }
+        return region_id;
+    };
+
+    std::vector<casacore::Array<casacore::Bool>> masks;
+    std::vector<int> region_ids;
+    for (int i = 0; i < 3; ++i) {
+        masks.emplace_back(casacore::IPosition(2, 3, 3), true);
+    }
+    for (auto& mask : masks) {
+        ASSERT_EQ(mask.nrefs(), 1);
+        region_ids.push_back(add_region(mask));
+        ASSERT_EQ(mask.nrefs(), 5); // the test, and two Stokes in two images
+    }
+
+    region_handler.RemoveRegion(region_ids[0]);
+    EXPECT_EQ(masks[0].nrefs(), 1);
+    EXPECT_EQ(masks[1].nrefs(), 5);
+    EXPECT_EQ(masks[2].nrefs(), 5);
+
+    region_handler.RemoveRegion(ALL_REGIONS);
+    EXPECT_EQ(masks[1].nrefs(), 1);
+    EXPECT_EQ(masks[2].nrefs(), 1);
+}
+
 TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
     Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0");
     casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true));

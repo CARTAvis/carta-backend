@@ -1785,6 +1785,10 @@ bool Frame::GetLoaderSpectralData(int region_id, const AxisRange& z_range, int s
     return _loader->GetRegionSpectralData(region_id, z_range, stokes, mask, origin, _image_mutex, results, progress);
 }
 
+void Frame::RemoveLoaderSpectralData(int region_id) {
+    _loader->RemoveRegionSpectralData(region_id);
+}
+
 bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {

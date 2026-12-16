@@ -115,6 +115,17 @@ void RegionHandler::RemoveRegion(int region_id) {
         region->WaitForTaskCancellation();
     }
 
+    // Remove the data that the loaders keep for the region(s), now that no task uses it and before the id can be used again
+    std::vector<std::shared_ptr<Frame>> frames;
+    std::unique_lock<std::mutex> frame_lock(_frame_mutex);
+    for (auto& frame : _frames) {
+        frames.push_back(frame.second);
+    }
+    frame_lock.unlock();
+    for (auto& frame : frames) {
+        frame->RemoveLoaderSpectralData(region_id);
+    }
+
     // Erase region(s)
     region_lock.lock();
     if (region_id == ALL_REGIONS) {
