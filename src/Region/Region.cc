@@ -32,13 +32,9 @@ bool Region::UpdateRegion(const RegionState& new_state) {
         auto state = GetRegionState();
         _region_changed = (state.RegionChanged(new_state));
 
-        // set new region state
-        {
-            std::lock_guard<std::mutex> guard(_region_state_mutex);
-            _region_state = new_state;
-        }
-
-        // Reset after setting new state, so anything cached after the reset is for the new state
+        // Set new region state and reset the caches at once, so no thread gets the new state and then an old LCRegion
+        std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
+        _region_state = new_state;
         if (_region_changed) {
             ResetRegionCache();
         }
@@ -50,17 +46,10 @@ bool Region::UpdateRegion(const RegionState& new_state) {
 }
 
 void Region::ResetRegionCache() {
-    // Invalid when region changes
-    {
-        std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        _lcregion.reset();
-        _lcregion_set = false;
-        ++_lcregion_version;
-    }
-    {
-        std::lock_guard<std::mutex> guard(_region_converter_mutex);
-        _region_converter.reset();
-    }
+    _lcregion.reset();
+    _lcregion_set = false;
+    ++_lcregion_version;
+    _region_converter.reset();
 }
 
 std::shared_ptr<RegionConverter> Region::GetRegionConverter() {
@@ -235,22 +224,15 @@ casacore::ArrayLattice<casacore::Bool> Region::GetImageRegionMask(int file_id) {
 }
 
 casacore::ArrayLattice<casacore::Bool> Region::GetLCRegionMask(const std::shared_ptr<casacore::LCRegion>& lcregion) {
-    casacore::ArrayLattice<casacore::Bool> mask;
-    if (lcregion) {
-        // LCRegion is an extension region or a fixed region, depending on whether image is reference or matched.
-        auto extended_region = dynamic_cast<casacore::LCExtension*>(lcregion.get());
-        if (extended_region) {
-            auto& fixed_region = static_cast<const casacore::LCRegionFixed&>(extended_region->region());
-            mask = fixed_region.getMask();
-        } else {
-            auto fixed_region = dynamic_cast<casacore::LCRegionFixed*>(lcregion.get());
-            if (fixed_region) {
-                mask = fixed_region->getMask();
-            }
-        }
+    // LCRegion is an extension region or a fixed region, depending on whether image is reference or matched.
+    // The returned lattice shares the mask of the LCRegion; assigning it to another lattice would copy the mask.
+    if (auto extended_region = dynamic_cast<casacore::LCExtension*>(lcregion.get())) {
+        return static_cast<const casacore::LCRegionFixed&>(extended_region->region()).getMask();
     }
-
-    return mask;
+    if (auto fixed_region = dynamic_cast<casacore::LCRegionFixed*>(lcregion.get())) {
+        return fixed_region->getMask();
+    }
+    return casacore::ArrayLattice<casacore::Bool>();
 }
 
 casacore::TableRecord Region::GetImageRegionRecord(

@@ -48,7 +48,7 @@ struct RegionStatsId {
 
 struct RegionSpectralStats {
     casacore::IPosition origin;
-    casacore::Array<casacore::Bool> mask;
+    casacore::Array<casacore::Bool> mask; // shares the mask of the LCRegion
     AxisRange z_range;
     std::map<CARTA::StatsType, std::vector<double>> stats;
     volatile bool completed = false;
@@ -57,7 +57,7 @@ struct RegionSpectralStats {
     RegionSpectralStats() {}
 
     RegionSpectralStats(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range)
-        : origin(origin), mask(mask.copy()), z_range(z_range) {
+        : origin(origin), mask(mask), z_range(z_range) {
         int num_channels(z_range.to - z_range.from + 1);
         std::vector<CARTA::StatsType> supported_stats = {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum,
             CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min,
@@ -70,8 +70,10 @@ struct RegionSpectralStats {
 
     // Compares the mask too, because a region can change and keep its bounding box
     bool IsValid(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range) {
-        return origin.isEqual(this->origin) && z_range == this->z_range && mask.shape().isEqual(this->mask.shape()) &&
-               casacore::allEQ(mask, this->mask);
+        if (!origin.isEqual(this->origin) || !(z_range == this->z_range) || !mask.shape().isEqual(this->mask.shape())) {
+            return false;
+        }
+        return mask.data() == this->mask.data() || casacore::allEQ(mask, this->mask); // usually the same mask
     }
     bool IsCompleted() {
         return completed;

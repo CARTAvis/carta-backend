@@ -432,6 +432,21 @@ TEST_F(RegionSpectralProfileTest, NewRegionWithSameBoundingBox) {
     }
 }
 
+TEST_F(RegionSpectralProfileTest, RegionSpectralStatsMask) {
+    const casacore::IPosition origin(2, 0, 0);
+    const AxisRange z_range(0, 4);
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 3, 3), true);
+    carta::FileInfo::RegionSpectralStats stats(origin, mask, z_range);
+    EXPECT_EQ(stats.mask.data(), mask.data()); // not a copy
+    EXPECT_TRUE(stats.IsValid(origin, mask, z_range));
+
+    auto other_mask = mask.copy();
+    EXPECT_TRUE(stats.IsValid(origin, other_mask, z_range));
+    EXPECT_FALSE(stats.IsValid(origin, other_mask, AxisRange(0, 3)));
+    other_mask(casacore::IPosition(2, 1, 1)) = false;
+    EXPECT_FALSE(stats.IsValid(origin, other_mask, z_range));
+}
+
 TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
     Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0");
     casacore::ArrayLattice<casacore::Bool> mask(casacore::Array<casacore::Bool>(casacore::IPosition(2, 3, 3), true));
@@ -518,12 +533,25 @@ TEST_F(RegionSpectralProfileTest, ChangeCursorRequirementsDuringProfile) {
         configs[i].add_stats_types(CARTA::StatsType::Sum);
     }
 
+    std::map<std::string, std::string> expected;
+    ASSERT_TRUE(frame.SetSpectralRequirements(CURSOR_REGION_ID, configs));
+    frame.FillSpectralProfileData(
+        [&](CARTA::SpectralProfileData data) { expected[data.profiles(0).coordinate()] = data.profiles(0).raw_values_fp32(); },
+        CURSOR_REGION_ID, false);
+    ASSERT_EQ(expected.size(), configs.size());
+
     std::atomic<bool> stop(false);
+    std::atomic<int> num_profiles(0), num_wrong(0);
     std::vector<std::thread> threads;
     for (int i = 0; i < 4; ++i) {
         threads.emplace_back([&]() {
             while (!stop) {
-                frame.FillSpectralProfileData([](CARTA::SpectralProfileData data) {}, CURSOR_REGION_ID, false);
+                frame.FillSpectralProfileData(
+                    [&](CARTA::SpectralProfileData data) {
+                        ++num_profiles;
+                        num_wrong += (data.profiles(0).raw_values_fp32() != expected.at(data.profiles(0).coordinate()));
+                    },
+                    CURSOR_REGION_ID, false);
             }
         });
     }
@@ -536,7 +564,8 @@ TEST_F(RegionSpectralProfileTest, ChangeCursorRequirementsDuringProfile) {
     for (auto& thread : threads) {
         thread.join();
     }
-    SUCCEED();
+    EXPECT_GT(num_profiles, 0);
+    EXPECT_EQ(num_wrong, 0);
 }
 
 TEST_F(RegionSpectralProfileTest, SecondRequestGetsPartialProfilesWhileFirstRuns) {
@@ -576,7 +605,7 @@ TEST_F(RegionSpectralProfileTest, SecondRequestGetsPartialProfilesWhileFirstRuns
             },
             region_id, file_id, true);
     });
-    first_partial.get_future().wait();
+    EXPECT_EQ(first_partial.get_future().wait_for(std::chrono::seconds(20)), std::future_status::ready);
 
     bool second_has_partial(false);
     region_handler.FillSpectralProfileData(

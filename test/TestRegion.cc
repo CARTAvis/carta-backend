@@ -178,12 +178,13 @@ TEST_F(RegionTest, ChangeRotationDuringLCRegion) {
     auto unrotated_shape = get_shape(region), rotated_shape = get_shape(rotated_region);
 
     std::atomic<bool> stop(false);
-    std::atomic<int> num_wrong(0);
+    std::atomic<int> num_shapes(0), num_wrong(0);
     std::vector<std::thread> threads;
     for (int i = 0; i < 4; ++i) {
         threads.emplace_back([&]() {
             while (!stop) {
                 auto shape = get_shape(region);
+                ++num_shapes;
                 num_wrong += !shape.isEqual(unrotated_shape) && !shape.isEqual(rotated_shape);
             }
         });
@@ -197,7 +198,80 @@ TEST_F(RegionTest, ChangeRotationDuringLCRegion) {
     for (auto& thread : threads) {
         thread.join();
     }
+    EXPECT_GT(num_shapes, 0);
     EXPECT_EQ(num_wrong, 0);
+}
+
+TEST_F(RegionTest, LCRegionIsNotOlderThanRegionState) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "500x500.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+
+    for (int file_id : {0, 1}) { // reference image and matched image
+        // Regions only grow, so the LCRegion must not be smaller than the state before it
+        auto region_state = [](float width) {
+            return RegionState(0, CARTA::RegionType::RECTANGLE, {Message::Point(250, 250), Message::Point(width, 2)}, 0.0);
+        };
+        std::atomic<int> num_old(0), num_lc_regions(0);
+        for (int i = 0; i < 20; ++i) {
+            carta::Region region(region_state(2), csys);
+            std::atomic<bool> stop(false);
+            std::thread reader([&]() {
+                while (!stop) {
+                    auto state = region.GetRegionState();
+                    auto lc_region = region.GetLCRegion(file_id, csys, image_shape);
+                    if (lc_region) {
+                        ++num_lc_regions;
+                        num_old += (lc_region->shape()(0) < state.control_points[1].x());
+                    }
+                }
+            });
+            for (int width = 4; width < 400; width += 2) {
+                region.UpdateRegion(region_state(width));
+                std::this_thread::sleep_for(std::chrono::microseconds(50));
+            }
+            stop = true;
+            reader.join();
+        }
+        EXPECT_GT(num_lc_regions, 0);
+        EXPECT_EQ(num_old, 0) << "file " << file_id;
+    }
+}
+
+TEST_F(RegionTest, ImportSeveralRegionsInSeveralThreads) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    carta::RegionHandler region_handler;
+    constexpr int num_threads(4), num_imports(50);
+
+    // Each thread imports boxes of its own width. One region is invalid, because its width is not a number.
+    std::vector<std::map<int, CARTA::RegionInfo>> imported(num_threads);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < num_threads; ++i) {
+        threads.emplace_back([&, i]() {
+            std::string box = fmt::format("box(5,5,{},3)\n", i + 1);
+            for (int j = 0; j < num_imports; ++j) {
+                CARTA::ImportRegionAck import_ack;
+                region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + box + "box(5,5,nan,3)\n" + box, false, import_ack);
+                imported[i].insert(import_ack.regions().begin(), import_ack.regions().end());
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    std::set<int> region_ids;
+    for (int i = 0; i < num_threads; ++i) {
+        EXPECT_EQ(imported[i].size(), 2 * num_imports);
+        for (auto& [region_id, region_info] : imported[i]) {
+            region_ids.insert(region_id);
+            auto region = region_handler.GetRegion(region_id);
+            ASSERT_TRUE(region);
+            EXPECT_EQ(region->GetRegionState().control_points[1].x(), i + 1);
+            EXPECT_EQ(region_info.control_points(1).x(), i + 1);
+        }
+    }
+    EXPECT_EQ(region_ids.size(), 2 * num_threads * num_imports);
 }
 
 TEST_F(RegionTest, ImportRegionsWhileTemporaryRegionsChange) {

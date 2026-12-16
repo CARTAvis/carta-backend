@@ -89,7 +89,7 @@ private:
     bool PointsFinite(const std::vector<CARTA::Point>& points);
 
     // Cached LCRegion
-    void ResetRegionCache();
+    void ResetRegionCache(); // caller must hold _lcregion_mutex and _region_converter_mutex
     std::shared_ptr<casacore::LCRegion> GetCachedLCRegion(int file_id, const StokesSource& stokes_source);
 
     // Record in pixel coordinates from control points, for reference image
@@ -115,7 +115,7 @@ private:
     int _lcregion_version = 0;  // incremented when region changes
 
     // Converter to handle region applied to matched image
-    // Access only through GetRegionConverter() and ResetRegionCache(), which hold _region_converter_mutex
+    // Access only through GetRegionConverter() and ResetRegionCache(), with _region_converter_mutex held
     // shared_ptr so a caller keeps its converter alive if the cache is reset during a conversion
     std::shared_ptr<RegionConverter> _region_converter;
     std::mutex _region_converter_mutex;

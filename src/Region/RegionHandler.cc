@@ -184,25 +184,31 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
     // Set frame for region reference file
     SetFrame(file_id, frame);
 
-    // Set Region from RegionProperties; if successful, add RegionInfo to ack message
-    std::lock_guard<std::mutex> region_guard(_region_mutex);
-    int region_id = GetNextRegionId();
-    bool success(false);
-
+    // Create regions from RegionProperties, and keep the valid ones
+    std::vector<std::pair<std::shared_ptr<Region>, RegionProperties*>> valid_regions;
     for (auto& props : imported_regions) {
-        auto region = std::shared_ptr<Region>(new Region(props.state, csys));
-
-        if (region && region->IsValid()) {
-            _regions[region_id] = std::move(region);
-
-            Message::AddImportedRegion(
-                import_ack, region_id, props.state.type, props.state.control_points, props.state.rotation, props.style);
-            region_id += 1;
-
-            success = true; // if any regions were set
+        auto region = std::make_shared<Region>(props.state, csys);
+        if (region->IsValid()) {
+            valid_regions.emplace_back(region, &props);
         }
     }
-    import_ack.set_success(success);
+
+    // Assign ids and set all regions under one lock, so no other thread takes the same ids
+    std::unique_lock<std::mutex> region_lock(_region_mutex);
+    const int first_region_id = GetNextRegionId();
+    int region_id(first_region_id);
+    for (auto& [region, _] : valid_regions) {
+        _regions[region_id++] = region;
+    }
+    region_lock.unlock();
+
+    // Add RegionInfo to ack message
+    region_id = first_region_id;
+    for (auto& [_, props] : valid_regions) {
+        Message::AddImportedRegion(
+            import_ack, region_id++, props->state.type, props->state.control_points, props->state.rotation, props->style);
+    }
+    import_ack.set_success(!valid_regions.empty());
 }
 
 // Style strings go into region file lines, where a control character starts a new line and a ; starts a new DS9 region
