@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -32,6 +33,17 @@ public:
         bool ok = GetRasterTileData(z, stokes, tile_data, tile, width, height, error);
         data = *tile_data;
         return ok;
+    }
+
+    std::vector<float> ChannelData(int z, int stokes) {
+        std::vector<float> data(_dims.xy_size);
+        return _loader->GetChannel(z, stokes, data.data()) ? data : std::vector<float>();
+    }
+
+    bool InterruptLocksAreFree() {
+        std::unique_lock<std::mutex> x_lock(_ignore_interrupt_X_mutex, std::try_to_lock);
+        std::unique_lock<std::mutex> y_lock(_ignore_interrupt_Y_mutex, std::try_to_lock);
+        return x_lock && y_lock;
     }
 };
 
@@ -75,6 +87,27 @@ public:
     static bool SameValues(const std::vector<float>& a, const std::vector<float>& b) {
         return a.size() == b.size() &&
                std::equal(a.begin(), a.end(), b.begin(), [](float x, float y) { return (std::isnan(x) && std::isnan(y)) || x == y; });
+    }
+
+    // Damage the first chunk of channel 0 in a copy of the tiled image, so that its checksum is wrong
+    static fs::path DamagedImage(hsize_t stokes) {
+        auto path = TestRoot() / "data" / "generated" / fmt::format("damaged_chunk_{}.hdf5", stokes);
+        fs::copy_file(TiledIquvImage(), path, fs::copy_options::overwrite_existing);
+
+        haddr_t chunk_address(0);
+        {
+            H5::H5File file(path, H5F_ACC_RDONLY);
+            auto dataset = file.openDataSet("0/DATA");
+            hsize_t chunk_offset[] = {stokes, 0, 0, 0};
+            unsigned filter_mask;
+            hsize_t chunk_bytes;
+            EXPECT_GE(H5Dget_chunk_info_by_coord(dataset.getId(), chunk_offset, &filter_mask, &chunk_address, &chunk_bytes), 0);
+        }
+        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+        file.seekp(chunk_address);
+        file.write("damaged", 7);
+        EXPECT_TRUE(file.good());
+        return path;
     }
 
     // Each message must have the data of the channel that it names
@@ -185,25 +218,7 @@ TEST_F(ImageCacheTest, CompressedComputedStokesTileKeepsNans) {
 }
 
 TEST_F(ImageCacheTest, FailedTileReadIsNotCached) {
-    auto path = TestRoot() / "data" / "generated" / "damaged_chunk.hdf5";
-    fs::copy_file(TiledIquvImage(), path, fs::copy_options::overwrite_existing);
-
-    // Damage the first chunk of channel 0, so that its checksum is wrong
-    haddr_t chunk_address;
-    {
-        H5::H5File file(path, H5F_ACC_RDONLY);
-        auto dataset = file.openDataSet("0/DATA");
-        hsize_t chunk_offset[] = {0, 0, 0, 0};
-        unsigned filter_mask;
-        hsize_t chunk_bytes;
-        ASSERT_GE(H5Dget_chunk_info_by_coord(dataset.getId(), chunk_offset, &filter_mask, &chunk_address, &chunk_bytes), 0);
-    }
-    {
-        std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
-        file.seekp(chunk_address);
-        file.write("damaged", 7);
-        ASSERT_TRUE(file.good());
-    }
+    auto path = DamagedImage(0);
 
     CacheTestFrame frame(FileLoader::GetLoader(path));
     ASSERT_TRUE(frame.IsValid());
@@ -246,4 +261,112 @@ TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
         EXPECT_TRUE(responses[0].success()) << responses[0].message();
         EXPECT_EQ(responses[0].open_file_acks_size(), 1);
     }
+}
+
+TEST_F(ImageCacheTest, TileOutsideImage) {
+    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
+    ASSERT_TRUE(frame.IsValid());
+    std::vector<float> data;
+    EXPECT_TRUE(frame.GetTile(0, 0, Tile{2, 2, 2}, data));
+    for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}, Tile{-1, 0, 2}}) {
+        EXPECT_FALSE(frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
+    }
+}
+
+TEST_F(ImageCacheTest, CursorSkipsStokesThatCannotBeRead) {
+    auto loader = FileLoader::GetLoader(DamagedImage(1));
+    loader->SetStokesCrval(1);
+    loader->SetStokesCrpix(1);
+    loader->SetStokesCdelt(1);
+    CacheTestFrame frame(loader);
+    ASSERT_TRUE(frame.IsValid());
+
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
+    configs[0].set_coordinate("Ix");
+    configs[1].set_coordinate("Qx");
+    PointXy point(3, 4);
+    std::vector<CARTA::SpatialProfileData> messages;
+    EXPECT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
+    ASSERT_EQ(messages.size(), 1);
+    EXPECT_EQ(messages[0].stokes(), 0);
+}
+
+TEST_F(ImageCacheTest, CursorMovesDuringProfile) {
+    CacheTestFrame frame(FileLoader::GetLoader(FitsImages() / "noise_3d.fits"));
+    ASSERT_TRUE(frame.IsValid());
+    frame.SetCursor(1, 2);
+
+    std::atomic<bool> stop(false);
+    std::thread mover([&]() {
+        while (!stop) {
+            frame.SetCursor(8, 7);
+            frame.SetCursor(1, 2);
+        }
+    });
+
+    int num_wrong(0);
+    for (int i = 0; i < 100000; ++i) {
+        std::vector<CARTA::SpatialProfileData> messages;
+        ASSERT_TRUE(frame.FillSpatialProfileData(messages));
+        std::pair<int, int> position(messages[0].x(), messages[0].y());
+        num_wrong += position != std::make_pair(1, 2) && position != std::make_pair(8, 7);
+    }
+    stop = true;
+    mover.join();
+    EXPECT_EQ(num_wrong, 0);
+}
+
+TEST_F(ImageCacheTest, ProfileReleasesInterruptLocks) {
+    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
+    ASSERT_TRUE(frame.IsValid());
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
+    configs[0].set_coordinate("x");
+    configs[1].set_coordinate("y");
+    PointXy point(3, 4);
+    std::vector<CARTA::SpatialProfileData> messages;
+    ASSERT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
+    std::thread([&]() { EXPECT_TRUE(frame.InterruptLocksAreFree()); }).join();
+}
+
+TEST_F(ImageCacheTest, CloseCheckDoesNotWaitForBusyImage) {
+    auto loader = FileLoader::GetLoader(FitsImages() / "noise_3d.fits");
+    CacheTestFrame frame(loader);
+    ASSERT_TRUE(frame.IsValid());
+
+    auto image_lock = loader->GetImageLock();
+    auto check = std::async(std::launch::async, [&]() {
+        frame.CloseCachedImage(loader->GetFileName());
+        loader->ImageUpdated();
+    });
+    EXPECT_EQ(check.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    image_lock.unlock();
+}
+
+TEST_F(ImageCacheTest, SaveEverySecondStokes) {
+    auto open_frame = [](const fs::path& path) { return std::make_unique<CacheTestFrame>(FileLoader::GetLoader(path)); };
+    auto frame = open_frame(FitsImages() / "noise_iquv.fits");
+    ASSERT_TRUE(frame->IsValid());
+
+    CARTA::SaveFile request;
+    request.set_output_file_directory("data/generated");
+    request.set_output_file_name("every_second_stokes.fits");
+    request.set_output_file_type(CARTA::FileType::FITS);
+    request.set_keep_degenerate(true);
+    request.set_overwrite(true);
+    request.set_rest_freq(NAN);
+    for (int channel : {0, (int)frame->Depth() - 1, 1}) {
+        request.add_channels(channel);
+    }
+    for (int stokes : {0, 2, 2}) {
+        request.add_stokes(stokes);
+    }
+    CARTA::SaveFileAck response;
+    frame->SaveFile(TestRoot().string(), request, response, nullptr);
+    ASSERT_TRUE(response.success()) << response.message();
+
+    auto saved = open_frame(TestRoot() / "data" / "generated" / "every_second_stokes.fits");
+    ASSERT_TRUE(saved->IsValid());
+    ASSERT_EQ(saved->NumStokes(), 2);
+    EXPECT_TRUE(SameValues(saved->ChannelData(1, 0), frame->ChannelData(1, 0)));
+    EXPECT_TRUE(SameValues(saved->ChannelData(1, 1), frame->ChannelData(1, 2)));
 }
