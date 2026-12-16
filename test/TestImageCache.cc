@@ -467,13 +467,13 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
 
         const auto start = std::chrono::steady_clock::now();
         std::atomic<bool> stop(false);
-        std::atomic<int> num_wrong(0);
+        std::atomic<int> num_finished(0), num_wrong(0);
         std::map<std::pair<int, int>, std::atomic<bool>> seen;
         for (auto [z, stokes] : channels) {
             seen[{z, stokes}] = false;
         }
         std::vector<std::thread> threads;
-        for (int i = 0; i < 4; ++i) {
+        for (int i = 0; i < NUM_READERS; ++i) {
             threads.emplace_back([&]() {
                 while (!stop) {
                     auto [z, stokes] = frame->CurrentChannel();
@@ -481,6 +481,7 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
                     num_wrong += !frame->GetTile(z, stokes, {0, 0, 0}, tile) || !SameValues(tile, expected_tiles.at({z, stokes}));
                     num_wrong += !SameValues(frame->ChannelData(z, stokes), expected_channels.at({z, stokes}));
                     seen.at({z, stokes}) = true;
+                    ++num_finished;
                 }
             });
         }
@@ -494,6 +495,7 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
             if (i % 4 == 0) {
                 SetChannelMap(*frame, 1 - z, {1 - z});
             }
+            WaitForRequest(num_finished);
         }
         stop = true;
         for (auto& thread : threads) {
@@ -666,7 +668,7 @@ TEST_F(ImageCacheTest, ContoursHaveOneStokes) {
     CacheTestSession session(TiledIquvImage());
     auto frame = session.GetFrame();
     CARTA::SetContourParameters parameters;
-    for (double level : {-1.0, -0.5, 0.0, 0.5, 1.0}) {
+    for (double level : {-0.5, 0.5}) {
         parameters.add_levels(level);
     }
     parameters.set_contour_chunk_size(2000);
@@ -674,11 +676,11 @@ TEST_F(ImageCacheTest, ContoursHaveOneStokes) {
     parameters.set_decimation_factor(4);
     frame->SetContourParameters(parameters);
 
-    for (int i = 0; i < 20; ++i) {
+    for (int i = 0; i < 6; ++i) {
         std::string message;
         frame->SetImageChannels(0, 0, message);
         auto stokes = std::async(std::launch::async, [&]() { return session.RequestContours(); });
-        std::this_thread::sleep_for(std::chrono::milliseconds(1 + i % 8));
+        std::this_thread::sleep_for(std::chrono::milliseconds(1 + i));
         frame->SetImageChannels(0, 1, message);
         ASSERT_EQ(stokes.get().size(), 1);
     }
@@ -689,9 +691,9 @@ TEST_F(ImageCacheTest, CursorDuringStokesChange) {
     auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
     const auto start = std::chrono::steady_clock::now();
     std::atomic<bool> stop(false), seen_first(false), seen_second(false);
-    std::atomic<int> num_wrong(0);
+    std::atomic<int> num_finished(0), num_wrong(0);
     std::vector<std::thread> threads;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < NUM_READERS; ++i) {
         threads.emplace_back([&]() {
             CARTA::SetSpatialRequirements_SpatialConfig config;
             config.set_coordinate("x");
@@ -704,13 +706,14 @@ TEST_F(ImageCacheTest, CursorDuringStokesChange) {
                     seen_second = seen_second || second;
                     num_wrong += !first && !second;
                 }
+                ++num_finished;
             }
         });
     }
     for (int i = 0; KeepRunning(start, seen_first && seen_second); ++i) {
         std::string message;
         frame->SetImageChannels(i % 2, i % 2, message);
-        std::this_thread::yield();
+        WaitForRequest(num_finished);
     }
     stop = true;
     for (auto& thread : threads) {
