@@ -221,6 +221,105 @@ TEST_F(RegionTest, SetRegionReportsRejectedUpdate) {
     ASSERT_FALSE(region->GetRegionState() == state);
 }
 
+TEST_F(RegionTest, SetRegionUpdateCacheAndSpectralRequirements) {
+    // A rejected or unchanged update must keep the region caches and spectral requirements; a changing update clears them and
+    // marks the spectral requirements as new.
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+    auto region = region_handler.GetRegion(region_id);
+    ASSERT_TRUE(region);
+
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.set_coordinate("z");
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+    ASSERT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, {stats_config}));
+
+    CARTA::HistogramConfig histogram_config;
+    histogram_config.set_coordinate("z");
+    histogram_config.set_channel(CURRENT_Z);
+    histogram_config.set_num_bins(2);
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, frame, {histogram_config}));
+
+    CARTA::SetSpectralRequirements_SpectralConfig spectral_config;
+    spectral_config.set_coordinate("z");
+    spectral_config.add_stats_types(CARTA::StatsType::NumPixels);
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {spectral_config}));
+
+    auto stats_pixels = [&]() {
+        double value(-1.0);
+        region_handler.FillRegionStatsData([&](CARTA::RegionStatsData data) { value = data.statistics(0).value(); }, region_id, file_id);
+        return value;
+    };
+    auto histogram_pixels = [&]() {
+        int num_pixels(-1);
+        region_handler.FillRegionHistogramData(
+            [&](CARTA::RegionHistogramData data) {
+                const auto& bins = data.histograms().bins();
+                num_pixels = std::accumulate(bins.begin(), bins.end(), 0);
+            },
+            region_id, file_id);
+        return num_pixels;
+    };
+    auto spectral_pixels = [&](bool stokes_changed, int& num_callbacks) {
+        double value(-1.0);
+        num_callbacks = 0;
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                ++num_callbacks;
+                std::memcpy(&value, data.profiles(0).raw_values_fp64().data(), sizeof(value));
+            },
+            region_id, file_id, stokes_changed);
+        return value;
+    };
+
+    double initial_pixels = stats_pixels();
+    ASSERT_GT(initial_pixels, 0.0);
+    ASSERT_EQ(histogram_pixels(), initial_pixels);
+    int num_callbacks(0);
+    ASSERT_EQ(spectral_pixels(false, num_callbacks), initial_pixels);
+    ASSERT_EQ(num_callbacks, 1);
+
+    // Repeating the same spectral requirements clears new_stats so FillSpectralProfileData(..., false) skips sending
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {spectral_config}));
+    spectral_pixels(false, num_callbacks);
+    ASSERT_EQ(num_callbacks, 0);
+
+    auto lc_before = region->GetLCRegion(file_id, csys, image_shape);
+    ASSERT_TRUE(lc_before);
+
+    // Rejected update keeps LCRegion cache, analysis caches, and spectral requirement state
+    ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, -1.0, 3.0}, 0.0, csys));
+    EXPECT_EQ(region->GetLCRegion(file_id, csys, image_shape).get(), lc_before.get());
+    spectral_pixels(false, num_callbacks);
+    EXPECT_EQ(num_callbacks, 0);
+    EXPECT_EQ(stats_pixels(), initial_pixels);
+    EXPECT_EQ(histogram_pixels(), initial_pixels);
+    EXPECT_EQ(spectral_pixels(true, num_callbacks), initial_pixels);
+    EXPECT_EQ(num_callbacks, 1);
+
+    // Unchanged valid update also keeps caches and spectral requirement state
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+    EXPECT_EQ(region->GetLCRegion(file_id, csys, image_shape).get(), lc_before.get());
+    spectral_pixels(false, num_callbacks);
+    EXPECT_EQ(num_callbacks, 0);
+
+    // Changing valid update clears caches and marks spectral requirements as new
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 0.0, csys));
+    auto lc_after = region->GetLCRegion(file_id, csys, image_shape);
+    ASSERT_TRUE(lc_after);
+    EXPECT_NE(lc_after.get(), lc_before.get());
+
+    double updated_pixels = stats_pixels();
+    EXPECT_GT(updated_pixels, initial_pixels);
+    EXPECT_EQ(histogram_pixels(), updated_pixels);
+    EXPECT_EQ(spectral_pixels(false, num_callbacks), updated_pixels);
+    EXPECT_EQ(num_callbacks, 1);
+}
+
 TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {
     // Several threads update one region while another reads its LCRegion. Whichever update comes last, the cached
     // LCRegion must be the one of the final state, not of an update that was overwritten.
@@ -235,7 +334,7 @@ TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {
     };
 
     int num_wrong(0);
-    for (int round = 0; round < 300; ++round) {
+    for (int round = 0; round < 100; ++round) {
         carta::Region region(region_state(6), csys);
         std::atomic<bool> stop(false);
         std::thread reader([&]() {

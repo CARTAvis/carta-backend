@@ -35,7 +35,7 @@ bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
         if (changed) {
             ResetRegionCache();
         }
-    } // else keep existing state
+    }
 
     if (region_changed) {
         *region_changed = changed;

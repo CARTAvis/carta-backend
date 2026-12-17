@@ -102,7 +102,7 @@ private:
     std::mutex _region_state_mutex;
 
     // Region flags
-    const bool _valid; // RegionState set properly, at construction. An invalid update is rejected, so it never changes.
+    const bool _valid; // Set at construction. An invalid update is rejected.
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
