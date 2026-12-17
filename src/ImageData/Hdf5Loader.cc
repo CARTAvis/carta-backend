@@ -289,8 +289,12 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
     casacore::IPosition mask_shape(mask.shape());
     const auto& mask_array = mask.asArray();
+    std::shared_ptr<FileInfo::RegionSpectralStats> region_stats;
     std::unique_lock<std::mutex> map_lock(_region_stats_mutex);
-    auto region_stats = _region_stats[region_stats_id];
+    auto stats_it = _region_stats.find(region_stats_id);
+    if (stats_it != _region_stats.end()) {
+        region_stats = stats_it->second;
+    }
     map_lock.unlock();
     if (!region_stats || !region_stats->IsValid(origin, mask_array, z_range)) {
         auto new_stats = std::make_shared<FileInfo::RegionSpectralStats>(origin, mask_array, z_range);

@@ -67,8 +67,8 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
     bool valid_region(false);
 
     // Check for id > 0 so do not update temp region
-    if ((region_id > 0) && RegionSet(region_id)) {
-        auto region = GetRegion(region_id);
+    auto region = (region_id > 0) ? GetRegion(region_id) : nullptr;
+    if (region) {
         region->UpdateRegion(region_state);
         valid_region = region->IsValid();
 
@@ -86,8 +86,8 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
             region_id = GetNextTemporaryRegionId();
         }
 
-        auto region = std::shared_ptr<Region>(new Region(region_state, csys));
-        if (region && region->IsValid()) {
+        region = std::make_shared<Region>(region_state, csys);
+        if (region->IsValid()) {
             _regions[region_id] = std::move(region);
             valid_region = true;
         }
@@ -115,7 +115,8 @@ void RegionHandler::RemoveRegion(int region_id) {
         region->WaitForTaskCancellation();
     }
 
-    // Remove the data that the loaders keep for the region(s), now that no task uses it and before the id can be used again
+    // Remove the data of the region(s), now that no task uses it and before the id can be used again
+    RemoveRegionRequirementsCache(region_id);
     std::vector<std::shared_ptr<Frame>> frames;
     std::unique_lock<std::mutex> frame_lock(_frame_mutex);
     for (auto& frame : _frames) {
@@ -133,9 +134,6 @@ void RegionHandler::RemoveRegion(int region_id) {
     } else {
         _regions.erase(region_id);
     }
-    region_lock.unlock();
-
-    RemoveRegionRequirementsCache(region_id);
 }
 
 std::shared_ptr<Region> RegionHandler::GetRegion(int region_id) {
@@ -272,8 +270,8 @@ void RegionHandler::ExportRegion(int file_id, std::shared_ptr<Frame> frame, CART
     std::string export_errors; // for ack message
     for (auto& region_id_style : region_styles) {
         auto region_id = region_id_style.first;
-        if (RegionSet(region_id)) {
-            auto region = GetRegion(region_id);
+        auto region = GetRegion(region_id);
+        if (region) {
             auto region_style = region_id_style.second;
             CleanStyleText(region_style);
             if (!exporter->AddRegion(file_id, region, region_style, export_pixel_coords)) {

@@ -489,6 +489,42 @@ TEST_F(RegionTest, OpenAndCloseFilesWhileWorkersRun) {
     ASSERT_EQ(num_no_data, 0);
 }
 
+// PV images and PV previews use temporary regions, and can remove one while another gets the same id
+TEST_F(RegionTest, RemoveTemporaryRegionsInSeveralThreads) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+    const int file_id(0);
+    const std::vector<float> points = {5, 5, 4, 3};
+
+    std::atomic<bool> stop(false);
+    std::thread thread([&]() {
+        while (!stop) {
+            int region_id(TEMP_REGION_ID);
+            SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, points, 0, csys);
+            region_handler.RemoveRegion(region_id);
+        }
+    });
+
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::StatsType::Mean);
+    int num_no_profile(0);
+    for (int i = 0; i < 400; ++i) {
+        int region_id(TEMP_REGION_ID);
+        SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, points, 0, csys);
+        region_handler.SetSpectralRequirements(region_id, file_id, frame, {config});
+        bool has_profile(false);
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) { has_profile = (data.progress() == 1.0); }, region_id, file_id, false);
+        num_no_profile += !has_profile;
+        region_handler.RemoveRegion(region_id);
+    }
+    stop = true;
+    thread.join();
+    ASSERT_EQ(num_no_profile, 0);
+}
+
 // Both computed Stokes use the same computed image in the loader
 TEST_F(RegionTest, ComputedStokesStatisticsInSeveralThreads) {
     std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0"));
