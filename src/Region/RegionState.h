@@ -28,11 +28,11 @@ struct RegionState {
         : reference_file_id(ref_file_id_), type(type_), control_points(control_points_), rotation(rotation_) {}
 
     bool operator==(const RegionState& rhs) {
-        return (reference_file_id == rhs.reference_file_id) && (type == rhs.type) && !RegionChanged(rhs);
+        return (reference_file_id == rhs.reference_file_id) && !RegionChanged(rhs);
     }
 
     bool operator!=(const RegionState& rhs) {
-        return (reference_file_id != rhs.reference_file_id) || (type != rhs.type) || RegionChanged(rhs);
+        return (reference_file_id != rhs.reference_file_id) || RegionChanged(rhs);
     }
 
     bool RegionDefined() {
@@ -40,8 +40,8 @@ struct RegionState {
     }
 
     bool RegionChanged(const RegionState& rhs) {
-        // Ignores annotation params (for interrupting region calculations)
-        return (rotation != rhs.rotation) || PointsChanged(rhs);
+        // Ignores annotation params (for interrupting region calculations). A new type with the same points is a new shape.
+        return (type != rhs.type) || (rotation != rhs.rotation) || PointsChanged(rhs);
     }
     bool PointsChanged(const RegionState& rhs) {
         // Points must be same size, order, and value to be unchanged
