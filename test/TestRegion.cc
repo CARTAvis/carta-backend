@@ -66,7 +66,6 @@ TEST_F(RegionTest, TestSetUpdateRemoveRegion) {
     ASSERT_FALSE(region->IsPoint());
     ASSERT_FALSE(region->IsLineType());
     ASSERT_FALSE(region->IsAnnotation());
-    ASSERT_FALSE(region->RegionChanged());
     ASSERT_TRUE(region->IsConnected());
     ASSERT_EQ(region->CoordinateSystem(), csys);
     auto region_state = region->GetRegionState();
@@ -77,7 +76,6 @@ TEST_F(RegionTest, TestSetUpdateRemoveRegion) {
     ok = SetRegion(region_handler, file_id, region_id, region_type, points, rotation, csys);
     ASSERT_TRUE(ok);
     ASSERT_TRUE(region->IsValid());
-    ASSERT_TRUE(region->RegionChanged());
     auto new_region_state = region->GetRegionState();
     ASSERT_FALSE(region_state == new_region_state);
     ASSERT_TRUE(new_region_state.IsRotbox());
@@ -164,6 +162,78 @@ TEST_F(RegionTest, ConcurrentLCRegionWhileRegionChanges) {
         // Reset cache, so the next iteration creates the LCRegion
         ASSERT_TRUE(region.UpdateRegion(region_state(6)));
     }
+}
+
+TEST_F(RegionTest, UpdateRegionReportsWhetherRegionChanged) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto region_state = [](float width, float rotation = 0.0) {
+        return RegionState(0, CARTA::RegionType::RECTANGLE, {Message::Point(5, 5), Message::Point(width, 3)}, rotation);
+    };
+    carta::Region region(region_state(4), csys);
+    ASSERT_TRUE(region.IsValid());
+
+    bool changed(true);
+    ASSERT_TRUE(region.UpdateRegion(region_state(4), &changed)); // same state
+    ASSERT_FALSE(changed);
+    ASSERT_TRUE(region.UpdateRegion(region_state(6), &changed)); // new size
+    ASSERT_TRUE(changed);
+    ASSERT_TRUE(region.UpdateRegion(region_state(6, 30.0), &changed)); // new rotation
+    ASSERT_TRUE(changed);
+
+    // An invalid state (width not positive) is rejected: the old state is kept, and nothing changed
+    ASSERT_FALSE(region.UpdateRegion(region_state(-1), &changed));
+    ASSERT_FALSE(changed);
+    ASSERT_TRUE(region.IsValid());
+    ASSERT_TRUE(region.GetRegionState() == region_state(6, 30.0));
+
+    // The result is optional
+    ASSERT_TRUE(region.UpdateRegion(region_state(2)));
+}
+
+TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {
+    // Several threads update one region while another reads its LCRegion. Whichever update comes last, the cached
+    // LCRegion must be the one of the final state, not of an update that was overwritten.
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+    int file_id(0);
+
+    auto region_state = [&](float width) {
+        return RegionState(file_id, CARTA::RegionType::RECTANGLE, {Message::Point(5, 5), Message::Point(width, 3)}, 0.0);
+    };
+
+    int num_wrong(0);
+    for (int round = 0; round < 300; ++round) {
+        carta::Region region(region_state(6), csys);
+        std::atomic<bool> stop(false);
+        std::thread reader([&]() {
+            while (!stop) {
+                region.GetLCRegion(file_id, csys, image_shape);
+            }
+        });
+        std::vector<std::thread> writers;
+        for (float width : {2.0f, 4.0f}) {
+            writers.emplace_back([&, width]() {
+                for (int i = 0; i < 100; ++i) {
+                    region.UpdateRegion(region_state(width));
+                    std::this_thread::sleep_for(std::chrono::microseconds(20));
+                }
+            });
+        }
+        for (auto& writer : writers) {
+            writer.join();
+        }
+        stop = true;
+        reader.join();
+
+        auto final_width = region.GetRegionState().control_points[1].x();
+        auto lc_region = region.GetLCRegion(file_id, csys, image_shape);
+        ASSERT_TRUE(lc_region);
+        num_wrong += (lc_region->shape()(0) != final_width + 1);
+    }
+    EXPECT_EQ(num_wrong, 0);
 }
 
 TEST_F(RegionTest, ChangeRotationDuringLCRegion) {

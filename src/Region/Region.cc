@@ -16,32 +16,30 @@
 using namespace carta;
 
 Region::Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys)
-    : _coord_sys(csys), _valid(false), _region_changed(false), _lcregion_set(false), _region_state(state) {
-    _valid = CheckPoints(state.control_points, state.type);
-}
+    : _coord_sys(csys), _valid(CheckPoints(state.control_points, state.type)), _lcregion_set(false), _region_state(state) {}
 
 // *************************************************************************
 // Region settings
 
-bool Region::UpdateRegion(const RegionState& new_state) {
+bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
     // Update region from region state
     bool valid = CheckPoints(new_state.control_points, new_state.type);
+    bool changed(false);
 
     if (valid) {
-        // discern changes
-        auto state = GetRegionState();
-        _region_changed = (state.RegionChanged(new_state));
-
-        // Set new region state and reset the caches at once, so no thread gets the new state and then an old LCRegion
+        // Discern changes, set new region state and reset the caches at once, so no thread gets the new state and then an old
+        // LCRegion, and so two threads updating the region compare their new state with the state the other one set.
         std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
+        changed = _region_state.RegionChanged(new_state);
         _region_state = new_state;
-        if (_region_changed) {
+        if (changed) {
             ResetRegionCache();
         }
-    } else { // keep existing state
-        _region_changed = false;
-    }
+    } // else keep existing state
 
+    if (region_changed) {
+        *region_changed = changed;
+    }
     return valid;
 }
 
