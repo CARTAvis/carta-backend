@@ -222,8 +222,8 @@ TEST_F(RegionTest, SetRegionReportsRejectedUpdate) {
 }
 
 TEST_F(RegionTest, SetRegionUpdateCacheAndSpectralRequirements) {
-    // A rejected or unchanged update must keep the region caches and spectral requirements; a changing update clears them and
-    // marks the spectral requirements as new.
+    // A rejected or unchanged update keeps the LCRegion cache and the spectral requirement state; a changing update clears the
+    // caches and marks the spectral requirements as new.
     std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
     auto csys = frame->CoordinateSystem();
     auto image_shape = frame->ImageShape();
@@ -291,7 +291,7 @@ TEST_F(RegionTest, SetRegionUpdateCacheAndSpectralRequirements) {
     auto lc_before = region->GetLCRegion(file_id, csys, image_shape);
     ASSERT_TRUE(lc_before);
 
-    // Rejected update keeps LCRegion cache, analysis caches, and spectral requirement state
+    // Rejected update keeps the LCRegion cache and the spectral requirement state; data are unchanged
     ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, -1.0, 3.0}, 0.0, csys));
     EXPECT_EQ(region->GetLCRegion(file_id, csys, image_shape).get(), lc_before.get());
     spectral_pixels(false, num_callbacks);
@@ -301,7 +301,7 @@ TEST_F(RegionTest, SetRegionUpdateCacheAndSpectralRequirements) {
     EXPECT_EQ(spectral_pixels(true, num_callbacks), initial_pixels);
     EXPECT_EQ(num_callbacks, 1);
 
-    // Unchanged valid update also keeps caches and spectral requirement state
+    // Unchanged valid update also keeps the LCRegion cache and the spectral requirement state
     ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
     EXPECT_EQ(region->GetLCRegion(file_id, csys, image_shape).get(), lc_before.get());
     spectral_pixels(false, num_callbacks);
