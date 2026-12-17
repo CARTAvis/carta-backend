@@ -176,7 +176,8 @@ casacore::Bool CartaHdf5Image::doGetMaskSlice(casacore::Array<bool>& buffer, con
         doGetSlice(data, cursor_section);
         buffer(start, end) = isFinite(data);
     }
-    return true;
+    // This buffer is a copy, not a reference
+    return false;
 }
 
 // Set up image CoordinateSystem, ImageInfo

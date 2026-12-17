@@ -197,14 +197,18 @@ TEST_F(Hdf5ImageTest, ReadTwoImagesInSeveralThreads) {
 // Opening an HDF5 image, listing its HDUs and closing it use the HDF5 library too
 TEST_F(Hdf5ImageTest, OpenAndCloseImagesWhileAnotherIsRead) {
     auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(Hdf5Images() / "1000x1000x2_nans.hdf5"), "0");
+    ASSERT_TRUE(frame->IsValid());
     auto slicer = frame->GetImageSlicer(AxisRange(0, 499), AxisRange(0, 499), AxisRange(0), 0);
     std::vector<float> expected(slicer.slicer.length().product()), data(expected.size());
     ASSERT_TRUE(frame->GetSlicerData(slicer, expected.data()));
 
-    std::atomic<bool> started(false), done(false);
+    std::atomic<bool> read_once(false), done(false);
     std::atomic<int> num_not_opened(0);
     std::thread thread([&]() {
-        started = true;
+        // Start after the first read, so that the reads and the opening overlap
+        while (!read_once) {
+            std::this_thread::yield();
+        }
         for (int i = 0; i < 30; ++i) {
             auto path = (Hdf5Images() / "10x10x10.hdf5").string();
             CARTA::FileInfo file_info;
@@ -218,18 +222,14 @@ TEST_F(Hdf5ImageTest, OpenAndCloseImagesWhileAnotherIsRead) {
     });
 
     // Read while the other thread opens and closes the images
-    while (!started) {
-        std::this_thread::yield();
-    }
-    int num_reads(0), num_wrong(0);
+    int num_wrong(0);
     while (!done) {
-        ++num_reads;
         if (!frame->GetSlicerData(slicer, data.data()) || std::memcmp(data.data(), expected.data(), expected.size() * sizeof(float)) != 0) {
             ++num_wrong;
         }
+        read_once = true;
     }
     thread.join();
-    EXPECT_GT(num_reads, 0);
     EXPECT_EQ(num_wrong, 0);
     EXPECT_EQ(num_not_opened, 0);
 }
@@ -243,7 +243,7 @@ TEST_F(Hdf5ImageTest, MaskOfSectionIsFinitePixels) {
         casacore::Array<float> data;
         casacore::Array<bool> mask;
         image.doGetSlice(data, section);
-        ASSERT_TRUE(image.doGetMaskSlice(mask, section));
+        EXPECT_FALSE(image.doGetMaskSlice(mask, section));
         ASSERT_EQ(mask.shape(), data.shape());
         EXPECT_TRUE(casacore::allEQ(mask, casacore::isFinite(data)));
         EXPECT_FALSE(casacore::allEQ(mask, true)); // the section has NaN pixels
