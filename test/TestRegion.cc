@@ -15,6 +15,8 @@
 #include <set>
 #include <thread>
 
+#include <hdf5.h>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
@@ -487,6 +489,51 @@ TEST_F(RegionTest, OpenAndCloseFilesWhileWorkersRun) {
     ASSERT_EQ(num_no_data, 0);
 }
 
+// Both computed Stokes use the same computed image in the loader
+TEST_F(RegionTest, ComputedStokesStatisticsInSeveralThreads) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5"), "0"));
+    carta::RegionHandler region_handler;
+    const int file_id(0);
+    const std::vector<std::string> coordinates = {"Plinearz", "Ptotalz"};
+    std::vector<int> region_ids = {-1, -1};
+
+    auto get_sum = [&](int i, const std::vector<float>& points) {
+        CARTA::SetStatsRequirements_StatsConfig config;
+        config.set_coordinate(coordinates[i]);
+        config.add_stats_types(CARTA::StatsType::Sum);
+        double sum(0.0);
+        // Set the region again to clear its cache
+        if (SetRegion(region_handler, file_id, region_ids[i], CARTA::RECTANGLE, points, 0, frame->CoordinateSystem()) &&
+            region_handler.SetStatsRequirements(region_ids[i], file_id, frame, {config})) {
+            region_handler.FillRegionStatsData(
+                [&](CARTA::RegionStatsData data) { sum = data.statistics(0).value(); }, region_ids[i], file_id);
+        }
+        return sum;
+    };
+
+    const std::vector<std::vector<float>> points = {{5, 5, 4, 3}, {5, 5, 2, 3}};
+    std::vector<std::vector<double>> expected(2);
+    for (int i = 0; i < 2; ++i) {
+        expected[i] = {get_sum(i, points[0]), get_sum(i, points[1])};
+        ASSERT_GT(expected[i][0], 0.0);
+        ASSERT_NE(expected[i][0], expected[i][1]);
+    }
+
+    std::atomic<int> num_wrong(0);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 2; ++i) {
+        threads.emplace_back([&, i]() {
+            for (int j = 0; j < 2000; ++j) {
+                num_wrong += (get_sum(i, points[j % 2]) != expected[i][j % 2]);
+            }
+        });
+    }
+    for (auto& thread : threads) {
+        thread.join();
+    }
+    ASSERT_EQ(num_wrong, 0);
+}
+
 // The HDF5 library is not thread-safe, so saving an image must not use it while a worker reads the image
 TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
     auto folder = TestRoot() / "data" / "generated" / "save_hdf5_image";
@@ -494,21 +541,25 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
     fs::create_directories(folder);
 
     for (std::string name : {"10x10.hdf5", "10x10x10.hdf5", "noise_iquv.hdf5"}) {
-        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / name), "0"));
+        auto num_open_files = H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE);
+
+        // Do not load the image cache, so that the workers read the file
+        bool load_image_cache(false);
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / name), "0", DEFAULT_Z, load_image_cache));
         carta::RegionHandler region_handler;
         int file_id(0), region_id(-1);
         ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
         auto region = region_handler.GetRegion(region_id);
 
         std::atomic<bool> stop(false);
+        std::atomic<int> num_read_failed(0);
         std::vector<std::thread> threads;
         for (int i = 0; i < 3; ++i) {
             threads.emplace_back([&]() {
-                // Read the last channel from the file, because the current channel is in memory
-                auto slicer = frame->GetImageSlicer(AxisRange(frame->Depth() - 1), 0);
+                auto slicer = frame->GetImageSlicer(AxisRange(0), 0);
                 std::vector<float> data(slicer.slicer.length().product());
                 while (!stop) {
-                    frame->GetSlicerData(slicer, data.data());
+                    num_read_failed += !frame->GetSlicerData(slicer, data.data());
                     std::this_thread::sleep_for(std::chrono::microseconds(50)); // let the save get the lock
                 }
             });
@@ -532,6 +583,11 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
             thread.join();
         }
         EXPECT_EQ(num_failed, 0) << name;
+        EXPECT_EQ(num_read_failed, 0) << name;
+
+        // A saved image that is not released keeps the file open
+        frame.reset();
+        EXPECT_EQ(H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE), num_open_files) << name;
     }
     fs::remove_all(folder);
 }

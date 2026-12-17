@@ -130,6 +130,10 @@ std::string Frame::GetFileName() {
 
 std::shared_ptr<casacore::CoordinateSystem> Frame::CoordinateSystem(const StokesSource& stokes_source) {
     if (IsValid()) {
+        std::unique_lock<std::mutex> image_lock(_image_mutex, std::defer_lock);
+        if (!stokes_source.IsOriginalImage()) {
+            image_lock.lock(); // the loader may create or replace its computed Stokes image
+        }
         return _loader->GetCoordinateSystem(stokes_source);
     }
     return std::make_shared<casacore::CoordinateSystem>();
@@ -140,6 +144,7 @@ casacore::IPosition Frame::ImageShape(const StokesSource& stokes_source) {
     if (stokes_source.IsOriginalImage() && IsValid()) {
         ipos = _image_shape;
     } else {
+        std::lock_guard<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
         auto image = _loader->GetStokesImage(stokes_source);
         if (image) {
             ipos = image->shape();
@@ -2020,11 +2025,13 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
 
     // Modify image to export
     casacore::SubImage<float> sub_image;
+    std::unique_ptr<casacore::ImageInterface<float>> cloned_image;
 
     //// Todo: support saving computed stokes images
     if (image_shape.size() == 2) {
         if (region && _loader->GetSubImage(StokesRegion(StokesSource(), ImageRegion(image_region->cloneRegion())), sub_image)) {
-            image = sub_image.cloneII();
+            cloned_image.reset(sub_image.cloneII());
+            image = cloned_image.get();
             _loader->CloseImageIfUpdated();
         }
     } else if (image_shape.size() > 2 && image_shape.size() < 5) {
@@ -2041,10 +2048,11 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
 
             // If keep degenerated axes
             if (save_file_msg.keep_degenerate()) {
-                image = sub_image.cloneII();
+                cloned_image.reset(sub_image.cloneII());
             } else {
-                image = casacore::SubImage<float>(sub_image, casacore::AxesSpecifier(false), true).cloneII();
+                cloned_image.reset(casacore::SubImage<float>(sub_image, casacore::AxesSpecifier(false), true).cloneII());
             }
+            image = cloned_image.get();
         } catch (const casacore::AipsError& error) {
             message = error.getMesg();
             save_file_ack.set_success(false);
