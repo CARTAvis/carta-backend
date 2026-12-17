@@ -19,6 +19,7 @@
 #include "Main/ProgramSettings.h"
 #include "Util/Casacore.h"
 #include "Util/FileSystem.h"
+#include "Util/Hdf5Lock.h"
 
 namespace carta {
 
@@ -36,12 +37,12 @@ ExprLoader::ExprLoader(const std::string& filename, const std::string& directory
 
 void ExprLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
+        // The expression can open HDF5 images. Open them with CartaHdf5Image, which uses the lock for each read.
+        Hdf5Lock hdf5_lock;
+        CartaHdf5Image::RegisterOpenFunction();
         if (!_directory.empty()) {
             // create image from LEL expression stored in _filename
             casacore::String expr(_filename);
-
-            // Open HDF5 with CartaHdf5Image
-            CartaHdf5Image::RegisterOpenFunction();
 
             auto expr_node = ParseImageExpression(expr, _directory, ProgramSettings::GetInstance().top_level_folder);
             _image.reset(new casacore::ImageExpr<float>(casacore::LatticeExpr<float>(expr_node), expr));

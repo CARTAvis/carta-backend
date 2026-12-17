@@ -8,6 +8,8 @@
 
 #include "CartaHdf5Image.h"
 
+#include <mutex>
+
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/Projection.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
@@ -17,38 +19,55 @@
 #include <casacore/images/Images/ImageFITSConverter.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/Lattices/HDF5Lattice.h>
+#include <casacore/lattices/Lattices/LatticeStepper.h>
 
 #include "../Logger/Logger.h"
 #include "Util/String.h"
 
 #include "Hdf5Attributes.h"
+#include "Util/Hdf5Lock.h"
 
 using namespace carta;
 
 CartaHdf5Image::CartaHdf5Image(
     const std::string& filename, const std::string& array_name, const std::string& hdu, casacore::MaskSpecifier mask_spec)
-    : casacore::ImageInterface<float>(casacore::RegionHandlerHDF5(GetHdf5File, this)),
-      _pixel_mask(nullptr),
-      _mask_spec(mask_spec),
-      _lattice(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(filename)), array_name, hdu) {
-    _shape = _lattice.shape();
-    _pixel_mask = new casacore::ArrayLattice<bool>();
-    SetUpImage();
+    : casacore::ImageInterface<float>(casacore::RegionHandlerHDF5(GetHdf5File, this)), _pixel_mask(nullptr), _mask_spec(mask_spec) {
+    Hdf5Lock hdf5_lock;
+    try {
+        _lattice = std::make_unique<casacore::HDF5Lattice<float>>(std::make_shared<casacore::HDF5File>(filename), array_name, hdu);
+        _shape = _lattice->shape();
+        _pixel_mask = new casacore::ArrayLattice<bool>();
+        SetUpImage();
+    } catch (...) {
+        // Close the file under the lock
+        delete _pixel_mask;
+        _lattice.reset();
+        throw;
+    }
 }
 
 CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
     : casacore::ImageInterface<float>(other),
       _pixel_mask(nullptr),
       _mask_spec(other._mask_spec),
-      _lattice(other._lattice),
+      _lattice(std::make_unique<casacore::HDF5Lattice<float>>(*other._lattice)),
       _shape(other._shape) {
     if (other._pixel_mask != nullptr) {
-        _pixel_mask = other._pixel_mask->clone();
+        try {
+            _pixel_mask = other._pixel_mask->clone();
+        } catch (...) {
+            // The destructor does not run, so destroy the lattice under the lock
+            Hdf5Lock hdf5_lock;
+            _lattice.reset();
+            throw;
+        }
     }
 }
 
 CartaHdf5Image::~CartaHdf5Image() {
+    Hdf5Lock hdf5_lock;
     delete _pixel_mask;
+    _lattice.reset();
 }
 
 casacore::LatticeBase* CartaHdf5Image::OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec) {
@@ -56,7 +75,9 @@ casacore::LatticeBase* CartaHdf5Image::OpenCartaHdf5Image(const casacore::String
 }
 
 void CartaHdf5Image::RegisterOpenFunction() {
-    casacore::ImageOpener::registerOpenImageFunction(casacore::ImageOpener::HDF5, &OpenCartaHdf5Image);
+    // Once: casacore keeps the open functions in a map without a lock
+    static std::once_flag registered;
+    std::call_once(registered, casacore::ImageOpener::registerOpenImageFunction, casacore::ImageOpener::HDF5, &OpenCartaHdf5Image);
 }
 
 // Image interface
@@ -66,7 +87,7 @@ casacore::String CartaHdf5Image::imageType() const {
 }
 
 casacore::String CartaHdf5Image::name(bool stripPath) const {
-    return _lattice.name(stripPath);
+    return _lattice->name(stripPath);
 }
 
 casacore::IPosition CartaHdf5Image::shape() const {
@@ -74,15 +95,17 @@ casacore::IPosition CartaHdf5Image::shape() const {
 }
 
 casacore::Bool CartaHdf5Image::ok() const {
-    return (_lattice.ndim() == coordinates().nPixelAxes());
+    return (_lattice->ndim() == coordinates().nPixelAxes());
 }
 
 casacore::Bool CartaHdf5Image::doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) {
-    return _lattice.doGetSlice(buffer, section);
+    Hdf5Lock hdf5_lock;
+    return _lattice->doGetSlice(buffer, section);
 }
 
 void CartaHdf5Image::doPutSlice(const casacore::Array<float>& buffer, const casacore::IPosition& where, const casacore::IPosition& stride) {
-    _lattice.doPutSlice(buffer, where, stride);
+    Hdf5Lock hdf5_lock;
+    _lattice->doPutSlice(buffer, where, stride);
 }
 
 const casacore::LatticeRegion* CartaHdf5Image::getRegionPtr() const {
@@ -135,32 +158,26 @@ casacore::Bool CartaHdf5Image::doGetMaskSlice(casacore::Array<bool>& buffer, con
         return _pixel_mask->getSlice(buffer, section);
     }
 
-    // Set pixel mask for section only
-    // Get section of data
-    casacore::SubLattice<float> sublattice(_lattice, section);
-    casacore::ArrayLattice<bool> mask_lattice(sublattice.shape());
-    // Set up iterators
-    unsigned int max_pix(sublattice.advisedMaxPixels());
-    casacore::IPosition cursor_shape(sublattice.doNiceCursorShape(max_pix));
-    casacore::RO_LatticeIterator<float> lattice_iter(sublattice, cursor_shape);
-    casacore::LatticeIterator<bool> mask_iter(mask_lattice, cursor_shape);
-    mask_iter.reset();
-
-    // Retrieve each iteration and set mask
-    casacore::Array<bool> mask_cursor_data; // cursor array for each iteration
-    for (lattice_iter.reset(); !lattice_iter.atEnd(); lattice_iter++) {
-        mask_cursor_data.resize();
-        mask_cursor_data = isFinite(lattice_iter.cursor());
-        // make sure mask data is same shape as mask cursor
-        casacore::IPosition mask_cursor_shape(mask_iter.rwCursor().shape());
-        if (mask_cursor_data.shape() != mask_cursor_shape)
-            mask_cursor_data.resize(mask_cursor_shape, true);
-        mask_iter.rwCursor() = mask_cursor_data;
-        mask_iter++;
+    // Set the mask of the section from its data: the finite pixels. Read one cursor at a time, so that each read holds the HDF5
+    // lock only briefly.
+    casacore::IPosition section_shape(section.length());
+    buffer.resize(section_shape);
+    // A cursor of the image tile shape, but not larger than the section
+    casacore::IPosition cursor_shape(doNiceCursorShape(advisedMaxPixels()));
+    for (size_t i = 0; i < cursor_shape.size(); ++i) {
+        cursor_shape(i) = std::min(cursor_shape(i), section_shape(i));
     }
-
-    buffer = mask_lattice.asArray();
-    return true;
+    casacore::LatticeStepper stepper(section_shape, cursor_shape, casacore::LatticeStepper::RESIZE);
+    casacore::Array<float> data;
+    for (stepper.reset(); !stepper.atEnd(); stepper++) {
+        casacore::IPosition start(stepper.position());
+        casacore::IPosition end(stepper.endPosition());
+        casacore::Slicer cursor_section(section.start() + start * section.stride(), end - start + 1, section.stride());
+        doGetSlice(data, cursor_section);
+        buffer(start, end) = isFinite(data);
+    }
+    // This buffer is a copy, not a reference
+    return false;
 }
 
 // Set up image CoordinateSystem, ImageInfo
@@ -170,7 +187,7 @@ void CartaHdf5Image::SetUpImage() {
     try {
         // convert header entries to FITS header strings
         // Convert specified Hdf5 attributes to FITS-format strings.
-        std::shared_ptr<casacore::HDF5Group> hdf5_group(_lattice.group());
+        std::shared_ptr<casacore::HDF5Group> hdf5_group(_lattice->group());
         Hdf5Attributes::ReadAttributes(hdf5_group.get()->getHid(), _fits_header_strings);
         if (!_fits_header_strings.empty()) {
             // extract HDF5 headers for MiscInfo
@@ -255,12 +272,12 @@ casacore::Vector<casacore::String> CartaHdf5Image::FitsHeaderStrings() {
 }
 
 casacore::DataType CartaHdf5Image::internalDataType() {
-    return _lattice.dataType();
+    return _lattice->dataType();
 }
 casacore::uInt CartaHdf5Image::advisedMaxPixels() const {
-    return _lattice.advisedMaxPixels();
+    return _lattice->advisedMaxPixels();
 }
 
 casacore::IPosition CartaHdf5Image::doNiceCursorShape(casacore::uInt maxPixels) const {
-    return _lattice.niceCursorShape(maxPixels);
+    return _lattice->niceCursorShape(maxPixels);
 }
