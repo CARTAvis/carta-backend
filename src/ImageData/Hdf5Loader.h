@@ -24,6 +24,7 @@ namespace carta {
 class Hdf5Loader : public FileLoader {
 public:
     Hdf5Loader(const std::string& filename);
+    ~Hdf5Loader() override;
 
     bool HasData(FileInfo::Data ds) const override;
 

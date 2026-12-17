@@ -19,6 +19,7 @@
 #include "Main/ProgramSettings.h"
 #include "Util/Casacore.h"
 #include "Util/FileSystem.h"
+#include "Util/Hdf5Lock.h"
 
 namespace carta {
 
@@ -36,6 +37,7 @@ ExprLoader::ExprLoader(const std::string& filename, const std::string& directory
 
 void ExprLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
+        Hdf5Lock hdf5_lock; // the expression can open HDF5 images
         if (!_directory.empty()) {
             // create image from LEL expression stored in _filename
             casacore::String expr(_filename);

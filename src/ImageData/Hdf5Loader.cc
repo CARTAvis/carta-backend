@@ -7,6 +7,7 @@
 #include "Hdf5Loader.h"
 
 #include "../Logger/Logger.h"
+#include "Util/Hdf5Lock.h"
 #include "Util/Image.h"
 #include "Util/Nan.h"
 
@@ -14,11 +15,19 @@ namespace carta {
 
 Hdf5Loader::Hdf5Loader(const std::string& filename) : FileLoader(filename), _hdu("0") {}
 
+Hdf5Loader::~Hdf5Loader() {
+    // Their destructors flush the file
+    Hdf5Lock hdf5_lock;
+    _swizzled_image.reset();
+    _mipmaps.clear();
+}
+
 void Hdf5Loader::AllocateImage(const std::string& hdu) {
     // Explicitly handle empty HDU as the default 0
     std::string selected_hdu = hdu.empty() ? "0" : hdu;
 
     // Open hdf5 image with specified hdu
+    Hdf5Lock hdf5_lock;
     if (!_image || (selected_hdu != _hdu)) {
         auto hdf5_image = new CartaHdf5Image(_filename, DataSetToString(FileInfo::Data::Image), selected_hdu);
         _image.reset(hdf5_image);
@@ -60,6 +69,7 @@ void Hdf5Loader::AllocateImage(const std::string& hdu) {
 }
 
 bool Hdf5Loader::HasData(std::string ds_name) const {
+    Hdf5Lock hdf5_lock;
     if (!_image) {
         return false;
     }
@@ -159,6 +169,7 @@ bool Hdf5Loader::HasMip(int mip) const {
 // same type class. We cannot guarantee a particular native type -- e.g. some files use doubles instead of floats. This necessitates this
 // complicated templating, at least for now.
 const casacore::IPosition Hdf5Loader::GetStatsDataShape(FileInfo::Data ds) {
+    Hdf5Lock hdf5_lock;
     auto image = GetImage();
     if (!image) {
         return casacore::IPosition();
@@ -189,6 +200,7 @@ const casacore::IPosition Hdf5Loader::GetStatsDataShape(FileInfo::Data ds) {
 // same type class. We cannot guarantee a particular native type -- e.g. some files use doubles instead of floats. This necessitates this
 // complicated templating, at least for now.
 std::unique_ptr<casacore::ArrayBase> Hdf5Loader::GetStatsData(FileInfo::Data ds) {
+    Hdf5Lock hdf5_lock;
     auto image = GetImage();
     if (!image) {
         throw casacore::HDF5Error("Cannot get dataset " + DataSetToString(ds) + " from invalid image.");
@@ -233,6 +245,7 @@ bool Hdf5Loader::GetCursorSpectralData(
         data.resize(_dims.depth * count_y * count_x);
         casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
         std::lock_guard<std::mutex> lguard(image_mutex);
+        Hdf5Lock hdf5_lock;
         try {
             LoadSwizzledData()->doGetSlice(tmp, slicer);
             data_ok = true;
@@ -496,6 +509,7 @@ bool Hdf5Loader::GetDownsampledRasterData(
     casacore::Array<float> tmp(slicer.length(), data.data(), casacore::StorageInitPolicy::SHARE);
 
     std::lock_guard<std::mutex> lguard(image_mutex);
+    Hdf5Lock hdf5_lock;
     try {
         LoadMipMapData(mip)->doGetSlice(tmp, slicer);
         data_ok = true;

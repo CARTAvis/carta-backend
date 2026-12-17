@@ -37,10 +37,11 @@ public:
     static void RegisterOpenFunction();
 
     inline const std::shared_ptr<casacore::HDF5Group> Group() const {
-        return _lattice.group();
+        return _lattice->group();
     };
-    inline const casacore::HDF5Lattice<float> Lattice() {
-        return _lattice;
+    // A reference: a copy flushes the file when it is destroyed
+    inline const casacore::HDF5Lattice<float>& Lattice() {
+        return *_lattice;
     };
 
     // implement casacore ImageInterface
@@ -71,13 +72,14 @@ private:
     // Function to return the internal HDF5File object to the RegionHandlerHDF5
     inline static const std::shared_ptr<casacore::HDF5File>& GetHdf5File(void* image) {
         CartaHdf5Image* im = static_cast<CartaHdf5Image*>(image);
-        return im->_lattice.file();
+        return im->_lattice->file();
     }
 
     void SetUpImage();
 
     casacore::MaskSpecifier _mask_spec;
-    casacore::HDF5Lattice<float> _lattice;
+    // A pointer, so that the destructor can destroy it under the HDF5 lock: its destructor flushes the file
+    std::unique_ptr<casacore::HDF5Lattice<float>> _lattice;
     casacore::Lattice<bool>* _pixel_mask;
     casacore::IPosition _shape;
     casacore::Vector<casacore::String> _fits_header_strings;

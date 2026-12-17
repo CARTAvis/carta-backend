@@ -14,6 +14,8 @@
 #include <casacore/lattices/LEL/LatticeExprNode.h>
 #include <casacore/scimath/Mathematics/GaussianBeam.h>
 
+#include "Hdf5Lock.h"
+
 /**
  * @brief Resolves a file path based on a given root directory and relative subdirectory.
  *
@@ -82,6 +84,7 @@ casacore::LatticeExprNode ParseImageExpression(const std::string& expression, co
  * @return The image type as a `casacore::ImageOpener::ImageTypes` value.
  */
 inline casacore::ImageOpener::ImageTypes CasacoreImageType(const std::string& filename) {
+    carta::Hdf5Lock hdf5_lock; // the HDF5 library checks whether a file is an HDF5 file
     return casacore::ImageOpener::imageType(filename);
 }
 
