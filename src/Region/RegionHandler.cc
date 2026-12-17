@@ -69,9 +69,9 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
     // Check for id > 0 so do not update temp region
     auto region = (region_id > 0) ? GetRegion(region_id) : nullptr;
     if (region) {
+        // An invalid state is rejected and the region keeps its old state: report the failure
         bool region_changed(false);
-        region->UpdateRegion(region_state, &region_changed);
-        valid_region = region->IsValid();
+        valid_region = region->UpdateRegion(region_state, &region_changed);
 
         if (region_changed) {
             UpdateNewSpectralRequirements(region_id); // set all req "new"

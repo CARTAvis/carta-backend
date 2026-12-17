@@ -191,6 +191,29 @@ TEST_F(RegionTest, UpdateRegionReportsWhetherRegionChanged) {
     ASSERT_TRUE(region.UpdateRegion(region_state(2)));
 }
 
+TEST_F(RegionTest, SetRegionReportsRejectedUpdate) {
+    // An update with an invalid state is rejected and the region keeps its state. SetRegion must report the failure, so
+    // the client gets a failed SET_REGION_ACK and no region data are sent again.
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+    auto region = region_handler.GetRegion(region_id);
+    ASSERT_TRUE(region);
+    auto state = region->GetRegionState();
+
+    // Width not positive, and a NaN point
+    ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, -1.0, 3.0}, 0.0, csys));
+    ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {NAN, 5.0, 4.0, 3.0}, 0.0, csys));
+    ASSERT_TRUE(region->GetRegionState() == state);
+    ASSERT_TRUE(region_handler.GetRegion(region_id)); // region is kept
+
+    // A valid update still succeeds
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 0.0, csys));
+    ASSERT_FALSE(region->GetRegionState() == state);
+}
+
 TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {
     // Several threads update one region while another reads its LCRegion. Whichever update comes last, the cached
     // LCRegion must be the one of the final state, not of an update that was overwritten.
