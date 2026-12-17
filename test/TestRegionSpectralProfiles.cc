@@ -952,3 +952,83 @@ TEST_F(RegionSpectralProfileTest, ConcurrentHdf5RegionProfiles) {
         }
     }
 }
+
+static CARTA::SetSpectralRequirements_SpectralConfig ProfileConfig(const std::vector<CARTA::StatsType>& types) {
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    for (auto type : types) {
+        config.add_stats_types(type);
+    }
+    return config;
+}
+
+static std::map<CARTA::StatsType, int> CompleteProfilesSent(carta::RegionHandler& region_handler, int region_id, int file_id, int tasks) {
+    // Runs the tasks one after the other, and counts the complete profiles of each type that they send
+    std::map<CARTA::StatsType, int> sent;
+    for (int task = 0; task < tasks; ++task) {
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                if (data.progress() >= 1.0) {
+                    for (const auto& profile : data.profiles()) {
+                        ++sent[profile.stats_type()];
+                    }
+                }
+            },
+            region_id, file_id, false);
+    }
+    return sent;
+}
+
+TEST_F(RegionSpectralProfileTest, RequirementsReplacedBeforeTaskStarts) {
+    // A statistic still required when the requirements are replaced, before the task for the previous requirements starts,
+    // must be sent once (#1768)
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+
+    // Requirements Mean, then Mean and Sum, then both tasks run
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean})}));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean, CARTA::StatsType::Sum})}));
+    auto sent = CompleteProfilesSent(region_handler, region_id, file_id, 2);
+    EXPECT_EQ(sent[CARTA::StatsType::Mean], 1);
+    EXPECT_EQ(sent[CARTA::StatsType::Sum], 1);
+
+    // Statistics sent are not sent again by a later task
+    sent = CompleteProfilesSent(region_handler, region_id, file_id, 1);
+    EXPECT_TRUE(sent.empty());
+
+    // A statistic dropped from the requirements before its task starts is not sent
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean, CARTA::StatsType::Sum, CARTA::StatsType::Max})}));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean, CARTA::StatsType::Sum, CARTA::StatsType::Min})}));
+    sent = CompleteProfilesSent(region_handler, region_id, file_id, 2);
+    EXPECT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[CARTA::StatsType::Min], 1);
+}
+
+TEST_F(RegionSpectralProfileTest, RequirementsReplacedAfterRegionMoves) {
+    // A region moves, then its requirements change before the task for the move starts. The statistics of the moved region
+    // must be sent once (#1768).
+    auto image_path = FitsImages() / "noise_3d.fits";
+    std::vector<float> points_a = {1, 1, 1, 4, 4, 4, 4, 1};
+    std::vector<float> points_b = {5, 5, 5, 8, 8, 8, 8, 5};
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points_a, csys, false));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum})}));
+    auto sent = CompleteProfilesSent(region_handler, region_id, file_id, 1);
+    ASSERT_EQ(sent[CARTA::StatsType::Sum], 1);
+
+    int id(region_id);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, id, points_b, csys, false));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum, CARTA::StatsType::Mean})}));
+    sent = CompleteProfilesSent(region_handler, region_id, file_id, 2);
+    EXPECT_EQ(sent[CARTA::StatsType::Sum], 1);
+    EXPECT_EQ(sent[CARTA::StatsType::Mean], 1);
+}

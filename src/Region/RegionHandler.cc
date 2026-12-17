@@ -8,6 +8,7 @@
 
 #include "RegionHandler.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -459,24 +460,20 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
         return false;
     }
 
-    auto current_configs = GetSpectralConfigs(config_id);
-    if (!current_configs.empty()) {
-        // Diff existing requirements to set new_stats in new_configs
-        // Find matching requirement to set new_stats in new configs
+    // Diff with the current requirements and replace them under one lock, so no task takes the new stats in between
+    std::lock_guard<std::mutex> guard(_spectral_mutex);
+    auto current = _spectral_req.find(config_id);
+    if (current != _spectral_req.end()) {
         for (auto& new_config : new_configs) {
-            for (auto& current_config : current_configs) {
+            for (auto& current_config : current->second.configs) {
                 if (new_config.coordinate == current_config.coordinate) {
-                    // Found current requirement that matches new requirement; determine new stats types
+                    // New stats are those not required before, and those still required that no task has taken yet
                     std::vector<CARTA::StatsType> new_stats_types;
                     for (auto new_stat : new_config.all_stats) {
-                        bool found_stat(false);
-                        for (auto current_stat : current_config.all_stats) {
-                            if (current_stat == new_stat) {
-                                found_stat = true;
-                                break;
-                            }
-                        }
-                        if (!found_stat) {
+                        bool was_required = current_config.HasStat(new_stat);
+                        bool not_taken = std::find(current_config.new_stats.begin(), current_config.new_stats.end(), new_stat) !=
+                                         current_config.new_stats.end();
+                        if (!was_required || not_taken) {
                             new_stats_types.push_back(new_stat);
                         }
                     }
@@ -490,9 +487,7 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     // Update region config in spectral req map
     RegionSpectralConfig region_config;
     region_config.configs = new_configs;
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
     _spectral_req[config_id] = region_config;
-    ulock.unlock();
 
     return true;
 }
@@ -1576,10 +1571,27 @@ bool RegionHandler::FillSpectralProfileData(
         return false;
     }
 
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    auto config_matches = [&](const ConfigId& config_id) {
+        return ((config_id.region_id == region_id) && ((config_id.file_id == file_id) || (file_id == ALL_FILES))) ||
+               ((config_id.file_id == file_id) && (region_id == ALL_REGIONS));
+    };
+
+    // Copy the requirements, and take the new stats that this call sends: a later task sends only stats that become new after
+    // this. Requirements replaced before this keep the new stats that are still required (SetSpectralRequirements).
     std::unordered_map<ConfigId, RegionSpectralConfig> region_configs;
-    region_configs.insert(_spectral_req.begin(), _spectral_req.end());
-    ulock.unlock();
+    {
+        std::lock_guard<std::mutex> guard(_spectral_mutex);
+        region_configs.insert(_spectral_req.begin(), _spectral_req.end());
+        for (auto& [config_id, region_config] : _spectral_req) {
+            if (config_matches(config_id)) {
+                for (auto& spectral_config : region_config.configs) {
+                    if (!stokes_changed || (spectral_config.coordinate == "z")) {
+                        spectral_config.ClearNewStats(); // sent below, as new stats or with all stats
+                    }
+                }
+            }
+        }
+    }
 
     bool profile_ok(false);
     // Fill spectral profile for region with file requirement
@@ -1592,8 +1604,7 @@ bool RegionHandler::FillSpectralProfileData(
         int config_region_id(region_config.first.region_id);
         int config_file_id(region_config.first.file_id);
 
-        if (((config_region_id == region_id) && ((config_file_id == file_id) || (file_id == ALL_FILES))) ||
-            ((config_file_id == file_id) && (region_id == ALL_REGIONS))) {
+        if (config_matches(region_config.first)) {
             // Found matching requirement
 
             if (!RegionFileIdsValid(config_region_id, config_file_id)) { // check specific ids
