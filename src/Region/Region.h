@@ -124,7 +124,7 @@ private:
     // Communication:
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 };
 
 } // namespace carta

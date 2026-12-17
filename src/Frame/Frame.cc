@@ -141,7 +141,10 @@ std::shared_ptr<casacore::CoordinateSystem> Frame::CoordinateSystem(const Stokes
 
 casacore::IPosition Frame::ImageShape(const StokesSource& stokes_source) {
     casacore::IPosition ipos;
-    if (stokes_source.IsOriginalImage() && IsValid()) {
+    if (!IsValid()) {
+        return ipos;
+    }
+    if (stokes_source.IsOriginalImage()) {
         ipos = _image_shape;
     } else {
         std::lock_guard<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
@@ -2202,8 +2205,6 @@ bool Frame::ExportFITSImage(casacore::ImageInterface<casacore::Float>& image, fs
 // Input save_file_msg as the parameters from the request, which gives input range
 // Return void
 void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& stokes, const CARTA::SaveFile& save_file_msg) {
-    auto image_shape = ImageShape();
-
     // Default for channels
     int channels_max = _dims.depth;
     int channels_start = 0;
