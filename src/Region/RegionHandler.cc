@@ -86,6 +86,12 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
             region_id = GetNextTemporaryRegionId();
         }
 
+        if (_regions.find(region_id) != _regions.end()) {
+            // The region with this id is being removed (disconnected). RemoveRegion() erases the id with its requirements and
+            // caches once the region's tasks finish, so a new region must not take it before then.
+            return false;
+        }
+
         region = std::make_shared<Region>(region_state, csys);
         if (region->IsValid()) {
             _regions[region_id] = std::move(region);
@@ -103,36 +109,43 @@ void RegionHandler::RemoveRegion(int region_id) {
 
     // Disconnect region(s)
     // Copy pointers first: a running task may need the region mutex to finish
-    std::vector<std::shared_ptr<Region>> regions;
+    std::vector<std::pair<int, std::shared_ptr<Region>>> regions;
     std::unique_lock<std::mutex> region_lock(_region_mutex);
     for (auto& region : _regions) {
         if (region_id == ALL_REGIONS || region.first == region_id) {
-            regions.push_back(region.second);
+            regions.push_back(region);
         }
     }
     region_lock.unlock();
     for (auto& region : regions) {
-        region->WaitForTaskCancellation();
+        region.second->WaitForTaskCancellation();
     }
 
-    // Remove the data of the region(s), now that no task uses it and before the id can be used again
-    RemoveRegionRequirementsCache(region_id);
+    // Remove the data of these regions only, now that no task uses it and before their ids can be used again. A region set
+    // during the wait has another id (SetRegion() refuses an id that is being removed), and keeps its data.
     std::vector<std::shared_ptr<Frame>> frames;
     std::unique_lock<std::mutex> frame_lock(_frame_mutex);
     for (auto& frame : _frames) {
         frames.push_back(frame.second);
     }
     frame_lock.unlock();
-    for (auto& frame : frames) {
-        frame->RemoveLoaderSpectralData(region_id);
+    for (auto& region : regions) {
+        RemoveRegionRequirementsCache(region.first);
+        for (auto& frame : frames) {
+            frame->RemoveLoaderSpectralData(region.first);
+        }
+    }
+    if (region_id == ALL_REGIONS) {
+        RemovePvPreviews();
     }
 
-    // Erase region(s)
+    // Erase these region(s)
     region_lock.lock();
-    if (region_id == ALL_REGIONS) {
-        _regions.clear();
-    } else {
-        _regions.erase(region_id);
+    for (auto& region : regions) {
+        auto it = _regions.find(region.first);
+        if (it != _regions.end() && it->second == region.second) {
+            _regions.erase(it);
+        }
     }
 }
 
@@ -570,6 +583,13 @@ bool RegionHandler::SetStatsRequirements(
     return true;
 }
 
+void RegionHandler::RemovePvPreviews() {
+    std::unique_lock pv_cut_lock(_pv_cut_mutex);
+    _pv_preview_cuts.clear();
+    std::unique_lock pv_cube_lock(_pv_cube_mutex);
+    _pv_preview_cubes.clear();
+}
+
 void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
     // Clear requirements and cache for all regions or a specific region
     if (region_id == ALL_REGIONS) {
@@ -589,10 +609,7 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
             _spectral_cache.clear();
         }
 
-        std::unique_lock pv_cut_lock(_pv_cut_mutex);
-        _pv_preview_cuts.clear();
-        std::unique_lock pv_cube_lock(_pv_cube_mutex);
-        _pv_preview_cubes.clear();
+        RemovePvPreviews();
     } else {
         // Remove region analysis for region_id
         {

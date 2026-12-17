@@ -13,6 +13,7 @@
 #include <functional>
 #include <numeric>
 #include <set>
+#include <shared_mutex>
 #include <thread>
 
 #include <hdf5.h>
@@ -969,4 +970,49 @@ TEST_F(RegionTest, TestReferenceImagePolygonRecord) {
     ASSERT_FLOAT_EQ(y[1], points[3]);
     ASSERT_FLOAT_EQ(y[2], points[5]);
     ASSERT_FLOAT_EQ(y[3], points[7]);
+}
+
+TEST_F(RegionTest, SetRegionDuringRemoveRegionIsNotUndone) {
+    // RemoveRegion() disconnects a region and waits for its tasks before it erases it. A region set while it waits must not
+    // be erased by it, with its requirements: either SetRegion() fails, or the new region is kept (#1699).
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    int file_id(0);
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.set_coordinate("z");
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+
+    for (int remove_id : {1, ALL_REGIONS}) {
+        carta::RegionHandler region_handler;
+        int old_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, old_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+        auto old_region = region_handler.GetRegion(old_id);
+        ASSERT_TRUE(old_region);
+
+        // A running task of the old region keeps RemoveRegion() waiting
+        std::shared_lock task_lock(old_region->GetActiveTaskMutex());
+        std::thread remover([&]() { region_handler.RemoveRegion(remove_id); });
+        while (old_region->IsConnected()) {
+            std::this_thread::yield();
+        }
+
+        // Set a region with the same id, or a new region, while the old one is being removed
+        int new_id = (remove_id == ALL_REGIONS) ? -1 : old_id;
+        bool set_ok = SetRegion(region_handler, file_id, new_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys);
+        bool requirements_ok = set_ok && region_handler.SetStatsRequirements(new_id, file_id, frame, {stats_config});
+
+        task_lock.unlock();
+        remover.join();
+
+        if (set_ok) {
+            auto new_region = region_handler.GetRegion(new_id);
+            ASSERT_TRUE(new_region) << "remove " << remove_id << ": region " << new_id << " was set, then erased";
+            ASSERT_NE(new_region, old_region);
+            ASSERT_TRUE(requirements_ok);
+            int num_stats(0);
+            region_handler.FillRegionStatsData([&](CARTA::RegionStatsData) { ++num_stats; }, new_id, file_id);
+            ASSERT_EQ(num_stats, 1) << "remove " << remove_id << ": requirements of region " << new_id << " were removed";
+        }
+        ASSERT_FALSE(region_handler.GetRegion(old_id) == old_region);
+    }
 }
