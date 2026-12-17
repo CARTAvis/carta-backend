@@ -681,10 +681,11 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
     if (!_frames.count(file_id)) {
         return;
     }
+    auto frame = _frames.at(file_id);
 
     if (skip_data) {
         // Update view settings and skip sending data
-        _frames.at(file_id)->SetAnimationViewSettings(message);
+        frame->SetAnimationViewSettings(message);
         return;
     }
 
@@ -696,7 +697,7 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return;
     }
 
-    const auto current = _frames.at(file_id)->RequestedChannel();
+    const auto current = frame->RequestedChannel();
     const bool is_current_z(z == CURRENT_Z);
     const int requested_z(is_current_z ? current.z : z);
     const int stokes(current.stokes);
@@ -722,8 +723,8 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
                 auto tile = Tile::Decode(encoded_coordinate);
                 auto raster_tile_data = Message::RasterTileData(file_id, sync_id, animation_id);
                 bool tile_error(false);
-                if (_frames.count(file_id) && _frames.at(file_id)->FillRasterTileData(raster_tile_data, tile, requested_z, stokes,
-                                                  compression_type, compression_quality, is_current_z, tile_error)) {
+                if (frame->IsConnected() && frame->FillRasterTileData(raster_tile_data, tile, requested_z, stokes, compression_type,
+                                                compression_quality, is_current_z, tile_error)) {
                     // Only use deflate on outgoing message if the raster image compression type is NONE
                     SendFileEvent(
                         file_id, CARTA::EventType::RASTER_TILE_DATA, 0, raster_tile_data, compression_type == CARTA::CompressionType::NONE);
@@ -1901,7 +1902,7 @@ bool Session::SendRegionHistogramData(int file_id, int region_id, bool channel_c
             auto frame = _frames.at(file_id);
             bool filled_by_frame(frame->FillRegionHistogramData(region_histogram_data_callback, region_id, file_id, channel_changed));
 
-            if (!filled_by_frame && region_id == CUBE_REGION_ID) { // not in cache, calculate cube histogram
+            if (!filled_by_frame && region_id == CUBE_REGION_ID && frame->IsConnected()) { // not in cache, calculate cube histogram
                 CARTA::RegionHistogramData histogram_data;
                 if (CalculateCubeHistogram(file_id, histogram_data)) {
                     SendFileEvent(file_id, CARTA::EventType::REGION_HISTOGRAM_DATA, 0, histogram_data);
@@ -1981,6 +1982,9 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
         const ContourSettings settings = frame->GetContourParameters();
         int num_levels = settings.levels.size();
         const auto current = frame->CurrentChannel();
+        if (!frame->IsConnected()) { // the file was closed while this waited
+            return false;
+        }
         const int contour_channel = channel == CURRENT_Z ? current.z : channel;
         const int stokes = current.stokes;
 
@@ -2237,7 +2241,7 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                     auto& frame_numbers = entry.second;
                     bool is_active_frame = file_id == active_file_id;
                     if (_frames.count(file_id)) {
-                        auto& frame = _frames.at(file_id);
+                        auto frame = _frames.at(file_id);
                         // Skip out of bounds frames
                         if (!is_active_frame && offset >= frame_numbers.size()) {
                             spdlog::error("Animator: Missing entries in matched frame list for file {}", file_id);

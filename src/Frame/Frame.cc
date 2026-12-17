@@ -709,6 +709,9 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
     int stokes;
     bool have_valid_histogram(false);
     const auto current = CurrentChannel();
+    if (!IsConnected()) { // the file was closed while this waited
+        return false;
+    }
     for (auto& histogram_config : requirements) {
         Timer t;
 
@@ -958,6 +961,9 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
     }
 
     const auto [z, current_stokes] = CurrentChannel();
+    if (!IsConnected()) { // the file was closed while this waited
+        return false;
+    }
 
     for (auto stats_config : _image_required_stats) {
         // Get stokes index
@@ -1061,6 +1067,9 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
     // Another thread can change the current channel, so read it once
     const auto [current_z, current_stokes] = CurrentChannel();
+    if (!IsConnected()) { // the file was closed while this waited
+        return false;
+    }
 
     float cursor_value_with_current_stokes(0.0);
 
@@ -2448,7 +2457,7 @@ bool Frame::CalculateVectorField(const std::function<void(CARTA::VectorOverlayTi
     // This can wait for a channel to load, so do it before the lock that delays closing the file
     const auto current = CurrentChannel();
 
-    // Prevent deleting the Frame while this task is not finished yet
+    // Closing the file waits until this task has finished
     std::shared_lock lock(GetActiveTaskMutex());
 
     if (!IsConnected() || _vector_field.ClearParameters(callback, current.z)) {
