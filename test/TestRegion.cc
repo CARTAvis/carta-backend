@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <functional>
 #include <numeric>
@@ -189,6 +190,7 @@ TEST_F(RegionTest, UpdateRegionReportsWhetherRegionChanged) {
 
     // The result is optional
     ASSERT_TRUE(region.UpdateRegion(region_state(2)));
+    ASSERT_TRUE(region.GetRegionState() == region_state(2));
 }
 
 TEST_F(RegionTest, SetRegionReportsRejectedUpdate) {
@@ -203,13 +205,18 @@ TEST_F(RegionTest, SetRegionReportsRejectedUpdate) {
     ASSERT_TRUE(region);
     auto state = region->GetRegionState();
 
-    // Width not positive, and a NaN point
+    // Width not positive, a NaN point, and wrong point count
     ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, -1.0, 3.0}, 0.0, csys));
     ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {NAN, 5.0, 4.0, 3.0}, 0.0, csys));
+    ASSERT_FALSE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0}, 0.0, csys));
     ASSERT_TRUE(region->GetRegionState() == state);
     ASSERT_TRUE(region_handler.GetRegion(region_id)); // region is kept
 
-    // A valid update still succeeds
+    // An unchanged valid update succeeds and keeps the state
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+    ASSERT_TRUE(region->GetRegionState() == state);
+
+    // A valid update that changes the region still succeeds
     ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 0.0, csys));
     ASSERT_FALSE(region->GetRegionState() == state);
 }
