@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 
 #include "CommonTestUtilities.h"
@@ -503,7 +505,26 @@ struct ConcurrentCase {
     float rotation;
 };
 
-void ExpectSameLCRegion(
+class StartBarrier {
+public:
+    explicit StartBarrier(int count) : _remaining(count) {}
+
+    void Wait() {
+        std::unique_lock<std::mutex> lock(_mutex);
+        if (--_remaining == 0) {
+            _cv.notify_all();
+        } else {
+            _cv.wait(lock, [this]() { return _remaining == 0; });
+        }
+    }
+
+private:
+    std::mutex _mutex;
+    std::condition_variable _cv;
+    int _remaining;
+};
+
+void AssertSameLCRegion(
     const std::shared_ptr<casacore::LCRegion>& actual, const std::shared_ptr<casacore::LCRegion>& expected, const std::string& message) {
     ASSERT_TRUE(actual) << message;
     ASSERT_EQ(actual->boundingBox().start(), expected->boundingBox().start()) << message;
@@ -547,20 +568,75 @@ TEST_F(RegionMatchedTest, TestConcurrentMatchedImageLCRegions) {
             auto region = region_handler.GetRegion(region_id);
             ASSERT_TRUE(region);
 
+            StartBarrier barrier(num_images);
             std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(num_images);
             std::vector<std::thread> threads;
             for (int i = 0; i < num_images; ++i) {
-                threads.emplace_back([&, i]() { lc_regions[i] = region->GetLCRegion(i + 1, frames[i]->CoordinateSystem(), image_shape); });
+                threads.emplace_back([&, i]() {
+                    barrier.Wait();
+                    lc_regions[i] = region->GetLCRegion(i + 1, frames[i]->CoordinateSystem(), image_shape);
+                });
             }
             for (auto& thread : threads) {
                 thread.join();
             }
 
             for (int i = 0; i < num_images; ++i) {
-                ExpectSameLCRegion(lc_regions[i], expected, fmt::format("{}: round {} image {}", test_case.name, round, i + 1));
-                if (::testing::Test::HasFatalFailure()) {
-                    return;
-                }
+                ASSERT_NO_FATAL_FAILURE(
+                    AssertSameLCRegion(lc_regions[i], expected, fmt::format("{}: round {} image {}", test_case.name, round, i + 1)));
+            }
+        }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestConcurrentSameMatchedImageLCRegion) {
+    // Several threads convert and cache the same matched image at the same time; only one conversion should be cached and returned.
+    auto reference_path = FitsImages() / "noise_10px_10px.fits";
+    std::shared_ptr<Frame> reference_frame(new Frame(0, carta::FileLoader::GetLoader(reference_path), "0"));
+    auto reference_csys = reference_frame->CoordinateSystem();
+    std::shared_ptr<Frame> matched_frame(new Frame(1, carta::FileLoader::GetLoader(reference_path), "0"));
+    auto matched_csys = matched_frame->CoordinateSystem();
+    auto image_shape = matched_frame->ImageShape();
+    const int num_threads(8);
+
+    std::vector<ConcurrentCase> cases = {
+        {"rectangle", CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0},
+        {"rotbox", CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 30.0},
+        {"ellipse", CARTA::RegionType::ELLIPSE, {5.0, 5.0, 4.0, 2.0}, 20.0},
+        {"polygon", CARTA::RegionType::POLYGON, {2.0, 2.0, 8.0, 3.0, 6.0, 8.0, 3.0, 6.0}, 0.0},
+    };
+
+    for (const auto& test_case : cases) {
+        carta::RegionHandler expected_handler;
+        int expected_id(-1);
+        ASSERT_TRUE(SetRegion(expected_handler, 0, expected_id, test_case.type, test_case.points, test_case.rotation, reference_csys));
+        auto expected = expected_handler.GetRegion(expected_id)->GetLCRegion(1, matched_csys, image_shape);
+        ASSERT_TRUE(expected) << test_case.name;
+
+        for (int round = 0; round < 30; ++round) {
+            carta::RegionHandler region_handler;
+            int region_id(-1);
+            ASSERT_TRUE(SetRegion(region_handler, 0, region_id, test_case.type, test_case.points, test_case.rotation, reference_csys));
+            auto region = region_handler.GetRegion(region_id);
+            ASSERT_TRUE(region);
+
+            StartBarrier barrier(num_threads);
+            std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(num_threads);
+            std::vector<std::thread> threads;
+            for (int i = 0; i < num_threads; ++i) {
+                threads.emplace_back([&, i]() {
+                    barrier.Wait();
+                    lc_regions[i] = region->GetLCRegion(1, matched_csys, image_shape);
+                });
+            }
+            for (auto& thread : threads) {
+                thread.join();
+            }
+
+            for (int i = 0; i < num_threads; ++i) {
+                ASSERT_NO_FATAL_FAILURE(
+                    AssertSameLCRegion(lc_regions[i], expected, fmt::format("{}: round {} thread {}", test_case.name, round, i)));
+                ASSERT_EQ(lc_regions[i].get(), lc_regions[0].get()) << test_case.name << ": round " << round << " thread " << i;
             }
         }
     }
@@ -568,6 +644,7 @@ TEST_F(RegionMatchedTest, TestConcurrentMatchedImageLCRegions) {
 
 TEST_F(RegionMatchedTest, TestConcurrentMatchedImageRegionRecords) {
     // Records for export are converted from the same reference region, in the same threads as LCRegions.
+    // Polygon exercises GetConvertedLCRegion() -> toRecord(); rotbox exercises GetRegionPointsRecord() -> GetRotboxRecord().
     auto reference_path = FitsImages() / "noise_10px_10px.fits";
     std::shared_ptr<Frame> reference_frame(new Frame(0, carta::FileLoader::GetLoader(reference_path), "0"));
     auto reference_csys = reference_frame->CoordinateSystem();
@@ -577,42 +654,56 @@ TEST_F(RegionMatchedTest, TestConcurrentMatchedImageRegionRecords) {
         frames.emplace_back(new Frame(i + 1, carta::FileLoader::GetLoader(reference_path), "0"));
     }
     auto image_shape = frames[0]->ImageShape();
-    std::vector<float> points = {2.0, 2.0, 8.0, 3.0, 6.0, 8.0, 3.0, 6.0};
 
-    carta::RegionHandler expected_handler;
-    int expected_id(-1);
-    ASSERT_TRUE(SetRegion(expected_handler, 0, expected_id, CARTA::RegionType::POLYGON, points, 0.0, reference_csys));
-    auto expected = expected_handler.GetRegion(expected_id)->GetImageRegionRecord(1, frames[0]->CoordinateSystem(), image_shape);
-    ASSERT_FALSE(expected.empty());
+    std::vector<ConcurrentCase> cases = {
+        {"polygon", CARTA::RegionType::POLYGON, {2.0, 2.0, 8.0, 3.0, 6.0, 8.0, 3.0, 6.0}, 0.0},
+        {"rotbox", CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 30.0},
+    };
 
-    for (int round = 0; round < 30; ++round) {
-        carta::RegionHandler region_handler;
-        int region_id(-1);
-        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::RegionType::POLYGON, points, 0.0, reference_csys));
-        auto region = region_handler.GetRegion(region_id);
+    for (const auto& test_case : cases) {
+        carta::RegionHandler expected_handler;
+        int expected_id(-1);
+        ASSERT_TRUE(SetRegion(expected_handler, 0, expected_id, test_case.type, test_case.points, test_case.rotation, reference_csys));
+        auto expected = expected_handler.GetRegion(expected_id)->GetImageRegionRecord(1, frames[0]->CoordinateSystem(), image_shape);
+        ASSERT_FALSE(expected.empty()) << test_case.name;
+        ASSERT_TRUE(expected.isDefined("x")) << test_case.name;
+        ASSERT_TRUE(expected.isDefined("y")) << test_case.name;
 
-        std::vector<casacore::TableRecord> records(num_images);
-        std::vector<std::thread> threads;
-        for (int i = 0; i < num_images; ++i) {
-            threads.emplace_back(
-                [&, i]() { records[i] = region->GetImageRegionRecord(i + 1, frames[i]->CoordinateSystem(), image_shape); });
-        }
-        for (auto& thread : threads) {
-            thread.join();
-        }
+        for (int round = 0; round < 30; ++round) {
+            carta::RegionHandler region_handler;
+            int region_id(-1);
+            ASSERT_TRUE(SetRegion(region_handler, 0, region_id, test_case.type, test_case.points, test_case.rotation, reference_csys));
+            auto region = region_handler.GetRegion(region_id);
+            ASSERT_TRUE(region);
 
-        for (int i = 0; i < num_images; ++i) {
-            ASSERT_TRUE(casacore::allEQ(records[i].asArrayFloat("x"), expected.asArrayFloat("x")))
-                << "round " << round << " image " << i + 1;
-            ASSERT_TRUE(casacore::allEQ(records[i].asArrayFloat("y"), expected.asArrayFloat("y")))
-                << "round " << round << " image " << i + 1;
+            StartBarrier barrier(num_images);
+            std::vector<casacore::TableRecord> records(num_images);
+            std::vector<std::thread> threads;
+            for (int i = 0; i < num_images; ++i) {
+                threads.emplace_back([&, i]() {
+                    barrier.Wait();
+                    records[i] = region->GetImageRegionRecord(i + 1, frames[i]->CoordinateSystem(), image_shape);
+                });
+            }
+            for (auto& thread : threads) {
+                thread.join();
+            }
+
+            for (int i = 0; i < num_images; ++i) {
+                ASSERT_TRUE(records[i].isDefined("x")) << test_case.name << ": round " << round << " image " << i + 1;
+                ASSERT_TRUE(records[i].isDefined("y")) << test_case.name << ": round " << round << " image " << i + 1;
+                ASSERT_TRUE(casacore::allEQ(records[i].asArrayFloat("x"), expected.asArrayFloat("x")))
+                    << test_case.name << ": round " << round << " image " << i + 1;
+                ASSERT_TRUE(casacore::allEQ(records[i].asArrayFloat("y"), expected.asArrayFloat("y")))
+                    << test_case.name << ": round " << round << " image " << i + 1;
+            }
         }
     }
 }
 
-TEST_F(RegionMatchedTest, TestConcurrentTwoRegionsOnSameMatchedImage) {
-    // Two regions of one file convert to one matched image at the same time. They share the reference and the output
-    // coordinate system objects, which casacore changes while it converts.
+TEST_F(RegionMatchedTest, TestConcurrentRegionsOnSameMatchedImage) {
+    // Several regions of one file convert to one matched image at the same time. They share the reference and output
+    // coordinate system objects and casacore's static conversion buffers.
     auto reference_path = FitsImages() / "noise_10px_10px.fits";
     std::shared_ptr<Frame> reference_frame(new Frame(0, carta::FileLoader::GetLoader(reference_path), "0"));
     auto reference_csys = reference_frame->CoordinateSystem();
@@ -642,22 +733,78 @@ TEST_F(RegionMatchedTest, TestConcurrentTwoRegionsOnSameMatchedImage) {
             int id(-1);
             ASSERT_TRUE(SetRegion(region_handler, 0, id, test_case.type, test_case.points, test_case.rotation, reference_csys));
             regions.push_back(region_handler.GetRegion(id));
+            ASSERT_TRUE(regions.back());
         }
 
+        StartBarrier barrier(regions.size());
         std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(regions.size());
         std::vector<std::thread> threads;
         for (size_t i = 0; i < regions.size(); ++i) {
-            threads.emplace_back([&, i]() { lc_regions[i] = regions[i]->GetLCRegion(1, matched_csys, image_shape); });
+            threads.emplace_back([&, i]() {
+                barrier.Wait();
+                lc_regions[i] = regions[i]->GetLCRegion(1, matched_csys, image_shape);
+            });
         }
         for (auto& thread : threads) {
             thread.join();
         }
 
         for (size_t i = 0; i < regions.size(); ++i) {
-            ExpectSameLCRegion(lc_regions[i], expected[i], fmt::format("{}: round {}", cases[i].name, round));
-            if (::testing::Test::HasFatalFailure()) {
-                return;
-            }
+            ASSERT_NO_FATAL_FAILURE(AssertSameLCRegion(lc_regions[i], expected[i], fmt::format("{}: round {}", cases[i].name, round)));
+        }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestConcurrentIndependentRegions) {
+    // Independent regions with their own reference and matched frames convert at the same time.
+    // Nothing is shared in CARTA, so this exercises casacore's process-wide static conversion buffers.
+    auto reference_path = FitsImages() / "noise_10px_10px.fits";
+    std::vector<ConcurrentCase> cases = {
+        {"polygon", CARTA::RegionType::POLYGON, {2.0, 2.0, 8.0, 3.0, 6.0, 8.0, 3.0, 6.0}, 0.0},
+        {"ellipse", CARTA::RegionType::ELLIPSE, {5.0, 5.0, 4.0, 2.0}, 20.0},
+        {"rotbox", CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 3.0}, 30.0},
+    };
+
+    std::vector<std::shared_ptr<Frame>> ref_frames;
+    std::vector<std::shared_ptr<Frame>> matched_frames;
+    std::vector<std::shared_ptr<casacore::LCRegion>> expected;
+    for (const auto& test_case : cases) {
+        ref_frames.emplace_back(new Frame(0, carta::FileLoader::GetLoader(reference_path), "0"));
+        matched_frames.emplace_back(new Frame(1, carta::FileLoader::GetLoader(reference_path), "0"));
+        carta::RegionHandler handler;
+        int id(-1);
+        ASSERT_TRUE(SetRegion(handler, 0, id, test_case.type, test_case.points, test_case.rotation, ref_frames.back()->CoordinateSystem()));
+        expected.push_back(
+            handler.GetRegion(id)->GetLCRegion(1, matched_frames.back()->CoordinateSystem(), matched_frames.back()->ImageShape()));
+        ASSERT_TRUE(expected.back()) << test_case.name;
+    }
+
+    for (int round = 0; round < 30; ++round) {
+        std::vector<carta::RegionHandler> handlers(cases.size());
+        std::vector<std::shared_ptr<carta::Region>> regions(cases.size());
+        for (size_t i = 0; i < cases.size(); ++i) {
+            int id(-1);
+            ASSERT_TRUE(
+                SetRegion(handlers[i], 0, id, cases[i].type, cases[i].points, cases[i].rotation, ref_frames[i]->CoordinateSystem()));
+            regions[i] = handlers[i].GetRegion(id);
+            ASSERT_TRUE(regions[i]);
+        }
+
+        StartBarrier barrier(regions.size());
+        std::vector<std::shared_ptr<casacore::LCRegion>> lc_regions(regions.size());
+        std::vector<std::thread> threads;
+        for (size_t i = 0; i < regions.size(); ++i) {
+            threads.emplace_back([&, i]() {
+                barrier.Wait();
+                lc_regions[i] = regions[i]->GetLCRegion(1, matched_frames[i]->CoordinateSystem(), matched_frames[i]->ImageShape());
+            });
+        }
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        for (size_t i = 0; i < regions.size(); ++i) {
+            ASSERT_NO_FATAL_FAILURE(AssertSameLCRegion(lc_regions[i], expected[i], fmt::format("{}: round {}", cases[i].name, round)));
         }
     }
 }

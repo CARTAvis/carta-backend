@@ -42,8 +42,7 @@ public:
 
 private:
     // Reference region in world coordinates (reference coordinate system)
-    void InitReferenceWCRegion();
-    void SetReferenceWCRegion(); // caller must hold _conversion_mutex
+    void InitReferenceWCRegion(); // caller must hold _conversion_mutex
     bool RectangleControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points);
     bool EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation);
     bool CartaPointToWorld(const CARTA::Point& point, std::vector<casacore::Quantity>& world_point);
@@ -87,15 +86,16 @@ private:
 
     // Reference region: control points converted to world coords,
     // cached as WCRegion (may be null if outside coordinate system).
-    // Set on first use by InitReferenceWCRegion(), read-only afterwards. Both are used only while _conversion_mutex is held.
+    // Set on first use by InitReferenceWCRegion(), read-only afterwards. All three are accessed only while _conversion_mutex is held.
     std::vector<casacore::Quantity> _wcs_control_points;
     std::shared_ptr<casacore::WCRegion> _reference_region;
     bool _reference_region_set = false;
 
     // Held for the whole of a conversion (GetImageRegion, GetImageRegionRecord), by all converters in the process.
     // Conversions create the reference region on first use, and convert with casacore objects (WCRegion, CoordinateSystem,
-    // measures) that change internal state even in const methods. The coordinate systems are shared by all regions of an
-    // image, and tests showed wrong results for different regions converting at once, so the mutex is not per converter.
+    // measures) that change internal state even in const methods. Casacore coordinate classes (e.g.,
+    // DirectionCoordinate::toPixel, CoordinateSystem::toPixel) also use function-local static buffers shared process-wide
+    // even across independent CoordinateSystem objects, so the mutex is static rather than per converter or per image.
     // Lock order: take before _region_mutex. Do not call Region or Frame while holding it.
     static inline std::mutex _conversion_mutex;
 

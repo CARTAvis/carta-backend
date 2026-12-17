@@ -34,18 +34,14 @@ RegionConverter::RegionConverter(const RegionState& state, std::shared_ptr<casac
 
 void RegionConverter::InitReferenceWCRegion() {
     // Caller must hold _conversion_mutex.
-    if (!_reference_region_set) {
-        SetReferenceWCRegion();
-        _reference_region_set = true;
-    }
-}
-
-void RegionConverter::SetReferenceWCRegion() {
     // Create WCRegion (world coordinate region) in the reference image according to type using wcs control points.
-    // Sets _reference_region (including to nullptr if fails) and _wcs_control_points.
-    // Do not call directly: use InitReferenceWCRegion(). Caller must hold _conversion_mutex.
+    // Sets _reference_region (including to nullptr if fails), _wcs_control_points, and _reference_region_set.
     // Supports closed (not line-type) annotation regions, for conversion to matched image LCRegion then Record for export.
     // Rotated box is rotated, do not use for Record!
+    if (_reference_region_set) {
+        return;
+    }
+
     _wcs_control_points.clear();
     casacore::WCRegion* region(nullptr);
     std::vector<casacore::Quantity> world_points; // for converting one point at a time
@@ -128,6 +124,7 @@ void RegionConverter::SetReferenceWCRegion() {
     }
 
     _reference_region.reset(region);
+    _reference_region_set = true;
 }
 
 bool RegionConverter::RectangleControlPointsToWorld(std::vector<casacore::Quantity>& world_corners) {
@@ -303,6 +300,7 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
 
 std::shared_ptr<casacore::LCRegion> RegionConverter::GetConvertedLCRegion(
     int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool report_error) {
+    // Caller must hold _conversion_mutex.
     // Convert reference WCRegion to LCRegion in output coord_sys and shape.
     // Check cache before calling this else will needlessly create a new LCRegion for the same image.
     std::shared_ptr<casacore::LCRegion> lc_region;
@@ -697,6 +695,7 @@ casacore::TableRecord RegionConverter::GetImageRegionRecord(
 
 casacore::TableRecord RegionConverter::GetRegionPointsRecord(
     std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
+    // Caller must hold _conversion_mutex.
     // Convert control points to output coord sys if needed, and return completed record.
     // Used when LCRegion::toRecord() fails, usually outside image.
     casacore::TableRecord record;
