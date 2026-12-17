@@ -16,7 +16,7 @@
 using namespace carta;
 
 Region::Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys)
-    : _coord_sys(csys), _valid(CheckPoints(state.control_points, state.type)), _lcregion_set(false), _region_state(state) {}
+    : _coord_sys(csys), _region_state(state), _valid(CheckPoints(state.control_points, state.type)), _lcregion_set(false) {}
 
 // *************************************************************************
 // Region settings
