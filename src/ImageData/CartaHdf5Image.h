@@ -33,7 +33,8 @@ public:
     // Function to open a CARTA HDF5 image
     static casacore::LatticeBase* OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec);
 
-    // Register the open function in casacore::ImageOpener
+    // Register the open function in casacore::ImageOpener, so that casacore opens HDF5 images in image expressions and
+    // concatenations with this class, which uses the HDF5 lock. Call it before other threads start, and before opening such images.
     static void RegisterOpenFunction();
 
     inline const std::shared_ptr<casacore::HDF5Group> Group() const {

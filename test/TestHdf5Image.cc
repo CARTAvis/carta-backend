@@ -166,10 +166,16 @@ TEST_F(Hdf5ImageTest, ReadTwoImagesInSeveralThreads) {
         }
     }
 
-    std::atomic<int> num_wrong(0);
+    const int num_threads(4);
+    std::atomic<int> num_wrong(0), num_started(0);
     std::vector<std::thread> threads;
-    for (int t = 0; t < 4; ++t) {
+    for (int t = 0; t < num_threads; ++t) {
         threads.emplace_back([&, t]() {
+            // Start reading together, so that the reads overlap
+            ++num_started;
+            while (num_started < num_threads) {
+                std::this_thread::yield();
+            }
             std::vector<float> data;
             for (int i = 0; i < 40; ++i) {
                 int image(t % frames.size()), block(i % num_blocks);
@@ -195,10 +201,11 @@ TEST_F(Hdf5ImageTest, OpenAndCloseImagesWhileAnotherIsRead) {
     std::vector<float> expected(slicer.slicer.length().product()), data(expected.size());
     ASSERT_TRUE(frame->GetSlicerData(slicer, expected.data()));
 
-    std::atomic<bool> stop(false);
+    std::atomic<bool> started(false), done(false);
     std::atomic<int> num_not_opened(0);
     std::thread thread([&]() {
-        while (!stop) {
+        started = true;
+        for (int i = 0; i < 30; ++i) {
             auto path = (Hdf5Images() / "10x10x10.hdf5").string();
             CARTA::FileInfo file_info;
             carta::FileInfoLoader info_loader(path);
@@ -207,16 +214,22 @@ TEST_F(Hdf5ImageTest, OpenAndCloseImagesWhileAnotherIsRead) {
                 ++num_not_opened;
             }
         }
+        done = true;
     });
 
-    int num_wrong(0);
-    for (int i = 0; i < 40; ++i) {
+    // Read while the other thread opens and closes the images
+    while (!started) {
+        std::this_thread::yield();
+    }
+    int num_reads(0), num_wrong(0);
+    while (!done) {
+        ++num_reads;
         if (!frame->GetSlicerData(slicer, data.data()) || std::memcmp(data.data(), expected.data(), expected.size() * sizeof(float)) != 0) {
             ++num_wrong;
         }
     }
-    stop = true;
     thread.join();
+    EXPECT_GT(num_reads, 0);
     EXPECT_EQ(num_wrong, 0);
     EXPECT_EQ(num_not_opened, 0);
 }

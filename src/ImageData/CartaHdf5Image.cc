@@ -8,6 +8,8 @@
 
 #include "CartaHdf5Image.h"
 
+#include <mutex>
+
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/Projection.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
@@ -51,7 +53,14 @@ CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
       _lattice(std::make_unique<casacore::HDF5Lattice<float>>(*other._lattice)),
       _shape(other._shape) {
     if (other._pixel_mask != nullptr) {
-        _pixel_mask = other._pixel_mask->clone();
+        try {
+            _pixel_mask = other._pixel_mask->clone();
+        } catch (...) {
+            // The destructor does not run, so destroy the lattice under the lock
+            Hdf5Lock hdf5_lock;
+            _lattice.reset();
+            throw;
+        }
     }
 }
 
@@ -66,7 +75,9 @@ casacore::LatticeBase* CartaHdf5Image::OpenCartaHdf5Image(const casacore::String
 }
 
 void CartaHdf5Image::RegisterOpenFunction() {
-    casacore::ImageOpener::registerOpenImageFunction(casacore::ImageOpener::HDF5, &OpenCartaHdf5Image);
+    // Once: casacore keeps the open functions in a map without a lock
+    static std::once_flag registered;
+    std::call_once(registered, casacore::ImageOpener::registerOpenImageFunction, casacore::ImageOpener::HDF5, &OpenCartaHdf5Image);
 }
 
 // Image interface
