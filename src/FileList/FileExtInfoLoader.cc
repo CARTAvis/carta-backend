@@ -54,13 +54,14 @@ bool carta::GetSpectralFrameFromCtype(const std::string& ctype, std::string& fra
     }
 
     static const std::unordered_set<std::string> algorithm_codes = {
-        "F2W", "F2V", "F2A", "W2F", "W2V", "W2A", "V2F", "V2W", "V2A", "LOG", "GRI", "GRA", "TAB"};
+        "F2W", "F2V", "F2A", "W2F", "W2V", "W2A", "V2F", "V2W", "V2A", "A2F", "A2W", "A2V", "LOG", "GRI", "GRA", "TAB"};
     if (algorithm_codes.count(suffix)) {
         return false;
     }
 
-    // casacore MFrequency does not know the AIPS names
-    static const std::unordered_map<std::string, std::string> aips_frames = {{"LSR", "LSRK"}, {"HEL", "BARYCENT"}, {"OBS", "TOPOCENT"}};
+    // AIPS frame names, as casacore FITSSpectralUtil::frameFromTag reads them
+    static const std::unordered_map<std::string, std::string> aips_frames = {{"LSR", "LSRK"}, {"HEL", "BARYCENT"}, {"OBS", "TOPOCENT"},
+        {"LSD", "LSRD"}, {"GEO", "GEOCENTR"}, {"SOU", "SOURCE"}, {"GAL", "GALACTOC"}};
     auto aips_frame = aips_frames.find(suffix);
     frame = (aips_frame == aips_frames.end() ? suffix : aips_frame->second);
     return true;
@@ -1134,8 +1135,12 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
 
         // Make a spectral coordinate (if any) and add it to the coordinate system
         if (calc_spectral_range && axes.spectral >= 0 && axes.spectral < shape.size()) {
+            // casacore matches TOPOCENT, BARYCENT, GEOCENTR and GALACTOC by prefix, but not these SPECSYS values
+            static const std::unordered_map<std::string, std::string> specsys_frames = {
+                {"SOURCE", "REST"}, {"HELIOCEN", "BARY"}, {"LOCALGRP", "LGROUP"}};
+            auto specsys_frame = specsys_frames.find(specsys);
             casacore::MFrequency::Types frequency_type;
-            if (casacore::MFrequency::getType(frequency_type, specsys)) {
+            if (casacore::MFrequency::getType(frequency_type, specsys_frame == specsys_frames.end() ? specsys : specsys_frame->second)) {
                 // Convert velocities to frequencies
                 casacore::SpectralCoordinate spectral_coordinate;
                 double fits_offset(1.0); // FITS is one-based

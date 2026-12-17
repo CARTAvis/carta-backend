@@ -489,11 +489,20 @@ TEST(SpectralFrameFromCtype, LegacyAipsSuffix) {
     EXPECT_EQ(frame, "BARYCENT");
     EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-OBS", frame));
     EXPECT_EQ(frame, "TOPOCENT");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("VELO-LSD", frame));
+    EXPECT_EQ(frame, "LSRD");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-GEO", frame));
+    EXPECT_EQ(frame, "GEOCENTR");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("VELO-SOU", frame));
+    EXPECT_EQ(frame, "SOURCE");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FELO-GAL", frame));
+    EXPECT_EQ(frame, "GALACTOC");
     EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-LSRK", frame));
     EXPECT_EQ(frame, "LSRK");
 
     frame = "unchanged";
-    for (const std::string ctype : {"WAVE-LOG", "FREQ-F2W", "VELO-F2V", "FELO-TAB", "VRAD-LSR", "FREQ", "VELO-", ""}) {
+    for (const std::string ctype :
+        {"WAVE-LOG", "FREQ-F2W", "VELO-F2V", "FELO-TAB", "FREQ-A2F", "FREQ-A2W", "VELO-A2V", "VRAD-LSR", "FREQ", "VELO-", ""}) {
         EXPECT_FALSE(GetSpectralFrameFromCtype(ctype, frame)) << ctype;
         EXPECT_EQ(frame, "unchanged") << ctype;
     }
@@ -594,11 +603,17 @@ INSTANTIATE_TEST_SUITE_P(SpectralFrameCases, SpectralFrameTest,
                          SpectralFrameCase{"WAVE-LOG", "BARYCENT", "BARYCENT", "WAVE-LOG", "", ""},
                          SpectralFrameCase{"FREQ-F2W", std::nullopt, "", "FREQ-F2W", "", ""},
                          SpectralFrameCase{"VELO-F2V", std::nullopt, "", "VELO-F2V", "", ""},
+                         SpectralFrameCase{"FREQ-A2F", std::nullopt, "", "FREQ-A2F", "", ""},
+                         SpectralFrameCase{"VELO-A2V", std::nullopt, "", "VELO-A2V", "", ""},
                          // legacy AIPS frame suffix, without SPECSYS; casacore converts the FELO-HEL header of .fits
                          SpectralFrameCase{"FREQ-LSR", std::nullopt, "LSRK", "FREQ-LSR", "", "Frequency range"},
                          SpectralFrameCase{"FELO-HEL", std::nullopt, "BARYCENT", "VRAD", "BARYCENT", "", "BARY"},
                          SpectralFrameCase{"VELO-LSR", std::nullopt, "LSRK", "VELO", "LSRK", "Velocity range"},
                          SpectralFrameCase{"VELO-OBS", std::nullopt, "TOPOCENT", "VELO", "TOPOCENT", "Velocity range"},
+                         SpectralFrameCase{"VELO-LSD", std::nullopt, "LSRD", "VELO", "LSRD", "Velocity range"},
+                         SpectralFrameCase{"VELO-GEO", std::nullopt, "GEOCENTR", "VELO", "GEOCENTR", "Velocity range"},
+                         SpectralFrameCase{"VELO-SOU", std::nullopt, "SOURCE", "VELO", "SOURCE", "Velocity range"},
+                         SpectralFrameCase{"VELO-GAL", std::nullopt, "GALACTOC", "VELO", "GALACTOC", "Velocity range"},
                          // with an empty SPECSYS
                          SpectralFrameCase{"VELO-LSR", "", "LSRK", "VELO", "LSRK", "Velocity range"},
                          // SPECSYS wins over the suffix
