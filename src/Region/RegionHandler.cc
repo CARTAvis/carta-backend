@@ -71,7 +71,7 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
     if (region) {
         // An invalid state is rejected and the region keeps its old state: report the failure
         bool region_changed(false);
-        valid_region = region->UpdateRegion(region_state, &region_changed);
+        valid_region = region->UpdateRegion(region_state, &region_changed, csys);
 
         if (region_changed) {
             UpdateNewSpectralRequirements(region_id); // set all req "new"

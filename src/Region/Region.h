@@ -34,8 +34,9 @@ public:
     };
 
     // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid.
-    // If region_changed is given, it is set to whether the type, control points or rotation changed, for this update.
-    bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr);
+    // If region_changed is given, it is set to whether the reference file, type, control points or rotation changed, for this update.
+    // If csys is given and the reference file changed, the reference coordinate system is updated too.
+    bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr, std::shared_ptr<casacore::CoordinateSystem> csys = nullptr);
 
     // RegionState accessors, including region type information
     inline RegionState GetRegionState() {
@@ -62,6 +63,7 @@ public:
     }
 
     inline std::shared_ptr<casacore::CoordinateSystem> CoordinateSystem() {
+        std::lock_guard<std::mutex> guard(_region_state_mutex);
         return _coord_sys;
     }
 
@@ -95,7 +97,7 @@ private:
     casacore::TableRecord GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& shape);
     void CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape);
 
-    // Coordinate system of reference image
+    // Coordinate system of reference image (guarded by _region_state_mutex)
     std::shared_ptr<casacore::CoordinateSystem> _coord_sys;
 
     // Region parameters
