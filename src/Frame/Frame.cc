@@ -431,7 +431,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     int tile_width;
     int tile_height;
 
-    if (GetRasterTileData(z, stokes, tile_data_ptr, tile, tile_width, tile_height, error)) {
+    if (GetRasterTileData(z, stokes, tile_data_ptr, tile, tile_width, tile_height, error, is_current_z)) {
         size_t tile_image_data_size = sizeof(float) * tile_data_ptr->size(); // tile image data size in bytes
 
         if (is_current_z && ZStokesChanged(z, stokes)) {
@@ -507,8 +507,8 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     return false;
 }
 
-bool Frame::GetRasterTileData(
-    int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error) {
+bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width,
+    int& height, bool& error, bool is_current_z) {
     int mip = Tile::LayerToMip(tile.layer, _dims.width, _dims.height, TILE_SIZE, TILE_SIZE);
     if (mip == -1) {
         spdlog::error("Invalid tile layer {} for image size {}x{}.", tile.layer, _dims.width, _dims.height);
@@ -541,6 +541,18 @@ bool Frame::GetRasterTileData(
         // The tile cache has full-resolution tiles only, and is not used when contours are enabled
         tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
         loaded_data = true;
+    }
+
+    if (!loaded_data && is_current_z && ZStokesChanged(z, stokes)) {
+        return false; // do not read a channel that is no longer needed
+    }
+
+    // Without the full channel in the cache, read only the tile
+    if (!loaded_data && mip == 1 && !_image_cache->HasChannel(z, stokes)) {
+        auto slicer = GetImageSlicer(
+            AxisRange(bounds.x_min(), bounds.x_max() - 1), AxisRange(bounds.y_min(), bounds.y_max() - 1), AxisRange(z), stokes);
+        tile_data_ptr->resize(width * height);
+        return _loader->GetSlice(slicer, tile_data_ptr->data());
     }
 
     // Fall back to using the full image cache.
@@ -1754,10 +1766,8 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
     }
 
     bool success = false;
-    auto current = CurrentChannel();
-    if (stokes_region) {
-        current = {stokes_region->stokes_source.z_range.from, stokes_region->stokes_source.stokes};
-    }
+    const ImageChannel current =
+        stokes_region ? ImageChannel{stokes_region->stokes_source.z_range.from, stokes_region->stokes_source.stokes} : CurrentChannel();
 
     if (_image_fitter) {
         std::vector<CARTA::Beam> beams;
@@ -2435,19 +2445,19 @@ bool Frame::SetVectorOverlayParameters(const CARTA::SetVectorOverlayParameters& 
 }
 
 bool Frame::CalculateVectorField(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
-    if (_vector_field.ClearParameters(callback, CurrentZ())) {
-        return true;
-    }
-    return DoVectorFieldCalculation(callback);
-}
-
-bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
     // This can wait for a channel to load, so do it before the lock that delays closing the file
     const auto current = CurrentChannel();
 
     // Prevent deleting the Frame while this task is not finished yet
     std::shared_lock lock(GetActiveTaskMutex());
 
+    if (!IsConnected() || _vector_field.ClearParameters(callback, current.z)) {
+        return true;
+    }
+    return DoVectorFieldCalculation(callback, current);
+}
+
+bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, const ImageChannel& current) {
     // Get vector field settings
     int mip = _vector_field.Mip();
     bool fractional = _vector_field.Fractional();
@@ -2474,6 +2484,9 @@ bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverl
 
     // Get image tiles data
     for (int i = 0; i < tiles.size(); ++i) {
+        if (!IsConnected()) {
+            return true;
+        }
         auto& tile = tiles[i];
         auto bounds = GetImageBounds(tile, _dims.width, _dims.height, mip);
         int width, height;

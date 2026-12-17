@@ -70,13 +70,13 @@ public:
     }
 };
 
-// An image of 4x3 pixels and 2 channels, which calls a function with the channel before each read
+// An image of 300x3 pixels and 2 channels, which calls a function before each read
 class HookedImage : public casacore::TempImage<float> {
 public:
-    using Hook = std::function<void(int)>;
+    using Hook = std::function<void(const casacore::Slicer&)>;
 
     HookedImage(std::shared_ptr<Hook> hook)
-        : TempImage<float>(casacore::IPosition(3, 4, 3, 2), casacore::CoordinateUtil::defaultCoords3D()), _hook(hook) {
+        : TempImage<float>(casacore::IPosition(3, 300, 3, 2), casacore::CoordinateUtil::defaultCoords3D()), _hook(hook) {
         set(1.0);
     }
 
@@ -86,7 +86,7 @@ public:
 
     casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
         if (*_hook) {
-            (*_hook)(section.start()(2));
+            (*_hook)(section);
         }
         return TempImage<float>::doGetSlice(buffer, section);
     }
@@ -99,9 +99,11 @@ class CacheTestSession : public Session {
 public:
     static constexpr int FILE_ID = 0;
 
-    CacheTestSession(const fs::path& image_path) : Session(nullptr, nullptr, 0, "", nullptr) {
+    CacheTestSession(const fs::path& image_path) : CacheTestSession(FileLoader::GetLoader(image_path)) {}
+
+    CacheTestSession(std::shared_ptr<FileLoader> loader) : Session(nullptr, nullptr, 0, "", nullptr) {
         IncreaseRefCount(); // as for a connected client
-        _frames[FILE_ID] = std::make_shared<Frame>(0, FileLoader::GetLoader(image_path), "0");
+        _frames[FILE_ID] = std::make_shared<Frame>(0, loader, "0");
     }
 
     int Depth() {
@@ -111,6 +113,10 @@ public:
     std::shared_ptr<Frame> GetFrame() {
         return _frames.at(FILE_ID);
     }
+
+    using Session::DeleteFrame;
+    using Session::SendSpectralProfileData;
+    using Session::SendVectorFieldData;
 
     // The new region has id 1
     bool SetRectangle() {
@@ -847,8 +853,8 @@ TEST_F(ImageCacheTest, NoMemoryWhileReadingIsReported) {
     auto hook = std::make_shared<HookedImage::Hook>();
     CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
     ASSERT_TRUE(frame.IsValid());
-    *hook = [](int z) {
-        if (z == 1) {
+    *hook = [](const casacore::Slicer& section) {
+        if (section.start()(2) == 1) {
             throw std::bad_alloc();
         }
     };
@@ -866,8 +872,8 @@ TEST_F(ImageCacheTest, RequestWaitsForChannelChange) {
         ASSERT_TRUE(frame.IsValid());
 
         std::promise<void> loading, finish;
-        *hook = [&](int z) {
-            if (z == 1) {
+        *hook = [&](const casacore::Slicer& section) {
+            if (section.start()(2) == 1) {
                 loading.set_value();
                 finish.get_future().wait();
                 if (!load_ok) {
@@ -887,4 +893,54 @@ TEST_F(ImageCacheTest, RequestWaitsForChannelChange) {
         EXPECT_EQ(change.get(), load_ok);
         EXPECT_EQ(current_z.get(), load_ok ? 1 : 0);
     }
+}
+
+TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
+    for (bool vector_field : {false, true}) {
+        auto hook = std::make_shared<HookedImage::Hook>();
+        CacheTestSession session(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+        auto frame = session.GetFrame();
+        CARTA::SetSpectralRequirements_SpectralConfig config;
+        config.set_coordinate("z");
+        ASSERT_TRUE(frame->SetSpectralRequirements(CURSOR_REGION_ID, {config}));
+
+        std::promise<void> loading, finish;
+        std::atomic<bool> first(true);
+        *hook = [&](const casacore::Slicer& section) {
+            if (section.start()(2) == 1 && first.exchange(false)) {
+                loading.set_value();
+                finish.get_future().wait();
+            }
+        };
+        std::string message;
+        auto change = std::async(std::launch::async, [&]() { return frame->SetImageChannels(1, 0, message); });
+        loading.get_future().wait();
+
+        const auto num_owners = frame.use_count();
+        auto request = std::async(std::launch::async, [&]() {
+            return vector_field ? session.SendVectorFieldData(CacheTestSession::FILE_ID)
+                                : session.SendSpectralProfileData(CacheTestSession::FILE_ID, CURSOR_REGION_ID);
+        });
+        EXPECT_EQ(request.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+        EXPECT_EQ(frame.use_count(), num_owners + 1); // the request keeps the frame
+
+        // Closing the file does not wait for the channel
+        auto close = std::async(std::launch::async, [&]() { session.DeleteFrame(CacheTestSession::FILE_ID); });
+        EXPECT_EQ(close.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+        finish.set_value();
+        EXPECT_TRUE(change.get());
+        request.wait();
+    }
+}
+
+TEST_F(ImageCacheTest, TileOfAnotherChannelReadsOnlyTheTile) {
+    auto hook = std::make_shared<HookedImage::Hook>();
+    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+    ASSERT_TRUE(frame.IsValid());
+    size_t num_pixels(0);
+    *hook = [&](const casacore::Slicer& section) { num_pixels += section.length().product(); };
+    std::vector<float> data;
+    ASSERT_TRUE(frame.GetTile(1, 0, {0, 0, 1}, data));
+    EXPECT_EQ(num_pixels, 256 * 3);
+    EXPECT_TRUE(SameValues(data, std::vector<float>(256 * 3, 1.0)));
 }

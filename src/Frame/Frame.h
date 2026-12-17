@@ -245,8 +245,8 @@ protected:
 
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
-    bool GetRasterTileData(
-        int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+    bool GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height,
+        bool& error, bool is_current_z = false);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
@@ -268,7 +268,7 @@ protected:
         casacore::IPosition region_shape, casacore::LattRegionHolder& latt_region_holder);
 
     // For vector field calculation
-    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
+    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, const ImageChannel& current);
 
     // Setup
     uint32_t _session_id;
