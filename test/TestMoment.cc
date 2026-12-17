@@ -11,10 +11,12 @@
 #include "ImageGenerators/ImageMoments.h"
 #include "ImageGenerators/MomentGenerator.h"
 #include "Logger/Logger.h"
+#include "Util/Casacore.h"
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/LinearCoordinate.h>
+#include <casacore/fits/FITS/FITSSpectralUtil.h>
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/TempImage.h>
 #include <casacore/lattices/LRegions/LCBox.h>
@@ -161,9 +163,70 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     GenerateMoments(image, moment_axis);
 }
 
+namespace {
+
+std::string GetMomentHistory(std::shared_ptr<casacore::ImageInterface<float>> image, const CARTA::MomentRequest& request,
+    const casacore::ImageRegion& image_region) {
+    RegionState region;
+    region.type = CARTA::RegionType::RECTANGLE;
+    region.control_points.resize(2);
+    region.control_points[0].set_x(0.5f);
+    region.control_points[0].set_y(0.5f);
+    region.control_points[1].set_x(2);
+    region.control_points[1].set_y(2);
+
+    MomentGenerator generator("test.fits", image);
+    CARTA::MomentResponse response;
+    std::vector<GeneratedImage> results;
+    const auto spectral_axis = image->coordinates().spectralAxisNumber();
+    EXPECT_TRUE(generator.CalculateMoments(
+        0, image_region, spectral_axis, -1, 0, [](float) {}, request, response, results, region, "I"))
+        << response.message();
+    if (results.size() != 1) {
+        ADD_FAILURE() << "Expected one moment image, got " << results.size();
+        return {};
+    }
+
+    std::string history;
+    const auto& logger = results[0].image->logger();
+    for (auto iter = logger.begin(); iter != logger.end(); ++iter) {
+        history += iter->message();
+    }
+    return history;
+}
+
+CARTA::MomentRequest MakeMomentRequest(int first_channel, int last_channel, double rest_frequency, const std::string& system) {
+    CARTA::MomentRequest request;
+    request.set_axis(CARTA::MomentAxis::SPECTRAL);
+    request.add_moments(CARTA::Moment::MEAN_OF_THE_SPECTRUM);
+    request.mutable_spectral_range()->set_min(first_channel);
+    request.mutable_spectral_range()->set_max(last_channel);
+    request.set_rest_freq(rest_frequency);
+    request.set_spectral_system(system);
+    return request;
+}
+
+// Vacuum and air wavelengths in mm, with the refractive index of Greisen et al. (2006), as FITS defines it.
+std::pair<double, double> GetWavelengths(double frequency) {
+    const double vacuum = casacore::C::c / frequency * 1e3;
+    return {vacuum, vacuum / casacore::FITSSpectralUtil::refractiveIndex(vacuum * 1e3)};
+}
+
+// The two endpoints of a logged range, such as "Frequency range: [a, b](GHz)".
+std::pair<std::string, std::string> GetLoggedRange(const std::string& history, const std::string& label) {
+    std::smatch match;
+    if (!std::regex_search(history, match, std::regex(label + R"( range: \[([^,\]]+), ([^\]]+)\])"))) {
+        return {};
+    }
+    return {match[1], match[2]};
+}
+
+} // namespace
+
 struct MomentLogCase {
     casacore::MFrequency::Types native_system;
     std::string requested_system;
+    // Undefined when the requested system is unavailable: the ranges are then in the image's own system.
     casacore::MFrequency::Types expected_system;
     double rest_frequency = 230538000000.0;
     bool has_direction = true;
@@ -171,6 +234,7 @@ struct MomentLogCase {
     std::string telescope = "CUSTOM-OBSERVATORY";
     int channel_offset = 0;
     casacore::MFrequency::Types initial_system = casacore::MFrequency::Undefined;
+    int first_channel = 0; // First channel of the moment region, out of four
 };
 
 class MomentSystemLogTest : public MomentTest, public ::testing::WithParamInterface<MomentLogCase> {};
@@ -204,56 +268,34 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
     auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), coordinates);
     image->set(1.0f);
 
-    CARTA::MomentRequest request;
-    request.set_axis(CARTA::MomentAxis::SPECTRAL);
-    request.add_moments(CARTA::Moment::MEAN_OF_THE_SPECTRUM);
-    request.mutable_spectral_range()->set_min(test_case.channel_offset);
-    request.mutable_spectral_range()->set_max(test_case.channel_offset + 3);
-    request.set_rest_freq(test_case.rest_frequency);
-    request.set_spectral_system(test_case.requested_system);
+    const auto spectral_axis = coordinates.spectralAxisNumber();
+    casacore::IPosition blc(shape.size(), 0);
+    casacore::IPosition trc(shape - 1);
+    blc(spectral_axis) = test_case.first_channel;
+    const auto request = MakeMomentRequest(test_case.channel_offset + test_case.first_channel, test_case.channel_offset + 3,
+        test_case.rest_frequency, test_case.requested_system);
+    const auto history = GetMomentHistory(image, request, casacore::ImageRegion(casacore::LCBox(blc, trc, shape)));
 
-    RegionState region;
-    region.type = CARTA::RegionType::RECTANGLE;
-    region.control_points.resize(2);
-    region.control_points[0].set_x(0.5f);
-    region.control_points[0].set_y(0.5f);
-    region.control_points[1].set_x(2);
-    region.control_points[1].set_y(2);
+    const bool unavailable = test_case.expected_system == casacore::MFrequency::Undefined;
+    const auto own_system =
+        test_case.initial_system != casacore::MFrequency::Undefined ? test_case.initial_system : test_case.native_system;
+    const auto logged_system = unavailable ? own_system : test_case.expected_system;
+    EXPECT_NE(history.find("System: " + GetSpectralSystemName(logged_system) + "\n"), std::string::npos) << history;
+    const auto note = "Requested system " + test_case.requested_system + " unavailable: ";
+    EXPECT_EQ(history.find(note) != std::string::npos, unavailable) << history;
+    EXPECT_NE(history.find(test_case.rest_frequency > 0 ? fmt::format("Rest Frequency: {:.6f} GHz\n", test_case.rest_frequency / 1e9)
+                                                        : "Rest Frequency: Unknown\n"),
+        std::string::npos)
+        << history;
+    EXPECT_NE(history.find(fmt::format("Channel range: [{}, {}]\n", request.spectral_range().min(), request.spectral_range().max())),
+        std::string::npos)
+        << history;
+    EXPECT_EQ(history.find("Spectral ranges unavailable"), std::string::npos) << history;
 
-    MomentGenerator generator("test.fits", image);
-    CARTA::MomentResponse response;
-    std::vector<GeneratedImage> results;
-    const casacore::ImageRegion image_region{casacore::LCBox(shape)};
-    ASSERT_TRUE(generator.CalculateMoments(
-        0, image_region, coordinates.spectralAxisNumber(), -1, 0, [](float) {}, request, response, results, region, "I"))
-        << response.message();
-    ASSERT_EQ(results.size(), 1);
-
-    std::string history;
-    const auto& logger = results[0].image->logger();
-    for (auto iter = logger.begin(); iter != logger.end(); ++iter) {
-        history += iter->message();
-    }
-    const std::string system_label = request.spectral_system().empty()
-                                         ? std::string(casacore::MFrequency::showType(test_case.native_system))
-                                         : request.spectral_system();
-    EXPECT_NE(history.find("System: " + system_label), std::string::npos);
-    EXPECT_NE(history.find(test_case.rest_frequency > 0 ? "Rest Frequency: 230.538000 GHz" : "Rest Frequency: Unknown"), std::string::npos);
-    EXPECT_NE(
-        history.find(fmt::format("Channel range: [{}, {}]\n", test_case.channel_offset, test_case.channel_offset + 3)), std::string::npos);
-    const bool unavailable = test_case.expected_system == casacore::MFrequency::Undefined ||
-                             (test_case.expected_system == casacore::MFrequency::TOPO &&
-                                 test_case.native_system != casacore::MFrequency::TOPO && !test_case.has_observing_metadata);
-    if (unavailable) {
-        EXPECT_NE(history.find("Spectral ranges unavailable: "), std::string::npos);
-        EXPECT_EQ(history.find("Frequency range: "), std::string::npos);
-        return;
-    }
-    EXPECT_EQ(history.find("unavailable"), std::string::npos);
-    double first_frequency = (100 + test_case.channel_offset) * 1e9;
+    double first_frequency = (100 + test_case.channel_offset + test_case.first_channel) * 1e9;
     double last_frequency = (103 + test_case.channel_offset) * 1e9;
-    if (test_case.native_system != test_case.expected_system) {
-        // Independent measure conversion supplies the expected endpoints in the requested system.
+    if (logged_system != test_case.native_system && logged_system != casacore::MFrequency::Undefined) {
+        // Independent measure conversion supplies the expected endpoints in the logged system.
         casacore::MDirection direction;
         const auto& direction_coordinate = coordinates.directionCoordinate();
         ASSERT_TRUE(direction_coordinate.toWorld(direction, direction_coordinate.referencePixel()));
@@ -263,29 +305,33 @@ TEST_P(MomentSystemLogTest, ComputesSpectralRangesWithAvailableMetadata) {
             frame.set(coordinates.obsInfo().telescopePosition());
         }
         casacore::MFrequency::Convert converter(
-            casacore::MFrequency::Ref(test_case.native_system, frame), casacore::MFrequency::Ref(test_case.expected_system, frame));
+            casacore::MFrequency::Ref(test_case.native_system, frame), casacore::MFrequency::Ref(logged_system, frame));
         first_frequency = converter(casacore::Quantity(first_frequency, "Hz")).getValue().getValue();
         last_frequency = converter(casacore::Quantity(last_frequency, "Hz")).getValue().getValue();
     }
     EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first_frequency / 1e9, last_frequency / 1e9)),
-        std::string::npos);
+        std::string::npos)
+        << history;
     if (test_case.rest_frequency > 0) {
-        const double c_velocity = 299792.458;
-        EXPECT_NE(history.find(fmt::format("Radio velocity range: [{:.4f}, {:.4f}](km/s)\n",
-                      c_velocity * (1 - first_frequency / request.rest_freq()), c_velocity * (1 - last_frequency / request.rest_freq()))),
-            std::string::npos);
-        EXPECT_NE(history.find(fmt::format("Optical velocity range: [{:.4f}, {:.4f}](km/s)\n",
-                      c_velocity * (request.rest_freq() / first_frequency - 1), c_velocity * (request.rest_freq() / last_frequency - 1))),
-            std::string::npos);
+        const double c_velocity = casacore::C::c / 1e3;
+        const double rest = test_case.rest_frequency;
+        EXPECT_NE(history.find(fmt::format("Radio velocity range: [{:.4f}, {:.4f}](km/s)\n", c_velocity * (1 - first_frequency / rest),
+                      c_velocity * (1 - last_frequency / rest))),
+            std::string::npos)
+            << history;
+        EXPECT_NE(history.find(fmt::format("Optical velocity range: [{:.4f}, {:.4f}](km/s)\n", c_velocity * (rest / first_frequency - 1),
+                      c_velocity * (rest / last_frequency - 1))),
+            std::string::npos)
+            << history;
     } else {
         EXPECT_EQ(history.find("Radio velocity range: "), std::string::npos);
         EXPECT_EQ(history.find("Optical velocity range: "), std::string::npos);
     }
-    EXPECT_NE(history.find(fmt::format(
-                  "Vacuum wavelength range: [{:.6E}, {:.6E}](mm)\n", 299792458000.0 / first_frequency, 299792458000.0 / last_frequency)),
-        std::string::npos);
-    EXPECT_TRUE(std::regex_search(
-        history, std::regex(R"(Air wavelength range: \[[0-9]\.[0-9]{6}E[+-][0-9]{2,}, [0-9]\.[0-9]{6}E[+-][0-9]{2,}\]\(mm\)\n)")));
+    const auto [first_vacuum, first_air] = GetWavelengths(first_frequency);
+    const auto [last_vacuum, last_air] = GetWavelengths(last_frequency);
+    EXPECT_NE(history.find(fmt::format("Vacuum wavelength range: [{:.6E}, {:.6E}](mm)\n", first_vacuum, last_vacuum)), std::string::npos)
+        << history;
+    EXPECT_NE(history.find(fmt::format("Air wavelength range: [{:.6E}, {:.6E}](mm)\n", first_air, last_air)), std::string::npos) << history;
 }
 
 INSTANTIATE_TEST_SUITE_P(SpectralSystems, MomentSystemLogTest,
@@ -293,7 +339,8 @@ INSTANTIATE_TEST_SUITE_P(SpectralSystems, MomentSystemLogTest,
         MomentLogCase{casacore::MFrequency::LSRK, "LSRD", casacore::MFrequency::LSRD},
         MomentLogCase{casacore::MFrequency::LSRD, "LSRK", casacore::MFrequency::LSRK},
         MomentLogCase{casacore::MFrequency::LSRK, "BARYCENT", casacore::MFrequency::BARY},
-        MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::TOPO},
+        MomentLogCase{casacore::MFrequency::LSRK, "BARY", casacore::MFrequency::BARY},
+        MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::Undefined},
         MomentLogCase{casacore::MFrequency::TOPO, "TOPOCENT", casacore::MFrequency::TOPO},
         MomentLogCase{casacore::MFrequency::GEO, "GEOCENTR", casacore::MFrequency::GEO},
         MomentLogCase{casacore::MFrequency::GALACTO, "GALACTOC", casacore::MFrequency::GALACTO},
@@ -302,15 +349,78 @@ INSTANTIATE_TEST_SUITE_P(SpectralSystems, MomentSystemLogTest,
         MomentLogCase{casacore::MFrequency::REST, "SOURCE", casacore::MFrequency::REST},
         MomentLogCase{casacore::MFrequency::BARY, "HELIOCEN", casacore::MFrequency::BARY},
         MomentLogCase{casacore::MFrequency::LSRK, "", casacore::MFrequency::LSRK},
+        MomentLogCase{casacore::MFrequency::BARY, "", casacore::MFrequency::BARY},
         MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 0},
+        MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 115271201800.0},
         MomentLogCase{casacore::MFrequency::TOPO, "TOPOCENT", casacore::MFrequency::TOPO, 230538000000.0, false},
+        MomentLogCase{casacore::MFrequency::LSRK, "BARYCENT", casacore::MFrequency::Undefined, 230538000000.0, false},
         MomentLogCase{casacore::MFrequency::LSRK, "invalid-system", casacore::MFrequency::Undefined},
         MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::TOPO, 230538000000.0, true, true},
         MomentLogCase{casacore::MFrequency::TOPO, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, true, true},
         MomentLogCase{casacore::MFrequency::LSRK, "TOPOCENT", casacore::MFrequency::TOPO, 230538000000.0, true, true, "VLA"},
         MomentLogCase{casacore::MFrequency::TOPO, "BARYCENT", casacore::MFrequency::BARY, 230538000000.0, true, true, "VLA"},
         MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, true, false, "", 2},
+        MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, true, false, "", 0,
+            casacore::MFrequency::Undefined, 2},
+        MomentLogCase{casacore::MFrequency::LSRK, "BARYCENT", casacore::MFrequency::BARY, 115271201800.0, true, false, "", 2,
+            casacore::MFrequency::Undefined, 1},
         MomentLogCase{casacore::MFrequency::LSRK, "SOURCE", casacore::MFrequency::Undefined, 230538000000.0, true, true, "VLA"},
         MomentLogCase{casacore::MFrequency::Undefined, "LSRK", casacore::MFrequency::Undefined, 230538000000.0, true, true, "VLA"},
         MomentLogCase{casacore::MFrequency::LSRK, "LSRK", casacore::MFrequency::LSRK, 230538000000.0, false, false, "", 0,
             casacore::MFrequency::BARY}));
+
+TEST_F(MomentTest, LogsTabularSpectralAxisInGigahertz) {
+    const std::vector<double> frequencies = {100.000, 100.011, 100.024, 100.039, 100.056, 100.075, 100.096, 100.119, 100.144, 100.171};
+    casacore::SpectralCoordinate spectral_coordinate(casacore::MFrequency::LSRK,
+        casacore::Quantum<casacore::Vector<double>>(casacore::Vector<double>(frequencies), "GHz"), casacore::Quantity(115.2712018, "GHz"));
+    ASSERT_TRUE(spectral_coordinate.setWorldAxisUnits(casacore::Vector<casacore::String>(1, "GHz")));
+    auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
+    ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
+    const casacore::IPosition shape(3, 2, 2, frequencies.size());
+    auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), coordinates);
+    image->set(1.0f);
+
+    for (const auto& [first_channel, last_channel] : std::vector<std::pair<int, int>>{{2, 5}, {0, 9}}) {
+        SCOPED_TRACE(fmt::format("channels [{}, {}]", first_channel, last_channel));
+        casacore::IPosition blc(3, 0, 0, first_channel);
+        casacore::IPosition trc(3, 1, 1, last_channel);
+        const auto history = GetMomentHistory(image, MakeMomentRequest(first_channel, last_channel, 115271201800.0, "LSRK"),
+            casacore::ImageRegion(casacore::LCBox(blc, trc, shape)));
+        const double first = frequencies[first_channel];
+        const double last = frequencies[last_channel];
+        EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first, last)), std::string::npos) << history;
+        const auto [first_vacuum, first_air] = GetWavelengths(first * 1e9);
+        const auto [last_vacuum, last_air] = GetWavelengths(last * 1e9);
+        EXPECT_NE(
+            history.find(fmt::format("Vacuum wavelength range: [{:.6E}, {:.6E}](mm)\n", first_vacuum, last_vacuum)), std::string::npos)
+            << history;
+        EXPECT_NE(history.find(fmt::format("Air wavelength range: [{:.6E}, {:.6E}](mm)\n", first_air, last_air)), std::string::npos)
+            << history;
+        const double c_velocity = casacore::C::c / 1e3;
+        EXPECT_NE(history.find(fmt::format("Radio velocity range: [{:.4f}, {:.4f}](km/s)\n", c_velocity * (1 - first / 115.2712018),
+                      c_velocity * (1 - last / 115.2712018))),
+            std::string::npos)
+            << history;
+    }
+}
+
+TEST_F(MomentTest, LogsNarrowChannelsWithDistinctEndpoints) {
+    // 500 Hz channels at 1.4 GHz need more digits than the default precision.
+    casacore::SpectralCoordinate spectral_coordinate(casacore::MFrequency::LSRK, 1.4e9, 500, 0, 1.4e9);
+    auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
+    ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
+    const casacore::IPosition shape(3, 2, 2, 4);
+    auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), coordinates);
+    image->set(1.0f);
+
+    const auto history = GetMomentHistory(image, MakeMomentRequest(2, 3, 1.4e9, "LSRK"),
+        casacore::ImageRegion(casacore::LCBox(casacore::IPosition(3, 0, 0, 2), casacore::IPosition(3, 1, 1, 3), shape)));
+    for (const std::string label : {"Frequency", "Radio velocity", "Optical velocity", "Vacuum wavelength", "Air wavelength"}) {
+        SCOPED_TRACE(label);
+        const auto [first, last] = GetLoggedRange(history, label);
+        ASSERT_FALSE(first.empty()) << history;
+        EXPECT_NE(first, last) << history;
+        EXPECT_NE(std::stod(first), std::stod(last));
+    }
+    EXPECT_NE(history.find("Frequency range: [1.4000010, 1.4000015](GHz)\n"), std::string::npos) << history;
+}

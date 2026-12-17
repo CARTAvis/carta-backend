@@ -6,7 +6,9 @@
 
 #include "MomentGenerator.h"
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 
@@ -68,7 +70,7 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
                     // Do calculations and save collapse results in the memory
                     auto result_images = _image_moments->createMoments(do_temp, file_base_name, remove_axis);
 
-                    SetMomentImageLogger(moment_request, region_state, stokes);
+                    SetMomentImageLogger(moment_request, image_region, region_state, stokes);
 
                     for (int i = 0; i < result_images.size(); ++i) {
                         // Set temp moment file name
@@ -328,12 +330,8 @@ inline void MomentGenerator::SetMomentTypeMaps() {
 namespace {
 
 casacore::String SetSpectralLogSystem(
-    const casacore::CoordinateSystem& coord_sys, casacore::SpectralCoordinate& spectral_coord, const std::string& system) {
+    const casacore::CoordinateSystem& coord_sys, casacore::SpectralCoordinate& spectral_coord, casacore::MFrequency::Types requested) {
     using Frequency = casacore::MFrequency;
-    Frequency::Types requested;
-    if (!ParseSpectralSystem(system, requested)) {
-        return "Invalid spectral system: " + system;
-    }
     if (requested == spectral_coord.frequencySystem(true)) {
         return {};
     }
@@ -375,56 +373,100 @@ casacore::String SetSpectralLogSystem(
     return {};
 }
 
-std::string GetSpectralRangeLog(const casacore::ImageInterface<float>& image, const std::string& requested_system) {
-    const auto& coord_sys = image.coordinates();
+// Decimal places that tell apart a value and its neighbour one channel away, at least `minimum`.
+// In scientific notation they are the digits of the mantissa.
+int GetLogPrecision(double value, double neighbour, bool scientific, int minimum) {
+    const double step = std::abs(neighbour - value);
+    if (!std::isfinite(value) || !std::isfinite(step) || step == 0) {
+        return minimum;
+    }
+    const double exponent = scientific && value != 0 ? std::floor(std::log10(std::abs(value))) : 0;
+    const double precision = std::ceil(exponent - std::log10(step));
+    return std::clamp(static_cast<int>(precision), minimum, 12);
+}
+
+// Values hold the two channel endpoints, then the neighbour of each one channel inwards.
+std::string FormatLogRange(
+    const std::string& label, const std::vector<double>& values, const std::string& unit, bool scientific, int minimum_precision) {
+    const int precision = std::max(GetLogPrecision(values[0], values[2], scientific, minimum_precision),
+        GetLogPrecision(values[1], values[3], scientific, minimum_precision));
+    if (scientific) {
+        return fmt::format("{} range: [{:.{}E}, {:.{}E}]({})\n", label, values[0], precision, values[1], precision, unit);
+    }
+    return fmt::format("{} range: [{:.{}f}, {:.{}f}]({})\n", label, values[0], precision, values[1], precision, unit);
+}
+
+struct SpectralLog {
+    std::string system;
+    std::string note;
+    std::string ranges;
+};
+
+// Channels are pixels of the image that the coordinate system belongs to.
+SpectralLog GetSpectralLog(const casacore::CoordinateSystem& coord_sys, double first_channel, double last_channel,
+    const std::string& requested_system, double rest_frequency) {
+    SpectralLog log;
     auto spectral_coord = coord_sys.spectralCoordinate();
     if (!requested_system.empty()) {
-        const auto error = SetSpectralLogSystem(coord_sys, spectral_coord, requested_system);
+        casacore::MFrequency::Types requested;
+        casacore::String error = ParseSpectralSystem(requested_system, requested)
+                                     ? SetSpectralLogSystem(coord_sys, spectral_coord, requested)
+                                     : casacore::String("Unknown spectral system");
         if (!error.empty()) {
-            return fmt::format("Spectral ranges unavailable: {}\n", error);
+            // Log the ranges in the image's own system instead, with the reason.
+            spectral_coord = coord_sys.spectralCoordinate();
+            log.note = fmt::format("Requested system {} unavailable: {}\n", requested_system, error);
         }
     }
+    log.system = GetSpectralSystemName(spectral_coord.frequencySystem(true));
 
-    const std::string frequency_unit = "GHz";
-    spectral_coord.setWorldAxisUnits(casacore::Vector<casacore::String>(1, frequency_unit));
-    casacore::Vector<double> frequencies(2);
-    // The selected subimage has local channels, including for cropped computed Stokes cubes.
-    const auto last_channel = image.shape()(coord_sys.spectralAxisNumber()) - 1;
-    if (!spectral_coord.toWorld(frequencies[0], 0) || !spectral_coord.toWorld(frequencies[1], last_channel) ||
-        !std::isfinite(frequencies[0]) || !std::isfinite(frequencies[1])) {
-        return "Spectral ranges unavailable: cannot convert channel endpoints to frequency\n";
+    const double inwards = last_channel > first_channel ? 1 : -1;
+    const std::vector<double> pixels = {first_channel, last_channel, first_channel + inwards, last_channel - inwards};
+
+    // Convert in the axis's own unit, then to Hz.
+    const casacore::Unit axis_unit(spectral_coord.worldAxisUnits()(0));
+    casacore::Vector<double> frequencies(pixels.size());
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        double world;
+        if (!spectral_coord.toWorld(world, pixels[i]) || !std::isfinite(world)) {
+            log.ranges = "Spectral ranges unavailable: cannot convert channel endpoints to frequency\n";
+            return log;
+        }
+        frequencies[i] = casacore::Quantity(world, axis_unit).getValue("Hz");
     }
 
-    std::string ranges = fmt::format("Frequency range: [{:.6f}, {:.6f}]({})\n", frequencies[0], frequencies[1], frequency_unit);
-    const std::string velocity_unit = "km/s";
-    casacore::Vector<double> velocities;
-    if (spectral_coord.restFrequency() > 0) {
-        if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::RADIO) &&
-            spectral_coord.frequencyToVelocity(velocities, frequencies)) {
-            ranges += fmt::format("Radio velocity range: [{:.4f}, {:.4f}]({})\n", velocities[0], velocities[1], velocity_unit);
+    std::vector<double> values(frequencies.begin(), frequencies.end());
+    std::transform(values.begin(), values.end(), values.begin(), [](double frequency) { return frequency / 1e9; });
+    log.ranges = FormatLogRange("Frequency", values, "GHz", false, 6);
+
+    // A linear coordinate in Hz gives velocities and wavelengths with casacore's own formulas.
+    casacore::SpectralCoordinate converter(casacore::MFrequency::LSRK, 1e9, 1, 0, rest_frequency > 0 ? rest_frequency : 0);
+    casacore::Vector<double> converted;
+    if (rest_frequency > 0) {
+        const std::string velocity_unit = "km/s";
+        if (converter.setVelocity(velocity_unit, casacore::MDoppler::RADIO) && converter.frequencyToVelocity(converted, frequencies)) {
+            log.ranges += FormatLogRange("Radio velocity", converted.tovector(), velocity_unit, false, 4);
         }
-        if (spectral_coord.setVelocity(velocity_unit, casacore::MDoppler::OPTICAL) &&
-            spectral_coord.frequencyToVelocity(velocities, frequencies)) {
-            ranges += fmt::format("Optical velocity range: [{:.4f}, {:.4f}]({})\n", velocities[0], velocities[1], velocity_unit);
+        if (converter.setVelocity(velocity_unit, casacore::MDoppler::OPTICAL) && converter.frequencyToVelocity(converted, frequencies)) {
+            log.ranges += FormatLogRange("Optical velocity", converted.tovector(), velocity_unit, false, 4);
         }
     }
 
     const std::string wavelength_unit = "mm";
-    spectral_coord.setWavelengthUnit(wavelength_unit);
-    casacore::Vector<double> wavelengths;
-    if (spectral_coord.frequencyToWavelength(wavelengths, frequencies)) {
-        ranges += fmt::format("Vacuum wavelength range: [{:.6E}, {:.6E}]({})\n", wavelengths[0], wavelengths[1], wavelength_unit);
+    converter.setWavelengthUnit(wavelength_unit);
+    if (converter.frequencyToWavelength(converted, frequencies)) {
+        log.ranges += FormatLogRange("Vacuum wavelength", converted.tovector(), wavelength_unit, true, 6);
     }
-    if (spectral_coord.frequencyToAirWavelength(wavelengths, frequencies)) {
-        ranges += fmt::format("Air wavelength range: [{:.6E}, {:.6E}]({})\n", wavelengths[0], wavelengths[1], wavelength_unit);
+    if (converter.frequencyToAirWavelength(converted, frequencies)) {
+        log.ranges += FormatLogRange("Air wavelength", converted.tovector(), wavelength_unit, true, 6);
     }
-    return ranges;
+    return log;
 }
 
 } // namespace
 
-void MomentGenerator::SetMomentImageLogger(
-    const CARTA::MomentRequest& moment_request, const RegionState& region_state, const std::string& stokes) {
+void MomentGenerator::SetMomentImageLogger(const CARTA::MomentRequest& moment_request, const casacore::ImageRegion& image_region,
+    const RegionState& region_state, const std::string& stokes) {
     // Clear the logger
     _logger.clear();
 
@@ -455,16 +497,6 @@ void MomentGenerator::SetMomentImageLogger(
         region_info += fmt::format(", {:.4f}deg]\n", region_state.rotation);
     }
 
-    const auto& coord_sys = _sub_image->coordinates();
-    std::string system = moment_request.spectral_system();
-    if (system.empty() && coord_sys.hasSpectralAxis()) {
-        const auto native_system = coord_sys.spectralCoordinate().frequencySystem(true);
-        if (native_system != casacore::MFrequency::Undefined) {
-            system = casacore::MFrequency::showType(native_system);
-        }
-    }
-    std::string system_info = fmt::format("System: {}\n", system.empty() ? "Unknown" : system);
-
     const auto rest_frequency = moment_request.rest_freq();
     const std::string rest_frequency_info =
         rest_frequency > 0 ? fmt::format("Rest Frequency: {:.6f} GHz\n", rest_frequency / 1e9) : "Rest Frequency: Unknown\n";
@@ -472,14 +504,23 @@ void MomentGenerator::SetMomentImageLogger(
     // Derive all spectral ranges from the same channel endpoints.
     int z_min = moment_request.spectral_range().min();
     int z_max = moment_request.spectral_range().max();
-    std::string spectral_range = fmt::format("Channel range: [{}, {}]\n", z_min, z_max);
+    std::string channel_range = fmt::format("Channel range: [{}, {}]\n", z_min, z_max);
+    SpectralLog spectral_log{"Unknown"};
+    const auto& coord_sys = _image->coordinates();
     if (coord_sys.hasSpectralAxis()) {
         try {
-            spectral_range += GetSpectralRangeLog(*_sub_image, moment_request.spectral_system());
+            // Read the endpoints from the image's own coordinate: a subimage of a tabular axis in GHz reports
+            // Hz while it returns GHz. The selected channels are those of the image, as for cropped computed Stokes.
+            const auto spectral_axis = coord_sys.spectralAxisNumber();
+            const auto slicer = image_region.toLatticeRegion(coord_sys, _image->shape()).slicer();
+            spectral_log = GetSpectralLog(
+                coord_sys, slicer.start()(spectral_axis), slicer.end()(spectral_axis), moment_request.spectral_system(), rest_frequency);
         } catch (const casacore::AipsError& error) {
-            spectral_range += fmt::format("Spectral ranges unavailable: {}\n", error.getMesg());
+            spectral_log.ranges = fmt::format("Spectral ranges unavailable: {}\n", error.getMesg());
         }
     }
+    std::string spectral_info = fmt::format(
+        "System: {}\n{}{}{}{}", spectral_log.system, spectral_log.note, rest_frequency_info, channel_range, spectral_log.ranges);
 
     // Set mask info
     float pixel_min = moment_request.pixel_range().min();
@@ -498,6 +539,5 @@ void MomentGenerator::SetMomentImageLogger(
 
     // Set the new logger
     _logger.logio() << "CARTA MOMENT MAP GENERATOR LOG\n"
-                    << input_image << region_info << system_info << rest_frequency_info << spectral_range << stokes_info << mask_info
-                    << casacore::LogIO::POST;
+                    << input_image << region_info << spectral_info << stokes_info << mask_info << casacore::LogIO::POST;
 }

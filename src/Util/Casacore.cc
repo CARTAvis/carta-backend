@@ -8,7 +8,8 @@
 
 #include <algorithm>
 #include <regex>
-#include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include <casacore/casa/OS/File.h>
 #include <casacore/casa/Quanta/UnitMap.h>
@@ -468,17 +469,27 @@ bool IsGildasUnit(const casacore::String& unit) {
     return std::regex_match(unit, GILDAS_REGEX);
 }
 
+namespace {
+
+const std::vector<std::pair<std::string, casacore::MFrequency::Types>>& FitsSpectralSystems() {
+    // FITS SPECSYS names in the order used to name a casacore type. HELIOCEN maps to BARY, as in FITS loading.
+    static const std::vector<std::pair<std::string, casacore::MFrequency::Types>> systems = {{"TOPOCENT", casacore::MFrequency::TOPO},
+        {"GEOCENTR", casacore::MFrequency::GEO}, {"BARYCENT", casacore::MFrequency::BARY}, {"LSRK", casacore::MFrequency::LSRK},
+        {"LSRD", casacore::MFrequency::LSRD}, {"GALACTOC", casacore::MFrequency::GALACTO}, {"LOCALGRP", casacore::MFrequency::LGROUP},
+        {"CMBDIPOL", casacore::MFrequency::CMB}, {"SOURCE", casacore::MFrequency::REST}, {"HELIOCEN", casacore::MFrequency::BARY}};
+    return systems;
+}
+
+} // namespace
+
 bool ParseSpectralSystem(const std::string& system, casacore::MFrequency::Types& type) {
     casacore::String name(system);
     name.upcase();
-    static const std::unordered_map<std::string, casacore::MFrequency::Types> fits_systems = {{"TOPOCENT", casacore::MFrequency::TOPO},
-        {"GEOCENTR", casacore::MFrequency::GEO}, {"BARYCENT", casacore::MFrequency::BARY}, {"HELIOCEN", casacore::MFrequency::BARY},
-        {"LSRK", casacore::MFrequency::LSRK}, {"LSRD", casacore::MFrequency::LSRD}, {"GALACTOC", casacore::MFrequency::GALACTO},
-        {"LOCALGRP", casacore::MFrequency::LGROUP}, {"CMBDIPOL", casacore::MFrequency::CMB}, {"SOURCE", casacore::MFrequency::REST}};
-    const auto match = fits_systems.find(name);
-    if (match != fits_systems.end()) {
-        type = match->second;
-        return true;
+    for (const auto& [fits_name, fits_type] : FitsSpectralSystems()) {
+        if (static_cast<const std::string&>(name) == fits_name) {
+            type = fits_type;
+            return true;
+        }
     }
     casacore::MFrequency::Types parsed;
     if (name.empty() || !casacore::MFrequency::getType(parsed, name) || parsed == casacore::MFrequency::Undefined ||
@@ -487,4 +498,16 @@ bool ParseSpectralSystem(const std::string& system, casacore::MFrequency::Types&
     }
     type = parsed;
     return true;
+}
+
+std::string GetSpectralSystemName(casacore::MFrequency::Types type) {
+    for (const auto& [fits_name, fits_type] : FitsSpectralSystems()) {
+        if (type == fits_type) {
+            return fits_name;
+        }
+    }
+    if (type == casacore::MFrequency::Undefined) {
+        return "Unknown";
+    }
+    return casacore::MFrequency::showType(type);
 }

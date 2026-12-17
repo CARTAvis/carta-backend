@@ -307,3 +307,18 @@ TEST(CasacoreSpectralSystemTest, ParsesFitsAndMeasureNames) {
     EXPECT_FALSE(ParseSpectralSystem("UNDEFINED", type));
     EXPECT_FALSE(ParseSpectralSystem("BARY-invalid", type));
 }
+
+TEST(CasacoreSpectralSystemTest, NamesSystemsWithFitsNames) {
+    const std::vector<std::pair<casacore::MFrequency::Types, std::string>> systems = {{casacore::MFrequency::TOPO, "TOPOCENT"},
+        {casacore::MFrequency::GEO, "GEOCENTR"}, {casacore::MFrequency::BARY, "BARYCENT"}, {casacore::MFrequency::LSRK, "LSRK"},
+        {casacore::MFrequency::LSRD, "LSRD"}, {casacore::MFrequency::GALACTO, "GALACTOC"}, {casacore::MFrequency::LGROUP, "LOCALGRP"},
+        {casacore::MFrequency::CMB, "CMBDIPOL"}, {casacore::MFrequency::REST, "SOURCE"}, {casacore::MFrequency::Undefined, "Unknown"}};
+    for (const auto& [type, expected] : systems) {
+        SCOPED_TRACE(expected);
+        EXPECT_EQ(GetSpectralSystemName(type), expected);
+    }
+    // HELIOCEN is computed as BARY, so it is named by the system used.
+    casacore::MFrequency::Types type;
+    ASSERT_TRUE(ParseSpectralSystem("HELIOCEN", type));
+    EXPECT_EQ(GetSpectralSystemName(type), "BARYCENT");
+}
