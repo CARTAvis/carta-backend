@@ -844,6 +844,10 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
             } else {
                 if (!err_message.empty()) {
                     SendLogEvent(err_message, {"channels"}, CARTA::ErrorSeverity::ERROR);
+                    if (z_changed || stokes_changed) {
+                        // Region tasks of the restored channel may have stopped early
+                        UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
+                    }
                 }
             }
 
@@ -2239,6 +2243,7 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
+                            err_message.clear();
                             if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, frame->CurrentStokes(), err_message)) {
                                 // Send image histogram and profiles
                                 // TODO: do we need to send this?

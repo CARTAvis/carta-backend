@@ -100,6 +100,7 @@ public:
     static constexpr int FILE_ID = 0;
 
     CacheTestSession(const fs::path& image_path) : Session(nullptr, nullptr, 0, "", nullptr) {
+        IncreaseRefCount(); // as for a connected client
         _frames[FILE_ID] = std::make_shared<Frame>(0, FileLoader::GetLoader(image_path), "0");
     }
 
@@ -109,6 +110,46 @@ public:
 
     std::shared_ptr<Frame> GetFrame() {
         return _frames.at(FILE_ID);
+    }
+
+    // The new region has id 1
+    bool SetRectangle() {
+        CARTA::SetRegion set_region;
+        set_region.set_file_id(FILE_ID);
+        set_region.set_region_id(-1);
+        set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
+        *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
+        *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
+        bool ok = OnSetRegion(set_region, 1);
+        while (GetRefCount() > 1) { // a task still sends data for the new region
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        return ok;
+    }
+
+    void RequestStats(const std::vector<CARTA::StatsType>& types) {
+        CARTA::SetStatsRequirements requirements;
+        requirements.set_file_id(FILE_ID);
+        requirements.set_region_id(1);
+        if (!types.empty()) {
+            auto config = requirements.add_stats_configs();
+            config->set_coordinate("z");
+            *config->mutable_stats_types() = {types.begin(), types.end()};
+        }
+        OnSetStatsRequirements(requirements);
+    }
+
+    // Return the channel of each region statistics message, and remove all messages
+    std::vector<int> PopStatsChannels() {
+        std::vector<int> channels;
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::REGION_STATS_DATA) {
+                channels.push_back(Message::DecodeMessage<CARTA::RegionStatsData>(view).channel());
+            }
+        }
+        return channels;
     }
 
     // Return the Stokes of each message
@@ -343,17 +384,8 @@ TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
     CacheTestSession session(FitsImages() / "noise_3d.fits");
     const int last(session.Depth() - 1);
 
-    CARTA::SetRegion set_region;
-    set_region.set_file_id(CacheTestSession::FILE_ID);
-    set_region.set_region_id(-1);
-    set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
-    *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
-    *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
-    ASSERT_TRUE(session.OnSetRegion(set_region, 1));
-    CARTA::SetStatsRequirements stats_requirements;
-    stats_requirements.set_file_id(CacheTestSession::FILE_ID);
-    stats_requirements.set_region_id(1);
-    session.OnSetStatsRequirements(stats_requirements);
+    ASSERT_TRUE(session.SetRectangle());
+    session.RequestStats({});
 
     for (int region_id : {-1, 1}) { // image and region
         // CURRENT_Z, ALL_Z, reversed and past the end
@@ -774,6 +806,19 @@ TEST_F(ImageCacheTest, FailedChannelLoadKeepsPreviousChannel) {
     EXPECT_EQ(frame.CurrentZ(), 1);
     EXPECT_TRUE(frame.IsCached(1, 0));
     EXPECT_TRUE(SameValues(frame.ChannelData(1, 0), expected));
+}
+
+TEST_F(ImageCacheTest, FailedChannelLoadSendsRegionDataAgain) {
+    CacheTestSession session(DamagedImage(0));
+    SetChannel(*session.GetFrame(), 1, 0);
+    SetContours(*session.GetFrame(), true); // the full channel is loaded when the channel is set
+    ASSERT_TRUE(session.SetRectangle());
+    session.RequestStats({CARTA::StatsType::Mean});
+    EXPECT_EQ(session.PopStatsChannels(), std::vector<int>({1}));
+
+    session.OnSetImageChannels(Message::SetImageChannels(CacheTestSession::FILE_ID, 0, 0));
+    EXPECT_EQ(session.GetFrame()->CurrentZ(), 1);
+    EXPECT_EQ(session.PopStatsChannels(), std::vector<int>({1}));
 }
 
 TEST_F(ImageCacheTest, SameChannelIsLoadedAgainAfterFailure) {

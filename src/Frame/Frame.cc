@@ -1374,10 +1374,12 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
         return false;
     }
 
+    // This can wait for a channel to load, so do it before the lock that delays closing the file
+    const int current_stokes = CurrentStokes();
+
     std::shared_lock lock(GetActiveTaskMutex());
 
     PointXy start_cursor = Cursor(); // if cursor changes, cancel profiles
-    const int current_stokes = CurrentStokes();
 
     Timer t;
     std::vector<SpectralConfig> current_configs;
@@ -1633,6 +1635,10 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             ulock.unlock();
             region_mask = tmpmask.tovector();
         } catch (const casacore::AipsError& err) {
+            data.clear();
+            return false;
+        } catch (const std::bad_alloc&) {
+            spdlog::error("Not enough memory for the region data.");
             data.clear();
             return false;
         }
@@ -2436,10 +2442,11 @@ bool Frame::CalculateVectorField(const std::function<void(CARTA::VectorOverlayTi
 }
 
 bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
+    // This can wait for a channel to load, so do it before the lock that delays closing the file
+    const auto current = CurrentChannel();
+
     // Prevent deleting the Frame while this task is not finished yet
     std::shared_lock lock(GetActiveTaskMutex());
-
-    const auto current = CurrentChannel();
 
     // Get vector field settings
     int mip = _vector_field.Mip();

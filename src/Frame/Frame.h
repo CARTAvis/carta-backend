@@ -104,7 +104,7 @@ public:
     size_t Height();    // length of y axis
     size_t Depth();     // length of z axis
     size_t NumStokes(); // if no stokes axis, nstokes=1
-    // Wait for a channel change in progress, because it can fail and restore the previous channel
+    // Wait while a channel is loaded, because a failed load restores the previous channel
     ImageChannel CurrentChannel();
     int CurrentZ();
     int CurrentStokes();
