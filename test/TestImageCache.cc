@@ -970,3 +970,130 @@ TEST_F(ImageCacheTest, TileOfAnotherChannelReadsOnlyTheTile) {
     EXPECT_EQ(num_pixels, expected.size());
     EXPECT_TRUE(SameValues(data, expected));
 }
+
+TEST_F(ImageCacheTest, TileWaitsForChannelChange) {
+    for (bool load_ok : {false, true}) {
+        auto hook = std::make_shared<HookedImage::Hook>();
+        CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+        ASSERT_TRUE(frame.IsValid());
+
+        std::promise<void> loading, finish;
+        std::atomic<int> num_reads(0);
+        *hook = [&](const casacore::Slicer& section) {
+            if (section.start()(2) == 1 && ++num_reads == 1) {
+                loading.set_value();
+                finish.get_future().wait();
+                if (!load_ok) {
+                    throw casacore::AipsError("Cannot read the channel");
+                }
+            }
+        };
+        std::string message;
+        auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
+        loading.get_future().wait();
+
+        CARTA::RasterTileData tile_data;
+        auto tile = std::async(std::launch::async, [&]() {
+            bool error(false);
+            return frame.FillRasterTileData(tile_data, {0, 0, 1}, 1, 0, CARTA::CompressionType::NONE, 0, true, error);
+        });
+        EXPECT_EQ(tile.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+        finish.set_value();
+        EXPECT_EQ(change.get(), load_ok);
+        EXPECT_EQ(tile.get(), load_ok);
+        EXPECT_EQ(num_reads, 1); // the tile does not read the channel again
+    }
+}
+
+TEST_F(ImageCacheTest, CloseFileDuringChannelMap) {
+    auto image =
+        std::make_shared<casacore::TempImage<float>>(casacore::IPosition(3, 10, 10, 20), casacore::CoordinateUtil::defaultCoords3D());
+    image->set(1.0);
+    CacheTestSession session(FileLoader::GetLoader(image, "channel_map"));
+
+    CARTA::SetImageChannels message;
+    message.set_file_id(CacheTestSession::FILE_ID);
+    message.mutable_channel_range()->set_max(19);
+    message.mutable_current_range()->set_max(19);
+    message.mutable_required_tiles()->add_tiles(0);
+    message.mutable_required_tiles()->add_current_tiles(0);
+
+    // The frontend has received only channel 0, so the backend stops sending after a few channels
+    CARTA::ChannelMapFlowControl received;
+    received.set_file_id(CacheTestSession::FILE_ID);
+    session.HandleChannelMapFlowControlEvt(received);
+    session.AddToSetChannelQueue(message, 1);
+    auto send = std::async(std::launch::async, [&]() { session.OnSetImageChannels(message); });
+    EXPECT_EQ(send.wait_for(std::chrono::seconds(2)), std::future_status::timeout);
+
+    auto close = std::async(std::launch::async, [&]() { session.DeleteFrame(CacheTestSession::FILE_ID); });
+    EXPECT_EQ(close.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+    EXPECT_EQ(send.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+
+    // End the test if the file could not be closed
+    received.set_received_channel(19);
+    session.HandleChannelMapFlowControlEvt(received);
+}
+
+TEST_F(ImageCacheTest, ImageHistogramKeepsChannelUntilItChanges) {
+    auto frame = OpenIquvFrame(TiledIquvImage());
+    auto request = [&](int num_bins) {
+        CARTA::HistogramConfig config;
+        config.set_coordinate("z");
+        config.set_channel(CURRENT_Z);
+        config.set_num_bins(num_bins);
+        frame->SetHistogramRequirements(IMAGE_REGION_ID, {config});
+        return frame->FillRegionHistogramData([](CARTA::RegionHistogramData data) {}, IMAGE_REGION_ID, 0, false);
+    };
+
+    ASSERT_TRUE(request(10));
+    std::weak_ptr<float[]> data = frame->GetChannel(0, 0);
+    EXPECT_TRUE(frame->IsCached(0, 0));
+    ASSERT_TRUE(request(20));
+    EXPECT_FALSE(data.expired()); // not read again
+
+    SetChannel(*frame, 1, 0);
+    EXPECT_FALSE(frame->IsCached(1, 0));
+    EXPECT_TRUE(data.expired());
+
+    // The basic statistics of channel 0 are known, but the channel is read again
+    SetChannel(*frame, 0, 0);
+    ASSERT_TRUE(request(30));
+    EXPECT_TRUE(frame->IsCached(0, 0));
+}
+
+TEST_F(ImageCacheTest, SimultaneousHistogramAndStatsRequests) {
+    constexpr int depth(200);
+    auto image =
+        std::make_shared<casacore::TempImage<float>>(casacore::IPosition(3, 8, 8, depth), casacore::CoordinateUtil::defaultCoords3D());
+    image->set(1.0);
+    CacheTestFrame frame(FileLoader::GetLoader(image, "histograms"));
+    CARTA::SetStatsRequirements_StatsConfig stats;
+    stats.set_coordinate("z");
+    stats.add_stats_types(CARTA::StatsType::Sum);
+
+    std::atomic<bool> done(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&, i]() {
+            while (!done) {
+                CARTA::HistogramConfig config;
+                config.set_coordinate("z");
+                config.set_channel(CURRENT_Z);
+                config.set_num_bins(10 + i);
+                frame.SetHistogramRequirements(IMAGE_REGION_ID, {config});
+                frame.SetStatsRequirements(IMAGE_REGION_ID, {stats});
+                EXPECT_TRUE(frame.FillRegionHistogramData([](CARTA::RegionHistogramData data) {}, IMAGE_REGION_ID, 0, true));
+                EXPECT_TRUE(frame.FillRegionStatsData([](CARTA::RegionStatsData data) {}, IMAGE_REGION_ID, 0));
+            }
+        });
+    }
+    for (int z = 1; z < depth; ++z) {
+        SetChannel(frame, z, 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    done = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+}

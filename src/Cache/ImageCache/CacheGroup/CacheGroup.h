@@ -35,6 +35,9 @@ public:
 
     virtual void SetContoursEnabled(bool enable) {}
 
+    /** @brief Keep the full data of the current channel until the channel changes. Does nothing for other channels. */
+    virtual void KeepChannel(int z_index, int stokes_index) {}
+
     virtual bool HasChannel(int z_index, int stokes_index) = 0;
     virtual SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index) = 0;
     virtual bool GetSlice(const StokesSlicer& stokes_slicer, float* data) = 0;

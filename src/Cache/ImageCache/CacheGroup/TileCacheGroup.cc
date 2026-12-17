@@ -68,6 +68,12 @@ void TileCacheGroup::SetContoursEnabled(bool enable) {
     }
 }
 
+void TileCacheGroup::KeepChannel(int z_index, int stokes_index) {
+    if (z_index == _z_index && stokes_index == _stokes_index && !_full_channel_cache.HasChannel(z_index, stokes_index)) {
+        _full_channel_cache.SetChannel(z_index, stokes_index);
+    }
+}
+
 bool TileCacheGroup::HasChannel(int z_index, int stokes_index) {
     return _full_channel_cache.HasChannel(z_index, stokes_index);
 }

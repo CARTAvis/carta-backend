@@ -752,11 +752,21 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
 
 void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
     auto file_id(message.file_id());
+    std::lock_guard<std::mutex> set_channel_guard(_set_channel_mutex);
     std::unique_lock<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
         auto frame = _frames.at(file_id);
 
         if (message.has_channel_range()) {
+            // Release the lock, so that the event loop can close a file and receive the flow control messages.
+            // Returns false if the file was closed.
+            auto sleep_unlocked = [&](std::chrono::microseconds duration) {
+                lock.unlock();
+                std::this_thread::sleep_for(duration);
+                lock.lock();
+                return frame->IsConnected();
+            };
+
             int start_channel(message.channel_range().min());
             int end_channel(message.channel_range().max());
             int num_channel(frame->Depth());
@@ -790,7 +800,9 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
 
                     // Flow control for received channel gap
                     while (IsInChannelMapRange(file_id, chan) && chan - received_channel > max_channel_gap) {
-                        std::this_thread::sleep_for(channel_interval);
+                        if (!sleep_unlocked(channel_interval)) {
+                            return;
+                        }
                         received_channel = _channel_map_received_channel[file_id];
                     }
 
@@ -819,7 +831,9 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
                         // Wait until interval elapsed to execute next channel.
                         auto wait_us = std::chrono::duration_cast<std::chrono::microseconds>(
                             interval_start_time + channel_interval - std::chrono::high_resolution_clock::now());
-                        std::this_thread::sleep_for(wait_us);
+                        if (!sleep_unlocked(wait_us)) {
+                            return;
+                        }
                     }
                 } else {
                     spdlog::debug(

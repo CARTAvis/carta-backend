@@ -340,6 +340,13 @@ SharedAlignedDataPtr<float> Frame::GetChannel(int z_index, int stokes_index) {
     }
 }
 
+SharedAlignedDataPtr<float> Frame::GetAndKeepChannel(int z_index, int stokes_index) {
+    std::unique_lock<std::mutex> lock(_channel_mutex);
+    _image_cache->KeepChannel(z_index, stokes_index);
+    lock.unlock();
+    return GetChannel(z_index, stokes_index);
+}
+
 SharedAlignedDataPtr<float> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
     try {
         SharedAlignedDataPtr<float> data(new float[stokes_slicer.slicer.length().product()]);
@@ -543,8 +550,12 @@ bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<flo
         loaded_data = true;
     }
 
-    if (!loaded_data && is_current_z && ZStokesChanged(z, stokes)) {
-        return false; // do not read a channel that is no longer needed
+    if (!loaded_data && is_current_z) {
+        // Wait for a channel change in progress, and do not read a channel that is no longer needed or that failed to load
+        const auto current = CurrentChannel();
+        if (z != current.z || stokes != current.stokes) {
+            return false;
+        }
     }
 
     // Without the full channel in the cache, read only the tile
@@ -669,6 +680,7 @@ bool Frame::SetHistogramRequirements(int region_id, const std::vector<CARTA::His
         return false;
     }
 
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     if (region_id == IMAGE_REGION_ID) {
         _image_histogram_configs.clear();
     } else {
@@ -697,6 +709,7 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
     }
 
     std::vector<HistogramConfig> requirements;
+    std::unique_lock<std::mutex> lock(_stats_mutex);
     if (region_id == IMAGE_REGION_ID) {
         requirements = _image_histogram_configs;
         if (channel_changed) {
@@ -705,6 +718,7 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
     } else {
         requirements = _cube_histogram_configs;
     }
+    lock.unlock();
 
     int stokes;
     bool have_valid_histogram(false);
@@ -828,6 +842,7 @@ bool Frame::FillHistogramFromFrameCache(int z, int stokes, int num_bins, const H
 
 bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data) {
     // Return basic stats from cache, or calculate (no loader option); also used for cube histogram
+    std::unique_lock<std::mutex> lock(_stats_mutex);
     if (z == ALL_Z) { // cube
         if (_cube_basic_stats.count(stokes)) {
             stats = _cube_basic_stats[stokes]; // get from cache
@@ -840,8 +855,9 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
             stats = _image_basic_stats[cache_key]; // get from cache
             return true;
         }
+        lock.unlock();
 
-        auto channel = GetChannel(z, stokes);
+        auto channel = channel_data ? GetAndKeepChannel(z, stokes) : GetChannel(z, stokes);
         if (!channel) {
             return false;
         }
@@ -850,6 +866,7 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
         CalcBasicStats(stats, channel.get(), _dims.xy_size);
 
         // cache results
+        lock.lock();
         _image_basic_stats[cache_key] = stats;
         if (channel_data) {
             *channel_data = channel;
@@ -861,6 +878,7 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
 
 bool Frame::GetCachedImageHistogram(int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist) {
     // Get image histogram results from cache
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     ChannelKey cache_key(stokes, z);
     if (_image_histograms.count(cache_key)) {
         // get from cache if correct num_bins
@@ -878,6 +896,7 @@ bool Frame::GetCachedImageHistogram(int z, int stokes, int num_bins, const Histo
 
 bool Frame::GetCachedCubeHistogram(int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist) {
     // Get cube histogram results from cache
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     if (_cube_histograms.count(stokes)) {
         for (auto& result : _cube_histograms[stokes]) {
             // get from cache if correct num_bins
@@ -906,7 +925,7 @@ bool Frame::CalculateHistogram(
     }
 
     if (!channel) {
-        channel = GetChannel(z, stokes);
+        channel = region_id == IMAGE_REGION_ID ? GetAndKeepChannel(z, stokes) : GetChannel(z, stokes);
     }
     if (!channel) {
         return false;
@@ -917,6 +936,7 @@ bool Frame::CalculateHistogram(
     // cache image histogram
     if ((region_id == IMAGE_REGION_ID) || (Depth() == 1)) {
         ChannelKey cache_key(stokes, z);
+        std::lock_guard<std::mutex> guard(_stats_mutex);
         _image_histograms[cache_key].push_back(hist);
     }
 
@@ -924,6 +944,7 @@ bool Frame::CalculateHistogram(
 }
 
 bool Frame::GetCubeHistogramConfig(HistogramConfig& config) {
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     bool have_config(!_cube_histogram_configs.empty());
     if (have_config) {
         config = _cube_histogram_configs[0];
@@ -932,10 +953,12 @@ bool Frame::GetCubeHistogramConfig(HistogramConfig& config) {
 }
 
 void Frame::CacheCubeStats(int stokes, BasicStats<float>& stats) {
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     _cube_basic_stats[stokes] = stats;
 }
 
 void Frame::CacheCubeHistogram(int stokes, Histogram& hist) {
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     _cube_histograms[stokes].push_back(hist);
 }
 
@@ -947,6 +970,7 @@ bool Frame::SetStatsRequirements(int region_id, const std::vector<CARTA::SetStat
         return false;
     }
 
+    std::lock_guard<std::mutex> guard(_stats_mutex);
     _image_required_stats = configs;
     return true;
 }
@@ -956,7 +980,10 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    if (_image_required_stats.empty()) {
+    std::unique_lock<std::mutex> lock(_stats_mutex);
+    const auto requirements = _image_required_stats;
+    lock.unlock();
+    if (requirements.empty()) {
         return false; // not requested
     }
 
@@ -965,7 +992,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    for (auto stats_config : _image_required_stats) {
+    for (auto stats_config : requirements) {
         // Get stokes index
         int stokes;
         if (!GetStokesTypeIndex(stats_config.coordinate(), stokes, current_stokes)) {
@@ -991,9 +1018,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
         // Use cached stats
         ChannelKey cache_key(stokes, z);
-        if (_image_stats.count(cache_key)) {
-            auto stats_map = _image_stats[cache_key];
-            FillStatistics(stats_data, required_stats, stats_map);
+        lock.lock();
+        const bool is_cached = _image_stats.count(cache_key);
+        auto cached_stats = is_cached ? _image_stats[cache_key] : std::map<CARTA::StatsType, double>();
+        lock.unlock();
+        if (is_cached) {
+            FillStatistics(stats_data, required_stats, cached_stats);
             stats_data_callback(stats_data);
             continue;
         }
@@ -1015,7 +1045,9 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             stats_data_callback(stats_data);
 
             // cache results
+            lock.lock();
             _image_stats[cache_key] = stats_map;
+            lock.unlock();
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }
@@ -1615,6 +1647,10 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
     } catch (const casacore::AipsError& err) {
         // ImageRegion underlying region was not LCRegion
         data.clear();
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory for the region data.");
+        data.clear();
+        return false;
     }
 
     // TODO some or all of this should be moved into the loader

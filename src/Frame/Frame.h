@@ -150,7 +150,7 @@ public:
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> region_histogram_callback, int region_id,
         int file_id, bool channel_changed);
-    // Also return the channel data in `channel_data`, if it was read
+    // Also return the channel data in `channel_data`, if it was read. The current channel then stays in the cache.
     bool GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data = nullptr);
     bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
         SharedAlignedDataPtr<float> channel = nullptr);
@@ -241,6 +241,7 @@ protected:
 
     // Get data from the cache or the loader. The data does not change while the pointer is held. Returns a null pointer on failure.
     SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index);
+    SharedAlignedDataPtr<float> GetAndKeepChannel(int z_index, int stokes_index); // keeps only the current channel
     SharedAlignedDataPtr<float> GetSlice(const StokesSlicer& stokes_slicer);
 
     // Downsampled data from image cache if current z
@@ -314,6 +315,9 @@ protected:
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
+
+    // For the histogram and statistics requirements, and the cache maps. Do not hold it during a calculation.
+    std::mutex _stats_mutex;
 
     // Requirements
     std::vector<HistogramConfig> _image_histogram_configs;

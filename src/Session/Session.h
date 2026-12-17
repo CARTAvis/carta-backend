@@ -287,6 +287,7 @@ protected:
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
     int _last_file_id;
     std::mutex _frame_mutex;
+    std::mutex _set_channel_mutex; // handle one SET_IMAGE_CHANNELS at a time; take it before _frame_mutex
 
     // Suffix for opening multiple remote files
     int _remote_file_index;

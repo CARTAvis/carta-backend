@@ -23,6 +23,7 @@ public:
     bool SetChannelMapChannel(int z_index, int stokes_index) override;
     void DisableChannelMap() override;
     void SetContoursEnabled(bool enable) override;
+    void KeepChannel(int z_index, int stokes_index) override;
 
     bool HasChannel(int z_index, int stokes_index) override;
     SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index) override;
@@ -49,7 +50,7 @@ protected:
     // Full-resolution tiles of other channels, for the channel map. It has no capacity when the channel map is disabled.
     TileCache _supplementary_cache;
 
-    // Empty unless the full channel is needed
+    // Empty unless the full channel is needed, or an image histogram was calculated from it
     ChannelCacheGroup _full_channel_cache;
 };
 
