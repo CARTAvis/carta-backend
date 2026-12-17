@@ -35,7 +35,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
       _valid(true),
       _loader(loader),
       _tile_pool(std::make_shared<TilePool>()),
-      _current_channel(ImageChannel{0, 0}),
+      _requested_channel(ImageChannel{0, 0}),
       _moment_generator(nullptr),
       _moment_name_index(0) {
     // Initialize for operator==
@@ -162,7 +162,12 @@ size_t Frame::NumStokes() {
 }
 
 ImageChannel Frame::CurrentChannel() {
-    return _current_channel;
+    std::lock_guard<std::mutex> guard(_channel_mutex);
+    return _requested_channel;
+}
+
+ImageChannel Frame::RequestedChannel() {
+    return _requested_channel;
 }
 
 int Frame::CurrentZ() {
@@ -226,8 +231,8 @@ bool Frame::CheckStokes(int stokes) {
 }
 
 bool Frame::ZStokesChanged(int z, int stokes) {
-    auto current = CurrentChannel();
-    return (z != current.z || stokes != current.stokes);
+    auto requested = RequestedChannel();
+    return (z != requested.z || stokes != requested.stokes);
 }
 
 void Frame::WaitForTaskCancellation() {
@@ -265,15 +270,17 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
 
     if (!ZStokesChanged(new_z, new_stokes)) {
         // Disable the channel map, and load the channel if an earlier load failed
-        _image_cache->SetChannel(new_z, new_stokes);
+        if (!_image_cache->SetChannel(new_z, new_stokes)) {
+            message = fmt::format("Cannot load channel {} and Stokes {}", new_z, new_stokes);
+        }
         return false;
     }
 
     // Set the index first, so that tasks for the old channel can stop early
-    const auto previous = CurrentChannel();
-    _current_channel = {new_z, new_stokes};
+    const ImageChannel previous = _requested_channel;
+    _requested_channel = {new_z, new_stokes};
     if (!_image_cache->SetChannel(new_z, new_stokes)) {
-        _current_channel = previous;
+        _requested_channel = previous;
         if (!_image_cache->SetChannel(previous.z, previous.stokes)) {
             spdlog::error("Cannot load the previous channel {} and Stokes {} again.", previous.z, previous.stokes);
         }
@@ -295,7 +302,7 @@ bool Frame::SetImageChannels(int new_z, const std::set<int>& channel_map_z, std:
     }
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
-    if (!_image_cache->SetChannelMapChannel(new_z, CurrentStokes())) {
+    if (!_image_cache->SetChannelMapChannel(new_z, RequestedChannel().stokes)) {
         message = fmt::format("Cannot load channel {}", new_z);
         return false;
     }
@@ -403,7 +410,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     // Early exit if z or stokes has changed and using current z
     if (is_current_z && ZStokesChanged(z, stokes)) {
         return false;
-    } else if (!is_current_z && stokes != CurrentStokes()) {
+    } else if (!is_current_z && stokes != RequestedChannel().stokes) {
         return false;
     }
 
@@ -429,7 +436,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
 
         if (is_current_z && ZStokesChanged(z, stokes)) {
             return false;
-        } else if (!is_current_z && stokes != CurrentStokes()) {
+        } else if (!is_current_z && stokes != RequestedChannel().stokes) {
             return false;
         }
         tile_ptr->set_width(tile_width);
@@ -443,7 +450,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
 
             if (is_current_z && ZStokesChanged(z, stokes)) {
                 return false;
-            } else if (!is_current_z && stokes != CurrentStokes()) {
+            } else if (!is_current_z && stokes != RequestedChannel().stokes) {
                 return false;
             }
 
@@ -492,7 +499,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
             if (is_current_z) {
                 return !(ZStokesChanged(z, stokes));
             } else {
-                return stokes == CurrentStokes();
+                return stokes == RequestedChannel().stokes;
             }
         }
     }
@@ -2275,7 +2282,7 @@ bool Frame::GetStokesTypeIndex(const string& coordinate, int& stokes_index, std:
     // Returns stokes axis index for coordinate or computed stokes, and whether this index exists or can be computed.
     if (coordinate.empty() || coordinate == 'x' || coordinate == 'y' || coordinate == 'z') {
         // Profile only or blank; use current Stokes
-        stokes_index = current_stokes.value_or(CurrentStokes());
+        stokes_index = current_stokes ? *current_stokes : CurrentStokes();
         return true;
     }
 

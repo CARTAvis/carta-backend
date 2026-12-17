@@ -13,6 +13,8 @@
 #include <future>
 #include <thread>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/TempImage.h>
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -66,6 +68,31 @@ public:
         std::scoped_lock lock(_ignore_interrupt_X_mutex, _ignore_interrupt_Y_mutex);
         return std::async(std::launch::async, [&]() { return FillSpatialProfileData(messages); }).get();
     }
+};
+
+// An image of 4x3 pixels and 2 channels, which calls a function with the channel before each read
+class HookedImage : public casacore::TempImage<float> {
+public:
+    using Hook = std::function<void(int)>;
+
+    HookedImage(std::shared_ptr<Hook> hook)
+        : TempImage<float>(casacore::IPosition(3, 4, 3, 2), casacore::CoordinateUtil::defaultCoords3D()), _hook(hook) {
+        set(1.0);
+    }
+
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new HookedImage(*this);
+    }
+
+    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+        if (*_hook) {
+            (*_hook)(section.start()(2));
+        }
+        return TempImage<float>::doGetSlice(buffer, section);
+    }
+
+private:
+    std::shared_ptr<Hook> _hook;
 };
 
 class CacheTestSession : public Session {
@@ -756,14 +783,63 @@ TEST_F(ImageCacheTest, SameChannelIsLoadedAgainAfterFailure) {
     ASSERT_TRUE(frame.IsValid());
     SetContours(frame, true);
     ASSERT_FALSE(frame.IsCached(0, 0));
+    std::string message;
+    EXPECT_FALSE(frame.SetImageChannels(0, 0, message));
+    EXPECT_FALSE(message.empty());
 
     // Repair the file
     std::vector<char> bytes(7);
     std::ifstream(TiledIquvImage(), std::ios::binary).seekg(address).read(bytes.data(), bytes.size());
     std::fstream(path, std::ios::in | std::ios::out | std::ios::binary).seekp(address).write(bytes.data(), bytes.size());
 
-    std::string message;
+    message.clear();
     EXPECT_FALSE(frame.SetImageChannels(0, 0, message)); // the channel has not changed
     EXPECT_TRUE(message.empty());
     EXPECT_TRUE(frame.IsCached(0, 0));
+}
+
+TEST_F(ImageCacheTest, NoMemoryWhileReadingIsReported) {
+    auto hook = std::make_shared<HookedImage::Hook>();
+    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+    ASSERT_TRUE(frame.IsValid());
+    *hook = [](int z) {
+        if (z == 1) {
+            throw std::bad_alloc();
+        }
+    };
+    std::string message;
+    EXPECT_NO_THROW(EXPECT_FALSE(frame.SetImageChannels(1, 0, message)));
+    EXPECT_FALSE(message.empty());
+    EXPECT_EQ(frame.CurrentZ(), 0);
+    EXPECT_TRUE(frame.IsCached(0, 0));
+}
+
+TEST_F(ImageCacheTest, RequestWaitsForChannelChange) {
+    for (bool load_ok : {false, true}) {
+        auto hook = std::make_shared<HookedImage::Hook>();
+        CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+        ASSERT_TRUE(frame.IsValid());
+
+        std::promise<void> loading, finish;
+        *hook = [&](int z) {
+            if (z == 1) {
+                loading.set_value();
+                finish.get_future().wait();
+                if (!load_ok) {
+                    throw casacore::AipsError("Cannot read the channel");
+                }
+            }
+        };
+        std::string message;
+        auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
+        loading.get_future().wait();
+
+        auto current_z = std::async(std::launch::async, [&]() { return frame.CurrentZ(); });
+        EXPECT_EQ(current_z.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+        EXPECT_EQ(frame.RequestedChannel().z, 1); // tiles do not wait
+
+        finish.set_value();
+        EXPECT_EQ(change.get(), load_ok);
+        EXPECT_EQ(current_z.get(), load_ok ? 1 : 0);
+    }
 }

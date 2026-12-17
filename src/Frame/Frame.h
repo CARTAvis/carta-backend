@@ -104,9 +104,12 @@ public:
     size_t Height();    // length of y axis
     size_t Depth();     // length of z axis
     size_t NumStokes(); // if no stokes axis, nstokes=1
+    // Wait for a channel change in progress, because it can fail and restore the previous channel
     ImageChannel CurrentChannel();
     int CurrentZ();
     int CurrentStokes();
+    // Do not wait. Returns the new channel while it is loaded. For tiles, and for tasks that stop when the channel changes.
+    ImageChannel RequestedChannel();
     int SpectralAxis();
     int StokesAxis();
     int XAxis();
@@ -287,7 +290,7 @@ protected:
     casacore::IPosition _image_shape;
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
-    std::atomic<ImageChannel> _current_channel;
+    std::atomic<ImageChannel> _requested_channel;
     std::set<int> _channel_map_z;
     std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
 

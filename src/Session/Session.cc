@@ -696,7 +696,7 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return;
     }
 
-    const auto current = _frames.at(file_id)->CurrentChannel();
+    const auto current = _frames.at(file_id)->RequestedChannel();
     const bool is_current_z(z == CURRENT_Z);
     const int requested_z(is_current_z ? current.z : z);
     const int stokes(current.stokes);

@@ -425,6 +425,8 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     } catch (const casacore::AipsError& err) {
         // The image may have been closed, and cannot be opened again
         spdlog::error("Error opening image: {}", err.getMesg());
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory to open the image.");
     }
 
     if (!image) {
@@ -507,6 +509,8 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
         }
     } catch (casacore::AipsError& err) {
         spdlog::error("Error loading image data: {}", err.getMesg());
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory to load image data.");
     }
 
     // Release the image pointer

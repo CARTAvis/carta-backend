@@ -229,7 +229,7 @@ float RegionSpatialProfile::GetBoxMeanValue(int file_id, std::shared_ptr<Frame> 
 bool RegionSpatialProfile::CancelLineProfile(int file_id, std::shared_ptr<Frame> frame, std::shared_ptr<Region> line_region, int z,
     RegionState& region_state, CARTA::SetSpatialRequirements_SpatialConfig& config) {
     std::shared_lock frame_lock(frame->GetActiveTaskMutex());
-    if (!frame->IsConnected() || frame->CurrentZ() != z) {
+    if (!frame->IsConnected() || frame->RequestedChannel().z != z) {
         return true;
     }
     frame_lock.unlock();
