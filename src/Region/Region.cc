@@ -23,7 +23,7 @@ Region::Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSys
 // *************************************************************************
 // Region settings
 
-bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
+bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed, std::shared_ptr<casacore::CoordinateSystem> csys) {
     // Update region from region state
     bool valid = CheckRegionState(new_state);
     bool changed(false);
@@ -32,8 +32,12 @@ bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
         // Discern changes, set new region state and reset the caches at once, so no thread gets the new state and then an old
         // LCRegion, and so two threads updating the region compare their new state with the state the other one set.
         std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
-        changed = _region_state.RegionChanged(new_state);
+        changed = (_region_state != new_state);
+        bool ref_file_changed = (_region_state.reference_file_id != new_state.reference_file_id);
         _region_state = new_state;
+        if (ref_file_changed && csys) {
+            _coord_sys = std::move(csys);
+        }
         if (changed) {
             ResetRegionCache();
         }
@@ -56,7 +60,14 @@ std::shared_ptr<RegionConverter> Region::GetRegionConverter() {
     // Create converter if needed, and return a copy of the pointer so the caller can use it after the lock is released
     std::lock_guard<std::mutex> guard(_region_converter_mutex);
     if (!_region_converter) {
-        _region_converter = std::make_shared<RegionConverter>(GetRegionState(), _coord_sys);
+        RegionState region_state;
+        std::shared_ptr<casacore::CoordinateSystem> coord_sys;
+        {
+            std::lock_guard<std::mutex> state_guard(_region_state_mutex);
+            region_state = _region_state;
+            coord_sys = _coord_sys;
+        }
+        _region_converter = std::make_shared<RegionConverter>(region_state, coord_sys);
     }
     return _region_converter;
 }
@@ -175,6 +186,9 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
     auto region_state = GetRegionState();
     if (region_state.IsAnnotation() || region_state.IsLineType()) {
         return lcregion;
+    }
+    if (region_state.reference_file_id != file_id) {
+        return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
     }
     if (region_state.IsRotbox()) {
         // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
