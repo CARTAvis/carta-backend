@@ -190,3 +190,182 @@ TEST_F(RegionSpectralProfileTest, TestAnnPointSpectralProfile) {
     bool ok = SpectralProfile(image_path, points, spectral_data, true);
     ASSERT_FALSE(ok);
 }
+
+class ComputedStokesSpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<std::string> {
+public:
+    void SetUp() override {
+        // DataReader has no virtual destructor, so each reader is kept with its own type
+        if (GetParam() == "fits") {
+            _image_path = FitsImages() / "noise_iquv.fits";
+            _fits_reader = std::make_unique<FitsDataReader>(_image_path);
+            _reader = _fits_reader.get();
+        } else {
+            _image_path = Hdf5Images() / "noise_iquv.hdf5";
+            _hdf5_reader = std::make_unique<Hdf5DataReader>(_image_path);
+            _reader = _hdf5_reader.get();
+        }
+        _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(_image_path), "0");
+        _csys = _frame->CoordinateSystem();
+        // The tests use 4 x 4 boxes. Only the HDF5 image reads their profiles through the loader.
+        ASSERT_EQ(_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)), GetParam() == "hdf5");
+    }
+
+    // Sets a box region with corners (x0, y0) and (x1, y1), or moves it there
+    bool SetBox(float x0, float y0, float x1, float y1) {
+        return SetRegion(_region_handler, _file_id, _region_id, {x0, y0, x0, y1, x1, y1, x1, y0}, _csys, false);
+    }
+
+    bool SetCoordinate(const std::string& coordinate) {
+        auto message = SetSpectralRequirements(_file_id, _region_id, coordinate);
+        std::vector<CARTA::SetSpectralRequirements_SpectralConfig> requirements = {
+            message.spectral_profiles().begin(), message.spectral_profiles().end()};
+        return _region_handler.SetSpectralRequirements(_region_id, _file_id, _frame, requirements);
+    }
+
+    bool GetProfile(CARTA::SpectralProfileData& spectral_data) {
+        spectral_data.Clear();
+        return _region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData profile_data) { spectral_data = profile_data; }, _region_id, _file_id, false);
+    }
+
+    // Returns the mean of each channel of stokes `stokes` in the box from (x0, y0) to (x1, y1)
+    std::vector<double> MeanProfile(hsize_t stokes, hsize_t x0, hsize_t y0, hsize_t x1, hsize_t y1) {
+        std::vector<double> profile;
+        for (hsize_t z = 0; z < DEPTH; ++z) {
+            auto data = _reader->ReadRegion({x0, y0, z, stokes}, {x1 + 1, y1 + 1, z + 1, stokes + 1});
+            profile.push_back(std::accumulate(data.begin(), data.end(), 0.0) / data.size());
+        }
+        return profile;
+    }
+
+    // Returns the Plinear mean profile of the box. RegionHandler combines the profiles of Q and U.
+    std::vector<double> PlinearMeanProfile(hsize_t x0, hsize_t y0, hsize_t x1, hsize_t y1) {
+        auto q = MeanProfile(1, x0, y0, x1, y1);
+        auto u = MeanProfile(2, x0, y0, x1, y1);
+        std::vector<double> profile;
+        for (size_t z = 0; z < q.size(); ++z) {
+            profile.push_back(std::sqrt(q[z] * q[z] + u[z] * u[z]));
+        }
+        return profile;
+    }
+
+    static std::vector<double> MeanValues(const CARTA::SpectralProfileData& spectral_data) {
+        for (const auto& profile : spectral_data.profiles()) {
+            if (profile.stats_type() == CARTA::StatsType::Mean) {
+                return GetSpectralProfileValues<double>(profile);
+            }
+        }
+        return {};
+    }
+
+    // The image noise_iquv has 5 channels
+    static constexpr hsize_t DEPTH = 5;
+    fs::path _image_path;
+    std::unique_ptr<FitsDataReader> _fits_reader;
+    std::unique_ptr<Hdf5DataReader> _hdf5_reader;
+    DataReader* _reader = nullptr;
+    std::shared_ptr<Frame> _frame;
+    std::shared_ptr<casacore::CoordinateSystem> _csys;
+    carta::RegionHandler _region_handler;
+    int _file_id = 0;
+    int _region_id = -1;
+};
+
+// The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
+TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileFollowsRegion) {
+    CARTA::SpectralProfileData spectral_data;
+    ASSERT_TRUE(SetBox(0, 0, 3, 3));
+    ASSERT_TRUE(SetCoordinate("Plinearz"));
+    ASSERT_TRUE(GetProfile(spectral_data));
+    EXPECT_EQ(spectral_data.stokes(), CARTA::PolarizationType::Plinear);
+    EXPECT_EQ(spectral_data.progress(), 1.0);
+    CmpVectors<double>(MeanValues(spectral_data), PlinearMeanProfile(0, 0, 3, 3), 1e-6);
+
+    ASSERT_TRUE(SetBox(4, 4, 7, 7));
+    ASSERT_TRUE(GetProfile(spectral_data));
+    EXPECT_EQ(spectral_data.progress(), 1.0);
+    CmpVectors<double>(MeanValues(spectral_data), PlinearMeanProfile(4, 4, 7, 7), 1e-6);
+}
+
+// A profile of Q first caches the LCRegion of the image. Moving the region clears that cache.
+TEST_P(ComputedStokesSpectralProfileTest, PlinearProfileAfterQProfileFollowsRegion) {
+    CARTA::SpectralProfileData spectral_data;
+    ASSERT_TRUE(SetBox(0, 0, 3, 3));
+    ASSERT_TRUE(SetCoordinate("Qz"));
+    ASSERT_TRUE(GetProfile(spectral_data));
+    ASSERT_TRUE(SetCoordinate("Plinearz"));
+    ASSERT_TRUE(GetProfile(spectral_data));
+    EXPECT_EQ(spectral_data.stokes(), CARTA::PolarizationType::Plinear);
+    EXPECT_EQ(spectral_data.progress(), 1.0);
+    CmpVectors<double>(MeanValues(spectral_data), PlinearMeanProfile(0, 0, 3, 3), 1e-6);
+
+    ASSERT_TRUE(SetBox(4, 4, 7, 7));
+    ASSERT_TRUE(GetProfile(spectral_data));
+    EXPECT_EQ(spectral_data.progress(), 1.0);
+    CmpVectors<double>(MeanValues(spectral_data), PlinearMeanProfile(4, 4, 7, 7), 1e-6);
+}
+
+INSTANTIATE_TEST_SUITE_P(RegionSpectralProfileTest, ComputedStokesSpectralProfileTest, ::testing::Values("fits", "hdf5"),
+    [](const ::testing::TestParamInfo<std::string>& info) { return info.param; });
+
+// The same 4 x 4 box of the same image, in FITS and in HDF5, with the unit and beam of the test parameter.
+// The FITS image goes through casacore. The HDF5 image goes through the loader, because it has swizzled data.
+class FluxDensitySpectralProfileTest : public RegionSpectralProfileTest, public ::testing::WithParamInterface<FluxDensityCase> {
+public:
+    static std::map<CARTA::StatsType, std::vector<double>> Profiles(const fs::path& image_path) {
+        std::map<CARTA::StatsType, std::vector<double>> profiles;
+        // Box with corners (2, 2) and (5, 5)
+        std::vector<float> points = {2, 2, 2, 5, 5, 5, 5, 2};
+        CARTA::SpectralProfileData spectral_data;
+        EXPECT_TRUE(SpectralProfile(image_path, points, spectral_data));
+        for (const auto& profile : spectral_data.profiles()) {
+            profiles[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+        }
+        return profiles;
+    }
+};
+
+TEST_P(FluxDensitySpectralProfileTest, HDF5MatchesFITS) {
+    auto [unit, has_beam, flux_per_sum] = GetParam();
+    bool has_flux = std::isfinite(flux_per_sum);
+    auto fits_path = CopyImageWithUnit(FitsImages() / "noise_iquv.fits", unit, has_beam);
+    auto hdf5_path = CopyImageWithUnit(Hdf5Images() / "noise_iquv.hdf5", unit, has_beam);
+
+    // Only the HDF5 image reads the profile of a 4 x 4 box through the loader
+    auto hdf5_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(hdf5_path), "0");
+    ASSERT_TRUE(hdf5_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+    auto fits_frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(fits_path), "0");
+    ASSERT_FALSE(fits_frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+
+    auto fits_profiles = Profiles(fits_path);
+    auto hdf5_profiles = Profiles(hdf5_path);
+    for (auto stats_type : {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity}) {
+        ASSERT_TRUE(fits_profiles.count(stats_type)) << "FITS profile " << stats_type;
+        ASSERT_TRUE(hdf5_profiles.count(stats_type)) << "HDF5 profile " << stats_type;
+    }
+    auto fits_sum = fits_profiles.at(CARTA::StatsType::Sum);
+    auto hdf5_sum = hdf5_profiles.at(CARTA::StatsType::Sum);
+    auto fits_flux = fits_profiles.at(CARTA::StatsType::FluxDensity);
+    auto hdf5_flux = hdf5_profiles.at(CARTA::StatsType::FluxDensity);
+    ASSERT_EQ(fits_flux.size(), 5);
+    ASSERT_EQ(hdf5_flux.size(), fits_flux.size());
+    ASSERT_EQ(fits_sum.size(), fits_flux.size());
+    ASSERT_EQ(hdf5_sum.size(), fits_flux.size());
+
+    for (size_t z = 0; z < fits_flux.size(); ++z) {
+        auto channel = fmt::format("channel {}", z);
+        ExpectRelativelyNear(hdf5_sum[z], fits_sum[z], 1e-6, channel);
+        if (has_flux) {
+            // Each format against the expected conversion, and against each other
+            ExpectRelativelyNear(fits_flux[z], fits_sum[z] * flux_per_sum, 1e-6, channel + ", FITS");
+            ExpectRelativelyNear(hdf5_flux[z], hdf5_sum[z] * flux_per_sum, 1e-6, channel + ", HDF5");
+            ExpectRelativelyNear(hdf5_flux[z], fits_flux[z], 1e-6, channel);
+        } else {
+            EXPECT_TRUE(std::isnan(fits_flux[z])) << channel;
+            EXPECT_TRUE(std::isnan(hdf5_flux[z])) << channel << ", value " << hdf5_flux[z];
+        }
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    RegionSpectralProfileTest, FluxDensitySpectralProfileTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);

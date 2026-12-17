@@ -113,7 +113,11 @@ private:
     bool _lcregion_set; // may be nullptr if outside image
 
     // Converter to handle region applied to matched image
-    std::unique_ptr<RegionConverter> _region_converter;
+    // Access only through GetRegionConverter() and ResetRegionCache(), which hold _region_converter_mutex
+    // shared_ptr so a caller keeps its converter alive if the cache is reset during a conversion
+    std::shared_ptr<RegionConverter> _region_converter;
+    std::mutex _region_converter_mutex;
+    std::shared_ptr<RegionConverter> GetRegionConverter();
 
     // Communication:
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
