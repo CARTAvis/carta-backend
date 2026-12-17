@@ -181,6 +181,12 @@ TEST_F(RegionTest, UpdateRegionReportsWhetherRegionChanged) {
     ASSERT_TRUE(changed);
     ASSERT_TRUE(region.UpdateRegion(region_state(6, 30.0), &changed)); // new rotation
     ASSERT_TRUE(changed);
+    auto ellipse_state = region_state(6, 30.0);
+    ellipse_state.type = CARTA::RegionType::ELLIPSE;
+    ASSERT_TRUE(region.UpdateRegion(ellipse_state, &changed)); // new type, same points and rotation
+    ASSERT_TRUE(changed);
+    ASSERT_TRUE(region.UpdateRegion(region_state(6, 30.0), &changed)); // back to rectangle
+    ASSERT_TRUE(changed);
 
     // An invalid state (width not positive) is rejected: the old state is kept, and nothing changed
     ASSERT_FALSE(region.UpdateRegion(region_state(-1), &changed));
@@ -318,6 +324,116 @@ TEST_F(RegionTest, SetRegionUpdateCacheAndSpectralRequirements) {
     EXPECT_EQ(histogram_pixels(), updated_pixels);
     EXPECT_EQ(spectral_pixels(false, num_callbacks), updated_pixels);
     EXPECT_EQ(num_callbacks, 1);
+}
+
+TEST_F(RegionTest, TypeChangeResetsRegionMask) {
+    // A region changed to another type with the same points must not keep the mask and results of the old type (#1724)
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    int file_id(0);
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.set_coordinate("z");
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+    const std::vector<float> points = {4.0, 4.0, 6.0, 4.0};
+
+    auto num_pixels = [&](carta::RegionHandler& region_handler, int region_id) {
+        double value(-1);
+        region_handler.FillRegionStatsData([&](CARTA::RegionStatsData data) { value = data.statistics(0).value(); }, region_id, file_id);
+        return value;
+    };
+    auto new_region_pixels = [&](CARTA::RegionType type) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        EXPECT_TRUE(SetRegion(region_handler, file_id, region_id, type, points, 0.0, csys));
+        EXPECT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, {stats_config}));
+        return num_pixels(region_handler, region_id);
+    };
+    double rectangle_pixels = new_region_pixels(CARTA::RegionType::RECTANGLE);
+    double ellipse_pixels = new_region_pixels(CARTA::RegionType::ELLIPSE);
+    ASSERT_GT(rectangle_pixels, 0);
+    ASSERT_GT(ellipse_pixels, 0);
+    ASSERT_NE(rectangle_pixels, ellipse_pixels);
+
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, points, 0.0, csys));
+    ASSERT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, {stats_config}));
+    ASSERT_EQ(num_pixels(region_handler, region_id), rectangle_pixels);
+
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::ELLIPSE, points, 0.0, csys));
+    ASSERT_EQ(num_pixels(region_handler, region_id), ellipse_pixels);
+
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::RECTANGLE, points, 0.0, csys));
+    ASSERT_EQ(num_pixels(region_handler, region_id), rectangle_pixels);
+}
+
+TEST_F(RegionTest, NonFiniteRotationIsRejected) {
+    // A region with a NaN or infinite rotation has no meaningful mask: it is rejected when set or updated (#1724)
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    int file_id(0);
+    const std::vector<float> points = {5.0, 5.0, 4.0, 2.0};
+
+    for (auto type : {CARTA::RegionType::ELLIPSE, CARTA::RegionType::RECTANGLE, CARTA::RegionType::ANNELLIPSE}) {
+        for (float rotation : {NAN, INFINITY, -INFINITY}) {
+            carta::RegionHandler region_handler;
+            int region_id(-1);
+            EXPECT_FALSE(SetRegion(region_handler, file_id, region_id, type, points, rotation, csys))
+                << "type " << type << " rotation " << rotation;
+            EXPECT_FALSE(region_handler.GetRegion(region_id));
+
+            region_id = -1;
+            ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, type, points, 30.0, csys));
+            auto region = region_handler.GetRegion(region_id);
+            ASSERT_TRUE(region);
+            auto state = region->GetRegionState();
+            EXPECT_FALSE(SetRegion(region_handler, file_id, region_id, type, points, rotation, csys))
+                << "type " << type << " rotation " << rotation;
+            EXPECT_TRUE(region->GetRegionState() == state);
+        }
+    }
+}
+
+TEST_F(RegionTest, TypeChangeToAnnotationDuringLCRegion) {
+    // Changing a closed region to an annotation while GetLCRegion() runs must not cache an LCRegion for the annotation.
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+    int file_id(0);
+
+    std::vector<CARTA::Point> points = {Message::Point(5, 5), Message::Point(4, 3)};
+    RegionState rect_state(file_id, CARTA::RegionType::RECTANGLE, points, 0.0);
+    RegionState ann_state(file_id, CARTA::RegionType::ANNRECTANGLE, points, 0.0);
+
+    constexpr int num_threads(4);
+    int num_cached_for_annotation(0), num_non_null_after(0);
+    for (int i = 0; i < 500; ++i) {
+        carta::Region region(rect_state, csys);
+        std::atomic<int> num_ready(0);
+        std::vector<std::thread> threads;
+        for (int j = 0; j < num_threads; ++j) {
+            threads.emplace_back([&]() {
+                ++num_ready;
+                while (num_ready < num_threads) {
+                    std::this_thread::yield();
+                }
+                region.GetLCRegion(file_id, csys, image_shape);
+            });
+        }
+
+        while (num_ready < num_threads) {
+            std::this_thread::yield();
+        }
+        ASSERT_TRUE(region.UpdateRegion(ann_state));
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        num_cached_for_annotation += !region.GetImageRegionMask(file_id).shape().empty();
+        num_non_null_after += (region.GetLCRegion(file_id, csys, image_shape) != nullptr);
+    }
+    EXPECT_EQ(num_cached_for_annotation, 0);
+    EXPECT_EQ(num_non_null_after, 0);
 }
 
 TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {

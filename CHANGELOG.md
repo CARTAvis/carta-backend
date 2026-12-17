@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region export changing the mask used for matched-image statistics.
 * Fixed backend crash and wrong region masks when a region is converted to matched images or several regions are converted at the same time ([#1675](https://github.com/CARTAvis/carta-backend/issues/1675), [#1678](https://github.com/CARTAvis/carta-backend/issues/1678)).
 * Fixed an invalid region update reported as successful ([#1677](https://github.com/CARTAvis/carta-backend/issues/1677)).
+* Fixed a region changed to another type with the same points keeping the mask of its old type, and a region with a non-finite rotation being accepted ([#1724](https://github.com/CARTAvis/carta-backend/issues/1724)).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

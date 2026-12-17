@@ -8,6 +8,8 @@
 
 #include "Region.h"
 
+#include <cmath>
+
 #include <casacore/lattices/LRegions/LCExtension.h>
 #include <casacore/lattices/LRegions/RegionType.h>
 
@@ -16,14 +18,14 @@
 using namespace carta;
 
 Region::Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys)
-    : _coord_sys(csys), _region_state(state), _valid(CheckPoints(state.control_points, state.type)), _lcregion_set(false) {}
+    : _coord_sys(csys), _region_state(state), _valid(CheckRegionState(state)), _lcregion_set(false) {}
 
 // *************************************************************************
 // Region settings
 
 bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
     // Update region from region state
-    bool valid = CheckPoints(new_state.control_points, new_state.type);
+    bool valid = CheckRegionState(new_state);
     bool changed(false);
 
     if (valid) {
@@ -61,6 +63,11 @@ std::shared_ptr<RegionConverter> Region::GetRegionConverter() {
 
 // *************************************************************************
 // Parameter checking
+
+bool Region::CheckRegionState(const RegionState& state) {
+    // Check the points, and that the rotation is finite: a NaN rotation gives a mask with no pixels
+    return CheckPoints(state.control_points, state.type) && std::isfinite(state.rotation);
+}
 
 bool Region::CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionType type) {
     // check number of points and that values are finite
@@ -166,6 +173,9 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
     // Create LCRegion from TableRecord
     casacore::TableRecord region_record;
     auto region_state = GetRegionState();
+    if (region_state.IsAnnotation() || region_state.IsLineType()) {
+        return lcregion;
+    }
     if (region_state.IsRotbox()) {
         // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
         region_record = GetRotboxRecordForLCRegion(region_state, image_shape);

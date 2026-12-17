@@ -34,7 +34,7 @@ public:
     };
 
     // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid.
-    // If region_changed is given, it is set to whether the control points or rotation changed, for this update.
+    // If region_changed is given, it is set to whether the type, control points or rotation changed, for this update.
     bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr);
 
     // RegionState accessors, including region type information
@@ -81,7 +81,8 @@ public:
         int file_id, std::shared_ptr<casacore::CoordinateSystem> csys, const casacore::IPosition& shape);
 
 private:
-    // Check points: number required for region type, and values are finite
+    // Check region state: number of points for region type, finite values, and finite rotation
+    bool CheckRegionState(const RegionState& state);
     bool CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionType type);
     bool PointsFinite(const std::vector<CARTA::Point>& points);
 
