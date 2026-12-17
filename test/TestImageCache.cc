@@ -117,11 +117,6 @@ public:
         return _frames.at(FILE_ID);
     }
 
-    void OpenFile(std::shared_ptr<FileLoader> loader) {
-        std::lock_guard<std::mutex> guard(_frame_mutex);
-        _frames[FILE_ID] = std::make_shared<Frame>(0, loader, "0");
-    }
-
     using Session::DeleteFrame;
     using Session::SendContourData;
     using Session::SendRegionHistogramData;
@@ -1046,13 +1041,15 @@ TEST_F(ImageCacheTest, ReopenedFileStartsChannelMapWithoutFlowControl) {
     image->set(1.0);
     CacheTestSession session(FileLoader::GetLoader(image, "channel_map"));
 
-    // The frontend received channel 0 of the file that is then closed.
+    // The frontend received channel 0 of the file that is then closed, and reports it before and after the close.
     // Channels 6 to 9 are more than the allowed gap after channel 0.
     CARTA::ChannelMapFlowControl received;
     received.set_file_id(CacheTestSession::FILE_ID);
     session.HandleChannelMapFlowControlEvt(received);
     session.DeleteFrame(CacheTestSession::FILE_ID);
-    session.OpenFile(FileLoader::GetLoader(image, "channel_map"));
+    session.HandleChannelMapFlowControlEvt(received);
+    CARTA::OpenFileAck ack;
+    ASSERT_TRUE(session.OnOpenFile(CacheTestSession::FILE_ID, "channel_map", image, &ack));
 
     CARTA::SetImageChannels message;
     message.set_file_id(CacheTestSession::FILE_ID);

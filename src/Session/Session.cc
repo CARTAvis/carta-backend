@@ -537,6 +537,7 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                 if (_frames.count(file_id) > 0) {
                     DeleteFrame(file_id);
                 }
+                RemoveChannelMapReceivedChannel(file_id);
                 std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
                 _frames[file_id] = std::move(frame);
                 _last_file_id = file_id;
@@ -609,6 +610,7 @@ bool Session::OnOpenFile(
             if (_frames.count(file_id) > 0) {
                 DeleteFrame(file_id);
             }
+            RemoveChannelMapReceivedChannel(file_id);
             std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
             _frames[file_id] = std::move(frame);
             _last_file_id = file_id;
@@ -674,13 +676,7 @@ void Session::DeleteFrame(int file_id) {
         _channel_map_settings->RemoveFile(file_id);
     }
 
-    // A file opened later with the same id must not use the received channel of this file
-    std::lock_guard<std::mutex> received_guard(_channel_map_received_mutex);
-    if (file_id == ALL_FILES) {
-        _channel_map_received_channel.clear();
-    } else {
-        _channel_map_received_channel.erase(file_id);
-    }
+    RemoveChannelMapReceivedChannel(file_id);
 }
 
 void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data) {
@@ -2648,6 +2644,15 @@ bool Session::GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles
 void Session::HandleChannelMapFlowControlEvt(CARTA::ChannelMapFlowControl& message) {
     std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
     _channel_map_received_channel[message.file_id()] = message.received_channel();
+}
+
+void Session::RemoveChannelMapReceivedChannel(int file_id) {
+    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
+    if (file_id == ALL_FILES) {
+        _channel_map_received_channel.clear();
+    } else {
+        _channel_map_received_channel.erase(file_id);
+    }
 }
 
 bool Session::GetChannelMapReceivedChannel(int file_id, int& received_channel) {

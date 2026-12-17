@@ -269,6 +269,8 @@ protected:
     bool IsInChannelMapRange(int file_id, int channel);
     bool HasValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles);
     bool GetChannelMapReceivedChannel(int file_id, int& received_channel);
+    // Called on close and on open, because a flow control message of a closed file can arrive after the close
+    void RemoveChannelMapReceivedChannel(int file_id);
     bool GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles, std::vector<int>& valid_tiles);
 
     // uWebSockets
