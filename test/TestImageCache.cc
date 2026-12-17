@@ -1071,6 +1071,41 @@ TEST_F(ImageCacheTest, ReopenedFileStartsChannelMapWithoutFlowControl) {
     session.HandleChannelMapFlowControlEvt(received);
 }
 
+TEST_F(ImageCacheTest, ImageStatsForMoreTypes) {
+    auto hook = std::make_shared<HookedImage::Hook>();
+    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+    ASSERT_TRUE(frame.IsValid());
+    int num_reads(0);
+    *hook = [&](const casacore::Slicer& section) { ++num_reads; };
+    auto request = [&](const std::vector<CARTA::StatsType>& types) {
+        CARTA::SetStatsRequirements_StatsConfig config;
+        config.set_coordinate("z");
+        for (auto type : types) {
+            config.add_stats_types(type);
+        }
+        frame.SetStatsRequirements(IMAGE_REGION_ID, {config});
+        std::vector<double> values;
+        EXPECT_TRUE(frame.FillRegionStatsData(
+            [&](CARTA::RegionStatsData data) {
+                for (const auto& statistic : data.statistics()) {
+                    values.push_back(statistic.value());
+                }
+            },
+            IMAGE_REGION_ID, 0));
+        return values;
+    };
+
+    EXPECT_EQ(request({CARTA::StatsType::Mean}), std::vector<double>({449.5}));
+    EXPECT_EQ(request({CARTA::StatsType::Max, CARTA::StatsType::NumPixels}), std::vector<double>({899.0, 900.0}));
+    EXPECT_GT(num_reads, 0);
+
+    // The cache has the types of both requests
+    num_reads = 0;
+    EXPECT_EQ(request({CARTA::StatsType::Mean, CARTA::StatsType::Max, CARTA::StatsType::NumPixels}),
+        std::vector<double>({449.5, 899.0, 900.0}));
+    EXPECT_EQ(num_reads, 0);
+}
+
 TEST_F(ImageCacheTest, ImageHistogramKeepsChannelUntilItChanges) {
     auto frame = OpenIquvFrame(TiledIquvImage());
     auto request = [&](int num_bins) {

@@ -1016,11 +1016,13 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             continue;
         }
 
-        // Use cached stats
+        // Use cached stats if they have every required type
         ChannelKey cache_key(stokes, z);
         lock.lock();
-        const bool is_cached = _image_stats.count(cache_key);
-        auto cached_stats = is_cached ? _image_stats[cache_key] : std::map<CARTA::StatsType, double>();
+        auto cached = _image_stats.find(cache_key);
+        auto has_type = [&](CARTA::StatsType type) { return cached->second.count(type) > 0; };
+        const bool is_cached = cached != _image_stats.end() && std::all_of(required_stats.begin(), required_stats.end(), has_type);
+        auto cached_stats = is_cached ? cached->second : std::map<CARTA::StatsType, double>();
         lock.unlock();
         if (is_cached) {
             FillStatistics(stats_data, required_stats, cached_stats);
@@ -1044,9 +1046,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
 
-            // cache results
+            // Add to the cache, and keep the types that other requests cached
             lock.lock();
-            _image_stats[cache_key] = stats_map;
+            auto& cache = _image_stats[cache_key];
+            for (const auto& [type, value] : stats_map) {
+                cache[type] = value;
+            }
             lock.unlock();
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
