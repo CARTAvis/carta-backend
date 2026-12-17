@@ -326,8 +326,8 @@ void RegionHandler::EraseFrame(int file_id) {
 
 void RegionHandler::RemoveFrame(int file_id) {
     if (file_id == ALL_FILES) {
-        EraseFrame(ALL_FILES);
         RemoveRegion(ALL_REGIONS); // removes all regions, requirements, and caches
+        EraseFrame(ALL_FILES);
     } else if (GetFrame(file_id)) {
         StopPvCalc(file_id);
         EraseFrame(file_id);

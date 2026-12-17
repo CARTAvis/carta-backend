@@ -151,11 +151,7 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
     }
 
     if (!IsInReferenceImage(file_id)) {
-        lcregion = GetCachedLCRegion(file_id, stokes_source);
-        if (!lcregion) {
-            lcregion = GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
-        }
-        return lcregion;
+        return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
     }
 
     // Check cache: LCRegion and flag must be read together
