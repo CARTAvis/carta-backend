@@ -511,3 +511,40 @@ std::string GetSpectralSystemName(casacore::MFrequency::Types type) {
     }
     return casacore::MFrequency::showType(type);
 }
+
+bool FixTabularSpectralSubImage(
+    const casacore::ImageInterface<float>& image, casacore::ImageInterface<float>& sub_image, const casacore::IPosition& blc) {
+    const auto& coord_sys = image.coordinates();
+    if (!coord_sys.hasSpectralAxis() || !coord_sys.spectralCoordinate().isTabular()) {
+        return false;
+    }
+    const auto spectral_index = coord_sys.spectralCoordinateNumber();
+    auto spectral_coord = coord_sys.spectralCoordinate();
+    const casacore::Vector<casacore::String> units = spectral_coord.worldAxisUnits();
+    const casacore::Vector<casacore::String> hz_units(1, "Hz");
+    if (units(0) == hz_units(0)) {
+        return false;
+    }
+
+    // casacore rebuilds a tabular spectral axis of a subimage from its values in the current unit, as if they were in Hz.
+    // Take the subimage in Hz, then set the unit back.
+    auto coord_sys_hz = coord_sys;
+    if (!spectral_coord.setWorldAxisUnits(hz_units) || !coord_sys_hz.replaceCoordinate(spectral_coord, spectral_index)) {
+        return false;
+    }
+    const auto ndim = blc.size();
+    casacore::Vector<casacore::Float> origin(ndim);
+    casacore::Vector<casacore::Float> increment(ndim, 1);
+    casacore::Vector<casacore::Int> shape(ndim);
+    for (size_t i = 0; i < ndim; ++i) {
+        origin(i) = blc(i);
+        shape(i) = sub_image.shape()(i);
+    }
+    auto sub_coord_sys = coord_sys_hz.subImage(origin, increment, shape);
+    auto sub_spectral_coord = sub_coord_sys.spectralCoordinate();
+    if (!sub_spectral_coord.setWorldAxisUnits(units) ||
+        !sub_coord_sys.replaceCoordinate(sub_spectral_coord, sub_coord_sys.spectralCoordinateNumber())) {
+        return false;
+    }
+    return sub_image.setCoordinateInfo(sub_coord_sys);
+}

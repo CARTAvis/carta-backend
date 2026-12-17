@@ -6,6 +6,7 @@
 
 #include "PolarizationCalculator.h"
 #include "Logger/Logger.h"
+#include "Util/Casacore.h"
 
 using namespace carta;
 
@@ -116,7 +117,9 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::MakeSub
     trc(axis) = pix;
     casacore::LCSlicer slicer(blc, trc, casacore::RegionType::Abs);
     casacore::ImageRegion region(slicer);
-    return std::make_shared<casacore::SubImage<float>>(*_image, region);
+    auto sub_image = std::make_shared<casacore::SubImage<float>>(*_image, region);
+    FixTabularSpectralSubImage(*_image, *sub_image, blc);
+    return sub_image;
 }
 
 void PolarizationCalculator::SetImageStokesInfo(casacore::ImageInterface<float>& image, const StokesTypes& stokes) {

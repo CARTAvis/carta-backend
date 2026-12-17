@@ -8,6 +8,7 @@
 
 #include <regex>
 
+#include "ImageData/PolarizationCalculator.h"
 #include "ImageGenerators/ImageMoments.h"
 #include "ImageGenerators/MomentGenerator.h"
 #include "Logger/Logger.h"
@@ -16,6 +17,7 @@
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/LinearCoordinate.h>
+#include <casacore/coordinates/Coordinates/StokesCoordinate.h>
 #include <casacore/fits/FITS/FITSSpectralUtil.h>
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/TempImage.h>
@@ -423,4 +425,64 @@ TEST_F(MomentTest, LogsNarrowChannelsWithDistinctEndpoints) {
         EXPECT_NE(std::stod(first), std::stod(last));
     }
     EXPECT_NE(history.find("Frequency range: [1.4000010, 1.4000015](GHz)\n"), std::string::npos) << history;
+}
+
+TEST_F(MomentTest, LogsComputedStokesOfTabularSpectralAxisInGigahertz) {
+    // Computed Stokes images are built from subimages of the Stokes planes, cropped to a channel range.
+    const std::vector<double> frequencies = {100.000, 100.011, 100.024, 100.039, 100.056, 100.075, 100.096, 100.119, 100.144, 100.171};
+    casacore::SpectralCoordinate spectral_coordinate(casacore::MFrequency::LSRK,
+        casacore::Quantum<casacore::Vector<double>>(casacore::Vector<double>(frequencies), "GHz"), casacore::Quantity(115.2712018, "GHz"));
+    ASSERT_TRUE(spectral_coordinate.setWorldAxisUnits(casacore::Vector<casacore::String>(1, "GHz")));
+    auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
+    ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
+    casacore::Vector<casacore::Int> stokes_types(4);
+    stokes_types(0) = casacore::Stokes::I;
+    stokes_types(1) = casacore::Stokes::Q;
+    stokes_types(2) = casacore::Stokes::U;
+    stokes_types(3) = casacore::Stokes::V;
+    coordinates.addCoordinate(casacore::StokesCoordinate(stokes_types));
+    const casacore::IPosition shape(4, 2, 2, frequencies.size(), 4);
+    auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), coordinates);
+    image->set(1.0f);
+
+    AxesInfo axes;
+    axes.x = axes.spatial_x = 0;
+    axes.y = axes.spatial_y = 1;
+    axes.spectral = axes.z = 2;
+    axes.stokes = 3;
+    DimsInfo dims;
+    dims.width = 2;
+    dims.height = 2;
+    dims.depth = dims.num_channels = frequencies.size();
+    dims.num_stokes = 4;
+    const int z_from = 1;
+    PolarizationCalculator calculator(image, axes, dims, AxisRange(z_from, 8), AxisRange(0, 1), AxisRange(0, 1));
+
+    for (const auto& [name, computed] : std::vector<std::pair<std::string, std::shared_ptr<casacore::ImageInterface<float>>>>{
+             {"Ptotal", calculator.ComputeTotalPolarizedIntensity()}, {"Plinear", calculator.ComputePolarizedIntensity()}}) {
+        SCOPED_TRACE(name);
+        ASSERT_TRUE(computed);
+        const auto computed_shape = computed->shape();
+        ASSERT_EQ(computed_shape(2), 8);
+        // Channels 2 to 5 of the computed image are channels 3 to 6 of the image.
+        casacore::IPosition blc(computed_shape.size(), 0);
+        casacore::IPosition trc(computed_shape - 1);
+        blc(2) = 2;
+        trc(2) = 5;
+        const auto history = GetMomentHistory(
+            computed, MakeMomentRequest(2, 5, 115271201800.0, "LSRK"), casacore::ImageRegion(casacore::LCBox(blc, trc, computed_shape)));
+        const double first = frequencies[z_from + 2];
+        const double last = frequencies[z_from + 5];
+        EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first, last)), std::string::npos) << history;
+        const double c_velocity = casacore::C::c / 1e3;
+        EXPECT_NE(history.find(fmt::format("Radio velocity range: [{:.4f}, {:.4f}](km/s)\n", c_velocity * (1 - first / 115.2712018),
+                      c_velocity * (1 - last / 115.2712018))),
+            std::string::npos)
+            << history;
+        const auto [first_vacuum, first_air] = GetWavelengths(first * 1e9);
+        const auto [last_vacuum, last_air] = GetWavelengths(last * 1e9);
+        EXPECT_NE(
+            history.find(fmt::format("Vacuum wavelength range: [{:.6E}, {:.6E}](mm)\n", first_vacuum, last_vacuum)), std::string::npos)
+            << history;
+    }
 }

@@ -362,11 +362,15 @@ casacore::String SetSpectralLogSystem(
         return "Observatory position is required for spectral system conversion";
     }
 
+    // Convert into local vectors: toWorld into an MDirection uses static buffers shared across threads.
     const auto& direction_coord = coord_sys.directionCoordinate();
-    casacore::MDirection direction;
-    if (!direction_coord.toWorld(direction, direction_coord.referencePixel())) {
+    casacore::Vector<double> world(2);
+    if (!direction_coord.toWorld(world, direction_coord.referencePixel())) {
         return direction_coord.errorMessage();
     }
+    const auto direction_units = direction_coord.worldAxisUnits();
+    const casacore::MDirection direction(casacore::Quantity(world(0), direction_units(0)), casacore::Quantity(world(1), direction_units(1)),
+        casacore::MDirection::Ref(direction_coord.directionType(true)));
     if (!spectral_coord.setReferenceConversion(requested, obs_info.obsDate(), obs_info.telescopePosition(), direction)) {
         return "Cannot convert spectral system with the supplied observing metadata";
     }
