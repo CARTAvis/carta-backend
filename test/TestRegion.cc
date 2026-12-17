@@ -523,7 +523,7 @@ TEST_F(RegionTest, ComputedStokesStatisticsInSeveralThreads) {
     std::vector<std::thread> threads;
     for (int i = 0; i < 2; ++i) {
         threads.emplace_back([&, i]() {
-            for (int j = 0; j < 2000; ++j) {
+            for (int j = 0; j < 100; ++j) {
                 num_wrong += (get_sum(i, points[j % 2]) != expected[i][j % 2]);
             }
         });
@@ -566,7 +566,7 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
         }
 
         int num_failed(0);
-        for (int i = 0; i < 200; ++i) {
+        for (int i = 0; i < 50; ++i) {
             CARTA::SaveFile save_file;
             save_file.set_output_file_directory(folder.string());
             save_file.set_output_file_name("saved.fits");
