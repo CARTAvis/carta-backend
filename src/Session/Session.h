@@ -268,6 +268,7 @@ protected:
     // Channel map cancellation
     bool IsInChannelMapRange(int file_id, int channel);
     bool HasValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles);
+    bool GetChannelMapReceivedChannel(int file_id, int& received_channel);
     bool GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles& required_tiles, std::vector<int>& valid_tiles);
 
     // uWebSockets
@@ -308,6 +309,7 @@ protected:
     std::unordered_map<int, std::mutex> _image_channel_mutexes;
     std::unordered_map<int, bool> _image_channel_task_active;
     std::unique_ptr<ChannelMapSettings> _channel_map_settings;
+    std::mutex _channel_map_received_mutex; // the event loop writes the received channels, and a worker reads them
     std::unordered_map<int, int> _channel_map_received_channel;
 
     // Cube histogram progress: 0.0 to 1.0 (complete)

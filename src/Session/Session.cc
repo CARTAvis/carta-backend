@@ -673,6 +673,14 @@ void Session::DeleteFrame(int file_id) {
     if (_channel_map_settings) {
         _channel_map_settings->RemoveFile(file_id);
     }
+
+    // A file opened later with the same id must not use the received channel of this file
+    std::lock_guard<std::mutex> received_guard(_channel_map_received_mutex);
+    if (file_id == ALL_FILES) {
+        _channel_map_received_channel.clear();
+    } else {
+        _channel_map_received_channel.erase(file_id);
+    }
 }
 
 void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data) {
@@ -794,16 +802,14 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
                 }
 
                 // Check received channel gap if not start channel, or have not skipped channels causing gap
-                if (chan > start_channel && !skipped_channel &&
-                    _channel_map_received_channel.find(file_id) != _channel_map_received_channel.end()) {
-                    int received_channel = _channel_map_received_channel[file_id];
-
+                int received_channel;
+                if (chan > start_channel && !skipped_channel && GetChannelMapReceivedChannel(file_id, received_channel)) {
                     // Flow control for received channel gap
                     while (IsInChannelMapRange(file_id, chan) && chan - received_channel > max_channel_gap) {
                         if (!sleep_unlocked(channel_interval)) {
                             return;
                         }
-                        received_channel = _channel_map_received_channel[file_id];
+                        GetChannelMapReceivedChannel(file_id, received_channel);
                     }
 
                     // Check valid channel/tiles again
@@ -2640,5 +2646,16 @@ bool Session::GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles
 }
 
 void Session::HandleChannelMapFlowControlEvt(CARTA::ChannelMapFlowControl& message) {
+    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
     _channel_map_received_channel[message.file_id()] = message.received_channel();
+}
+
+bool Session::GetChannelMapReceivedChannel(int file_id, int& received_channel) {
+    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
+    auto it = _channel_map_received_channel.find(file_id);
+    if (it == _channel_map_received_channel.end()) {
+        return false;
+    }
+    received_channel = it->second;
+    return true;
 }

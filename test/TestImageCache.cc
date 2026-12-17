@@ -117,6 +117,11 @@ public:
         return _frames.at(FILE_ID);
     }
 
+    void OpenFile(std::shared_ptr<FileLoader> loader) {
+        std::lock_guard<std::mutex> guard(_frame_mutex);
+        _frames[FILE_ID] = std::make_shared<Frame>(0, loader, "0");
+    }
+
     using Session::DeleteFrame;
     using Session::SendContourData;
     using Session::SendRegionHistogramData;
@@ -1032,6 +1037,37 @@ TEST_F(ImageCacheTest, CloseFileDuringChannelMap) {
 
     // End the test if the file could not be closed
     received.set_received_channel(19);
+    session.HandleChannelMapFlowControlEvt(received);
+}
+
+TEST_F(ImageCacheTest, ReopenedFileStartsChannelMapWithoutFlowControl) {
+    auto image =
+        std::make_shared<casacore::TempImage<float>>(casacore::IPosition(3, 10, 10, 10), casacore::CoordinateUtil::defaultCoords3D());
+    image->set(1.0);
+    CacheTestSession session(FileLoader::GetLoader(image, "channel_map"));
+
+    // The frontend received channel 0 of the file that is then closed.
+    // Channels 6 to 9 are more than the allowed gap after channel 0.
+    CARTA::ChannelMapFlowControl received;
+    received.set_file_id(CacheTestSession::FILE_ID);
+    session.HandleChannelMapFlowControlEvt(received);
+    session.DeleteFrame(CacheTestSession::FILE_ID);
+    session.OpenFile(FileLoader::GetLoader(image, "channel_map"));
+
+    CARTA::SetImageChannels message;
+    message.set_file_id(CacheTestSession::FILE_ID);
+    message.mutable_channel_range()->set_min(6);
+    message.mutable_channel_range()->set_max(9);
+    message.mutable_current_range()->set_min(6);
+    message.mutable_current_range()->set_max(9);
+    message.mutable_required_tiles()->add_tiles(0);
+    message.mutable_required_tiles()->add_current_tiles(0);
+    session.AddToSetChannelQueue(message, 1);
+    auto send = std::async(std::launch::async, [&]() { session.OnSetImageChannels(message); });
+    EXPECT_EQ(send.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+
+    // End the test if the backend waits for the frontend
+    received.set_received_channel(9);
     session.HandleChannelMapFlowControlEvt(received);
 }
 
