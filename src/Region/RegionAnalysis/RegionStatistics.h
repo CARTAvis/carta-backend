@@ -76,6 +76,12 @@ public:
     bool GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
         StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message);
 
+    /**
+     * @brief Mutex to hold while checking that the region is unchanged and sending a result, so a result for an old region state
+     * is not sent after one for the new state.
+     */
+    std::mutex& GetSendMutex();
+
     /** @brief Clear cache when region changes. */
     void ClearCache();
 
@@ -93,6 +99,8 @@ private:
     /** @brief Cache to hold calculations. Entries are shared so a thread can finish using one after the cache is cleared. */
     std::unordered_map<CacheId, std::shared_ptr<StatsCache>> _cache;
     std::mutex _cache_mutex; // protects the map only; entries have their own mutex
+
+    std::mutex _send_mutex;
 };
 
 } // namespace carta

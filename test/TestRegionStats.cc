@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <thread>
 
@@ -319,4 +320,135 @@ TEST_F(RegionStatsTest, ClosedFileResultNotCached) {
     CARTA::RegionStatsData data;
     ASSERT_TRUE(region_handler.FillRegionStatsData([&](CARTA::RegionStatsData stats_data) { data = stats_data; }, region_id, file_id));
     EXPECT_EQ(data.statistics(1).value(), new_expected.statistics(1).value());
+}
+
+TEST_F(RegionStatsTest, CachedStatsHaveEveryRequestedType) {
+    // Statistics cached for some types must not be used for a request with other types (#1769)
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, csys, false));
+
+    auto request = [&](const std::vector<CARTA::StatsType>& types) {
+        CARTA::SetStatsRequirements_StatsConfig config;
+        config.set_coordinate("z");
+        for (auto type : types) {
+            config.add_stats_types(type);
+        }
+        EXPECT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, {config}));
+        std::map<CARTA::StatsType, double> values;
+        EXPECT_TRUE(region_handler.FillRegionStatsData(
+            [&](CARTA::RegionStatsData data) {
+                for (const auto& statistic : data.statistics()) {
+                    values[statistic.stats_type()] = statistic.value();
+                }
+            },
+            region_id, file_id));
+        return values;
+    };
+
+    auto mean_only = request({CARTA::StatsType::Mean});
+    ASSERT_TRUE(std::isfinite(mean_only[CARTA::StatsType::Mean]));
+
+    auto values = request({CARTA::StatsType::Mean, CARTA::StatsType::NumPixels, CARTA::StatsType::Max});
+    EXPECT_EQ(values[CARTA::StatsType::Mean], mean_only[CARTA::StatsType::Mean]);
+    EXPECT_EQ(values[CARTA::StatsType::NumPixels], 16);
+    EXPECT_TRUE(std::isfinite(values[CARTA::StatsType::Max]));
+
+    // Types calculated before are still cached with the new ones
+    auto again = request({CARTA::StatsType::Max, CARTA::StatsType::Mean});
+    EXPECT_EQ(again[CARTA::StatsType::Max], values[CARTA::StatsType::Max]);
+    EXPECT_EQ(again[CARTA::StatsType::Mean], values[CARTA::StatsType::Mean]);
+}
+
+TEST_F(RegionStatsTest, StatsOfOldRegionNotSentAfterStatsOfNewRegion) {
+    // Threads calculate the statistics of a region while it is resized. A result for the old region must not be sent after
+    // a result for the new region (#1769).
+    auto image_path = FitsImages() / "500x500.fits";
+    std::vector<float> points_a = {100, 100, 100, 200, 200, 200, 200, 100};
+    std::vector<float> points_b = {100, 100, 100, 300, 300, 300, 300, 100};
+    CARTA::RegionStatsData expected_b;
+    ASSERT_TRUE(RegionStats(image_path, points_b, expected_b));
+    double num_pixels_b = expected_b.statistics(0).value();
+
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image_path), "0");
+    auto csys = frame->CoordinateSystem();
+    const int file_id(0), rounds(100), num_threads(3);
+    int old_last(0);
+    for (int round = 0; round < rounds; ++round) {
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points_a, csys, false));
+        auto stats_req = SetStatsRequirements(file_id, region_id);
+        std::vector<CARTA::SetStatsRequirements_StatsConfig> configs = {stats_req.stats_configs().begin(), stats_req.stats_configs().end()};
+        ASSERT_TRUE(region_handler.SetStatsRequirements(region_id, file_id, frame, configs));
+
+        std::mutex sent_mutex;
+        std::vector<double> sent_num_pixels; // in the order the messages were sent
+        auto send = [&](CARTA::RegionStatsData data) {
+            std::lock_guard<std::mutex> guard(sent_mutex);
+            sent_num_pixels.push_back(data.statistics(0).value());
+        };
+
+        // A thread may be paused between its calculation and its message
+        auto slow_send = [&](CARTA::RegionStatsData data) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            send(data);
+        };
+
+        std::atomic<int> started(0);
+        std::vector<std::thread> threads;
+        for (int t = 0; t < num_threads; ++t) {
+            threads.emplace_back([&]() {
+                ++started;
+                region_handler.FillRegionStatsData(slow_send, region_id, file_id);
+            });
+        }
+        while (started < num_threads) {
+            std::this_thread::yield();
+        }
+        int id(region_id);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, id, points_b, csys, false));
+        region_handler.FillRegionStatsData(send, region_id, file_id);
+        for (auto& thread : threads) {
+            thread.join();
+        }
+
+        ASSERT_FALSE(sent_num_pixels.empty());
+        old_last += (sent_num_pixels.back() != num_pixels_b);
+    }
+    EXPECT_EQ(old_last, 0);
+}
+
+TEST_F(RegionStatsTest, CachedImageStatsHaveEveryRequestedType) {
+    // Image statistics cached for some types must not be used for a request with other types (#1769)
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"); // 10x10x10, no statistics in the file
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+
+    auto request = [&](const std::vector<CARTA::StatsType>& types) {
+        CARTA::SetStatsRequirements_StatsConfig config;
+        config.set_coordinate("z");
+        for (auto type : types) {
+            config.add_stats_types(type);
+        }
+        EXPECT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {config}));
+        std::map<CARTA::StatsType, double> values;
+        EXPECT_TRUE(frame->FillRegionStatsData(
+            [&](CARTA::RegionStatsData data) {
+                for (const auto& statistic : data.statistics()) {
+                    values[statistic.stats_type()] = statistic.value();
+                }
+            },
+            IMAGE_REGION_ID, 0));
+        return values;
+    };
+
+    auto mean_only = request({CARTA::StatsType::Mean});
+    ASSERT_TRUE(std::isfinite(mean_only[CARTA::StatsType::Mean]));
+
+    auto values = request({CARTA::StatsType::Mean, CARTA::StatsType::NumPixels, CARTA::StatsType::Max});
+    EXPECT_EQ(values[CARTA::StatsType::Mean], mean_only[CARTA::StatsType::Mean]);
+    EXPECT_EQ(values[CARTA::StatsType::NumPixels], 100);
+    EXPECT_TRUE(std::isfinite(values[CARTA::StatsType::Max]));
 }

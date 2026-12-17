@@ -1062,10 +1062,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             continue;
         }
 
-        // Use cached stats
+        // Use cached stats if they have every required type
         ChannelKey cache_key(stokes, z);
-        if (_image_stats.count(cache_key)) {
-            auto stats_map = _image_stats[cache_key];
+        auto cached = _image_stats.find(cache_key);
+        if (cached != _image_stats.end() && std::all_of(required_stats.begin(), required_stats.end(),
+                                                [&](CARTA::StatsType type) { return cached->second.count(type) > 0; })) {
+            auto stats_map = cached->second;
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
             continue;
@@ -1087,8 +1089,11 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
 
-            // cache results
-            _image_stats[cache_key] = stats_map;
+            // cache results, with types cached before
+            auto& cached_stats = _image_stats[cache_key];
+            for (const auto& [type, value] : stats_map) {
+                cached_stats[type] = value;
+            }
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }
