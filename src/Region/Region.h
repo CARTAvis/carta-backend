@@ -33,12 +33,9 @@ public:
         return _valid;
     };
 
-    inline bool RegionChanged() {
-        return _region_changed;
-    }
-
-    // Set new region parameters
-    bool UpdateRegion(const RegionState& state);
+    // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid.
+    // If region_changed is given, it is set to whether the control points or rotation changed, for this update.
+    bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr);
 
     // RegionState accessors, including region type information
     inline RegionState GetRegionState() {
@@ -105,8 +102,7 @@ private:
     std::mutex _region_state_mutex;
 
     // Region flags
-    bool _valid;          // RegionState set properly
-    bool _region_changed; // control points or rotation changed
+    const bool _valid; // RegionState set properly, at construction. An invalid update is rejected, so it never changes.
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
