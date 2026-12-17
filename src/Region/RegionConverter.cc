@@ -33,13 +33,17 @@ RegionConverter::RegionConverter(const RegionState& state, std::shared_ptr<casac
 // Apply region to reference image in world coordinates (WCRegion) and save wcs control points
 
 void RegionConverter::InitReferenceWCRegion() {
-    std::call_once(_reference_region_once, &RegionConverter::SetReferenceWCRegion, this);
+    // Caller must hold _conversion_mutex.
+    if (!_reference_region_set) {
+        SetReferenceWCRegion();
+        _reference_region_set = true;
+    }
 }
 
 void RegionConverter::SetReferenceWCRegion() {
     // Create WCRegion (world coordinate region) in the reference image according to type using wcs control points.
     // Sets _reference_region (including to nullptr if fails) and _wcs_control_points.
-    // Do not call directly: use InitReferenceWCRegion() for thread safety.
+    // Do not call directly: use InitReferenceWCRegion(). Caller must hold _conversion_mutex.
     // Supports closed (not line-type) annotation regions, for conversion to matched image LCRegion then Record for export.
     // Rotated box is rotated, do not use for Record!
     _wcs_control_points.clear();
@@ -251,6 +255,15 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
     }
 
     if (!lc_region) {
+        std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
+        if (stokes_source.IsOriginalImage()) {
+            // Another thread may have converted it while this one waited
+            lc_region = GetCachedLCRegion(file_id);
+            if (lc_region) {
+                return lc_region;
+            }
+        }
+
         // Create converted LCRegion and cache it
         bool cache_polygon(false);
         bool use_polygon = UseApproximatePolygon(output_csys);
@@ -651,6 +664,7 @@ bool RegionConverter::ValuesNear(float val1, float val2) {
 casacore::TableRecord RegionConverter::GetImageRegionRecord(
     int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
     // Return Record describing Region applied to output image in pixel coordinates
+    std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
     casacore::TableRecord record;
 
     // No LCRegion for lines. LCRegion for rotbox is a polygon; Record should be for unrotated box with rotation field.
