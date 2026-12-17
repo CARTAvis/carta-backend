@@ -1101,8 +1101,8 @@ TEST_F(ImageCacheTest, ImageStatsForMoreTypes) {
 
     // The cache has the types of both requests
     num_reads = 0;
-    EXPECT_EQ(request({CARTA::StatsType::Mean, CARTA::StatsType::Max, CARTA::StatsType::NumPixels}),
-        std::vector<double>({449.5, 899.0, 900.0}));
+    EXPECT_EQ(
+        request({CARTA::StatsType::Mean, CARTA::StatsType::Max, CARTA::StatsType::NumPixels}), std::vector<double>({449.5, 899.0, 900.0}));
     EXPECT_EQ(num_reads, 0);
 }
 
