@@ -252,7 +252,12 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
     }
 
     if (!lc_region) {
-        std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
+        std::mutex* image_region_mutex;
+        {
+            std::lock_guard<std::mutex> guard(_region_mutex);
+            image_region_mutex = &_image_region_mutexes[file_id];
+        }
+        std::lock_guard<std::mutex> image_region_guard(*image_region_mutex);
         if (stokes_source.IsOriginalImage()) {
             // Another thread may have converted it while this one waited
             lc_region = GetCachedLCRegion(file_id);
@@ -260,18 +265,19 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
                 return lc_region;
             }
         }
+        std::unique_lock<std::mutex> conversion_lock(_conversion_mutex);
 
         // Create converted LCRegion and cache it
         bool cache_polygon(false);
         bool use_polygon = UseApproximatePolygon(output_csys);
         if (_region_state.IsRotbox()) {
             // Rotbox is always converted from a polygon, either box corners only (use_polygon==false) or many points (use_polygon==true)
-            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
             cache_polygon = true;
         } else if (use_polygon) { // distortion
             // Approximate region as polygon points then convert the points.
             spdlog::debug("Using polygon approximation to avoid distortion in matched region");
-            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
             cache_polygon = true;
         } else { // no distortion
             // Do direct region conversion from reference WCRegion (no distortion detected)
@@ -282,7 +288,7 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
             } else {
                 // Region conversion failed (e.g. outside image) but can convert points to world
                 spdlog::debug("Using polygon approximation for failed conversion of matched region");
-                lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+                lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
                 cache_polygon = true;
             }
         }
@@ -404,8 +410,9 @@ std::vector<CARTA::Point> RegionConverter::GetRectangleMidpoints() {
     return midpoints;
 }
 
-std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
-    int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion) {
+std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(int file_id,
+    std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion,
+    std::unique_lock<std::mutex>& conversion_lock) {
     // Approximate region as polygon pixel vertices, and convert to given csys.
     // If has distortion, use DEFAULT_VERTEX_COUNT vertices (else is rotbox and just use corners)
     std::shared_ptr<casacore::LCRegion> lc_region;
@@ -456,6 +463,9 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
             }
         }
     }
+
+    // The mask uses no coordinate conversion, so other conversions do not need to wait for it.
+    conversion_lock.unlock();
 
     // Use converted pixel points to create LCRegion (LCBox for point, else LCPolygon)
     try {
