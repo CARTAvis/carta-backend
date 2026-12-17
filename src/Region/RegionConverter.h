@@ -48,7 +48,7 @@ private:
 
     // Region converted directly to image (not polygon approximation)
     std::shared_ptr<casacore::LCRegion> GetConvertedLCRegion(int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys,
-        const casacore::IPosition& output_shape, const StokesSource& stokes_source = StokesSource(), bool report_error = true);
+        const casacore::IPosition& output_shape, bool report_error = true);
 
     // Reference region converted to image as approximate polygon, cached with file_id
     bool UseApproximatePolygon(std::shared_ptr<casacore::CoordinateSystem> output_csys);
