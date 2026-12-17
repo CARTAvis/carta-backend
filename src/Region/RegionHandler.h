@@ -142,6 +142,8 @@ private:
         ProfilesMap& profiles, int stokes_index, const std::function<bool(ProfilesMap&, std::string)>& get_profiles_data);
 
     // PV generator
+    void SetPvStopped(int file_id, bool stopped);
+    bool PvStopped(int file_id);
     bool CalculatePvImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse, bool keep,
         std::shared_ptr<Frame>& frame, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
         GeneratedImage& pv_image);
@@ -178,9 +180,10 @@ private:
         CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
         CARTA::StatsType::Extrema, CARTA::StatsType::NumPixels};
 
-    // PV generator, key is file_id.
+    // PV generator, key is file_id. Mutex for both maps.
     std::unordered_map<int, bool> _stop_pv;      // cancel
     std::unordered_map<int, int> _pv_name_index; // name suffix for "keep"
+    std::mutex _pv_mutex;
 
     // PV preview, key is preview_id. Mutex to protect cut and cube in use.
     std::unordered_map<int, std::shared_ptr<PvPreviewCut>> _pv_preview_cuts;
