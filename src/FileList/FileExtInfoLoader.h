@@ -24,6 +24,12 @@
 
 namespace carta {
 
+// Gets the spectral frame from a legacy AIPS spectral CTYPE, which appends the frame to the type (VELO-LSR, FELO-HEL, FREQ-OBS).
+// Returns false, and leaves frame unchanged, when the type is not FREQ, VELO or FELO, or when the suffix is a FITS algorithm code
+// (WAVE-LOG, FREQ-F2W) rather than a frame. The AIPS frames LSR, HEL and OBS are returned as the SPECSYS values LSRK, BARYCENT and
+// TOPOCENT.
+bool GetSpectralFrameFromCtype(const std::string& ctype, std::string& frame);
+
 class FileExtInfoLoader {
 public:
     FileExtInfoLoader(std::shared_ptr<FileLoader> loader);
