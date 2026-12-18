@@ -32,14 +32,18 @@ bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed, st
         // Discern changes, set new region state and reset the caches at once, so no thread gets the new state and then an old
         // LCRegion, and so two threads updating the region compare their new state with the state the other one set.
         std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
-        changed = (_region_state != new_state);
         bool ref_file_changed = (_region_state.reference_file_id != new_state.reference_file_id);
-        _region_state = new_state;
-        if (ref_file_changed && csys) {
-            _coord_sys = std::move(csys);
-        }
-        if (changed) {
-            ResetRegionCache();
+        if (ref_file_changed && !csys) {
+            valid = false;
+        } else {
+            changed = (_region_state != new_state);
+            _region_state = new_state;
+            if (ref_file_changed) {
+                _coord_sys = std::move(csys);
+            }
+            if (changed) {
+                ResetRegionCache();
+            }
         }
     }
 
@@ -52,6 +56,7 @@ bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed, st
 void Region::ResetRegionCache() {
     _lcregion.reset();
     _lcregion_set = false;
+    _lcregion_file_id = -1;
     ++_lcregion_version;
     _region_converter.reset();
 }
@@ -170,12 +175,12 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
     }
 
-    // Check cache: LCRegion and flag must be read together
+    // Check cache: LCRegion, flag and file id must be read together
     bool use_cache = stokes_source.IsOriginalImage();
     int lcregion_version(0);
     if (use_cache) {
         std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        if (_lcregion_set) {
+        if (_lcregion_set && _lcregion_file_id == file_id) {
             return _lcregion; // nullptr if outside image
         }
         lcregion_version = _lcregion_version;
@@ -209,6 +214,7 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         if (lcregion_version == _lcregion_version) {
             _lcregion = lcregion;
             _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
+            _lcregion_file_id = file_id;
         }
     }
 
@@ -223,9 +229,11 @@ std::shared_ptr<casacore::LCRegion> Region::GetCachedLCRegion(int file_id, const
     }
 
     if (IsInReferenceImage(file_id)) {
-        // Return _lcregion even if unassigned
         std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        return _lcregion;
+        if (_lcregion_set && _lcregion_file_id == file_id) {
+            return _lcregion;
+        }
+        return lcregion;
     } else {
         return GetRegionConverter()->GetCachedLCRegion(file_id);
     }
