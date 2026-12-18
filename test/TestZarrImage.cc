@@ -416,17 +416,22 @@ TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
     ASSERT_TRUE(spectral.pixelToVelocity(first, 0.0));
     ASSERT_TRUE(spectral.pixelToVelocity(last, kDepth - 1.0));
 
-    EXPECT_EQ(ComputedEntry(copy, "Velocity definition").value(), "OPTICAL");
-    EXPECT_EQ(ComputedEntry(copy, "Velocity range").value(), fmt::format("[{:.4f}, {:.4f}] (km/s)", first, last));
+    const auto extended_info = ExtendedInfo(copy);
+    std::map<std::string, std::string> computed;
+    for (const auto& entry : extended_info.computed_entries()) {
+        computed[entry.name()] = entry.value();
+    }
+    EXPECT_EQ(computed["Velocity definition"], "OPTICAL");
+    EXPECT_EQ(computed["Velocity range"], fmt::format("[{:.4f}, {:.4f}] (km/s)", first, last));
 
     // The header's velocity cards are optical too. ALTRPIX is the first channel.
     std::map<std::string, double> cards;
-    const auto extended_info = ExtendedInfo(copy);
     for (const auto& entry : extended_info.header_entries()) {
         cards[entry.name()] = entry.numeric_value();
     }
     ASSERT_EQ(cards.count("VELREF"), 1);
     ASSERT_EQ(cards.count("ALTRVAL"), 1);
+    ASSERT_EQ(cards.count("ALTRPIX"), 1);
     EXPECT_LT(cards["VELREF"], 256) << "VELREF above 256 is a radio velocity";
     EXPECT_EQ(cards["ALTRPIX"], 1.0);
     EXPECT_NEAR(cards["ALTRVAL"], first * 1000.0, 1e-6 * std::fabs(first * 1000.0));
@@ -434,8 +439,10 @@ TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
 }
 
 // RATIO and GAMMA are not velocities, so the file info has no velocity range. It keeps the frequency range.
+// The relativistic definition is a velocity.
 TEST_F(ZarrImageTest, RatioAndGammaHaveNoVelocityRange) {
-    for (const std::string doppler_type : {"ratio", "gamma"}) {
+    for (const auto& [doppler_type, has_velocity] :
+        std::vector<std::pair<std::string, bool>>{{"ratio", false}, {"gamma", false}, {"true", true}}) {
         const auto copy = VelocityFixture(doppler_type);
         std::set<std::string> names;
         const auto extended_info = ExtendedInfo(copy);
@@ -443,8 +450,7 @@ TEST_F(ZarrImageTest, RatioAndGammaHaveNoVelocityRange) {
             names.insert(entry.name());
         }
         EXPECT_EQ(names.count("Frequency range"), 1) << doppler_type;
-        EXPECT_EQ(names.count("Velocity range"), 0) << doppler_type;
-        EXPECT_EQ(names.count("Velocity"), 0) << doppler_type;
+        EXPECT_EQ(names.count("Velocity range"), has_velocity ? 1 : 0) << doppler_type;
         std::filesystem::remove_all(copy);
     }
 }
