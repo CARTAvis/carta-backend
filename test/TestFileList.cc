@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
+#include <string>
+
 #include "CommonTestUtilities.h"
 #include "FileList/FileListHandler.h"
 #include "Util/Message.h"
@@ -196,4 +199,21 @@ TEST_F(FileListTest, TestFilterModes) {
     auto request4 = FileListTest::FileListRequest("data/images/mix/M17_SWex_unit.image", CARTA::FileListFilterMode::AllFiles);
     response = RequestFileList(TestRoot(), "", request4);
     TestFileListResponse(response, 1, 0);
+}
+
+// The region file browser does not open a Zarr image store as a folder
+TEST_F(FileListTest, RegionListLeavesOutZarrStores) {
+    auto handler = std::make_shared<FileListHandler>(TestRoot(), "");
+    CARTA::RegionListRequest request;
+    request.set_directory("data/images/zarr");
+    CARTA::RegionListResponse response;
+    FileListHandler::ResultMsg result_msg;
+    handler->OnRegionListRequest(request, response, result_msg);
+    ASSERT_TRUE(response.success());
+    std::set<std::string> folders;
+    for (const auto& folder : response.subdirectories()) {
+        folders.insert(folder.name());
+    }
+    EXPECT_EQ(folders.count("pixels"), 0) << "pixels is a Zarr image store";
+    EXPECT_EQ(folders.count("xradio"), 1) << "xradio is a folder of stores";
 }

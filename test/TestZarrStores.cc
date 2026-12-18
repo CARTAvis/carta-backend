@@ -460,7 +460,7 @@ TEST_F(ZarrStoresTest, AnImageHoldsTheSharedContextUntilItCloses) {
 }
 
 TEST_F(ZarrStoresTest, AnImageForFileInfoDoesNotUseTheSharedContext) {
-    auto image = std::make_unique<CartaZarrImage>(AStore().string(), "", ZarrUse::file_info);
+    auto image = std::make_unique<CartaZarrImage>(AStore().string(), "", ZarrUse::FILE_INFO);
     EXPECT_EQ(image->shape().size(), 4);
     std::weak_ptr<const carta::zarr::Context> context = GetZarrContext();
     EXPECT_TRUE(context.expired());
@@ -468,7 +468,7 @@ TEST_F(ZarrStoresTest, AnImageForFileInfoDoesNotUseTheSharedContext) {
 
 TEST_F(ZarrStoresTest, FileInfoForEachImageDoesNotUseTheSharedContext) {
     const auto store = AStoreOfTwoImages("two.zarr");
-    auto loader = std::make_shared<ZarrLoader>(store.string(), ZarrUse::file_info);
+    auto loader = std::make_shared<ZarrLoader>(store.string(), ZarrUse::FILE_INFO);
     std::shared_ptr<FileLoader> file_loader = loader;
     FileExtInfoLoader ext_info_loader(file_loader);
     for (const auto* id : {"SKY", "POINT_SPREAD_FUNCTION"}) {
