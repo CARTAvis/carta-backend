@@ -1023,6 +1023,7 @@ bool Frame::SetStatsRequirements(int region_id, const std::vector<CARTA::SetStat
         return false;
     }
 
+    std::lock_guard<std::mutex> guard(_image_stats_mutex);
     _image_required_stats = configs;
     return true;
 }
@@ -1032,13 +1033,17 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    if (_image_required_stats.empty()) {
+    // Callbacks can replace requirements. Finish this request with a consistent snapshot.
+    std::unique_lock<std::mutex> stats_lock(_image_stats_mutex);
+    auto configs = _image_required_stats;
+    stats_lock.unlock();
+    if (configs.empty()) {
         return false; // not requested
     }
 
     int z(CurrentZ()); // Use current channel
 
-    for (auto stats_config : _image_required_stats) {
+    for (const auto& stats_config : configs) {
         // Get stokes index
         int stokes;
         if (!GetStokesTypeIndex(stats_config.coordinate(), stokes)) {
@@ -1067,21 +1072,22 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
         // Use cached stats if they have every required type; otherwise calculate only the missing ones
         ChannelKey cache_key(stokes, z);
-        auto cached = _image_stats.find(cache_key);
         std::vector<CARTA::StatsType> missing_stats;
-        if (cached == _image_stats.end()) {
-            missing_stats = required_stats;
-        } else {
+        {
+            std::lock_guard<std::mutex> guard(_image_stats_mutex);
+            auto& cached = _image_stats[cache_key];
             for (const auto& type : required_stats) {
-                if (cached->second.count(type) == 0) {
+                if (cached.count(type) == 0) {
                     missing_stats.push_back(type);
                 }
             }
             if (missing_stats.empty()) {
-                FillStatistics(stats_data, required_stats, cached->second);
-                stats_data_callback(stats_data);
-                continue;
+                FillStatistics(stats_data, required_stats, cached);
             }
+        }
+        if (missing_stats.empty()) {
+            stats_data_callback(stats_data);
+            continue;
         }
 
         Timer t;
@@ -1090,7 +1096,8 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         bool per_z(false);
         std::map<CARTA::StatsType, std::vector<double>> stats_vector_map;
         if (GetSlicerStats(stokes_slicer, missing_stats, per_z, stats_vector_map)) {
-            // cache results, with types cached before
+            // Merge with any results added while the slicer ran.
+            stats_lock.lock();
             auto& cached_stats = _image_stats[cache_key];
             for (const auto& [type, statistic] : stats_vector_map) {
                 cached_stats[type] = statistic[0];
@@ -1098,6 +1105,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
             // complete message
             FillStatistics(stats_data, required_stats, cached_stats);
+            stats_lock.unlock();
             stats_data_callback(stats_data);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());

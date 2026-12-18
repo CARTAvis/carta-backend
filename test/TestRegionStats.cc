@@ -274,14 +274,14 @@ TEST_F(RegionStatsTest, OldRegionResultNotCachedAfterClear) {
     StokesRegion new_region(stokes_source, casacore::ImageRegion(casacore::LCBox(blc, new_trc, shape)));
 
     // Region changes (cache cleared) after old region request gets its cache entry, but before it stores the result
-    auto old_cache = region_statistics.GetCacheEntry(file_id, stokes_source);
+    auto old_cache = region_statistics.GetCacheEntry(file_id, stokes_source, 0);
     region_statistics.ClearCache();
     CARTA::RegionStatsData data;
     ASSERT_TRUE(region_statistics.GetRegionStatsData(file_id, frame, config, old_region, old_cache, data));
     ASSERT_EQ(data.statistics(0).value(), 4);
 
     // Next request must not use the old region result
-    auto new_cache = region_statistics.GetCacheEntry(file_id, stokes_source);
+    auto new_cache = region_statistics.GetCacheEntry(file_id, stokes_source, 0);
     ASSERT_TRUE(region_statistics.GetRegionStatsData(file_id, frame, config, new_region, new_cache, data));
     ASSERT_EQ(data.statistics(0).value(), 16);
 }
@@ -461,4 +461,56 @@ TEST_F(RegionStatsTest, CachedImageStatsHaveEveryRequestedType) {
     auto values = request({CARTA::StatsType::Mean, CARTA::StatsType::Max});
     EXPECT_EQ(values[CARTA::StatsType::Mean], mean_only[CARTA::StatsType::Mean]);
     EXPECT_EQ(values[CARTA::StatsType::Max], disjoint[CARTA::StatsType::Max]);
+}
+
+TEST_F(RegionStatsTest, RegionUpdatedBeforeStatsCacheCleared) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+    CARTA::SetStatsRequirements_StatsConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::StatsType::NumPixels);
+    ASSERT_TRUE(handler.SetStatsRequirements(region_id, file_id, frame, {config}));
+    auto pixels = [&]() {
+        double count = -1;
+        handler.FillRegionStatsData([&](CARTA::RegionStatsData data) { count = data.statistics(0).value(); }, region_id, file_id);
+        return count;
+    };
+    ASSERT_EQ(pixels(), 16);
+
+    // Pause SetRegion between UpdateRegion and ClearRegionCache. A reader already sees the new geometry.
+    auto region = handler.GetRegion(region_id);
+    ASSERT_TRUE(region);
+    auto state = region->GetRegionState();
+    state.control_points = {Message::Point(1, 1), Message::Point(1, 2), Message::Point(2, 2), Message::Point(2, 1)};
+    ASSERT_TRUE(region->UpdateRegion(state));
+    EXPECT_EQ(pixels(), 4);
+}
+
+TEST_F(RegionStatsTest, ImageStatsRequirementsReplacedDuringCallback) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    auto config = [](CARTA::StatsType type) {
+        CARTA::SetStatsRequirements_StatsConfig result;
+        result.set_coordinate("z");
+        result.add_stats_types(type);
+        return result;
+    };
+    auto mean = config(CARTA::StatsType::Mean);
+    auto sum = config(CARTA::StatsType::Sum);
+    auto maximum = config(CARTA::StatsType::Max);
+    ASSERT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {mean, sum}));
+    std::vector<CARTA::StatsType> sent;
+    auto send = [&](CARTA::RegionStatsData data) {
+        ASSERT_EQ(data.statistics_size(), 1);
+        sent.push_back(data.statistics(0).stats_type());
+        if (sent.size() == 1) {
+            EXPECT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {mean, maximum}));
+        }
+    };
+    ASSERT_TRUE(frame->FillRegionStatsData(send, IMAGE_REGION_ID, 0));
+    EXPECT_THAT(sent, ::testing::ElementsAre(CARTA::StatsType::Mean, CARTA::StatsType::Sum));
+    sent.clear();
+    ASSERT_TRUE(frame->FillRegionStatsData(send, IMAGE_REGION_ID, 0));
+    EXPECT_THAT(sent, ::testing::ElementsAre(CARTA::StatsType::Mean, CARTA::StatsType::Max));
 }

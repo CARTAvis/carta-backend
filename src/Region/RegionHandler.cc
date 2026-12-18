@@ -2042,11 +2042,10 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
 
-                // Region state of this result, to check before sending it
-                auto region_state = region->GetRegionState();
+                int region_version = region->GetRegionVersion();
 
                 // Get cache entry before the region, so results for an old region are not cached for a changed region
-                auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source);
+                auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source, region_version);
                 if (!frame->IsConnected()) {
                     break; // file was closed; its id may be reused, so do not cache its statistics
                 }
@@ -2064,7 +2063,7 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                     // state either sends it before the new result, or finds the state changed and drops it. Dropping is not a
                     // failure: the change starts a new request.
                     std::lock_guard<std::mutex> send_guard(region_statistics->GetSendMutex());
-                    if (region->IsConnected() && (region->GetRegionState() == region_state)) {
+                    if (region->IsConnected() && (region->GetRegionVersion() == region_version)) {
                         cb(stats_data_message);
                     }
                     success = true;

@@ -54,14 +54,13 @@ public:
     std::vector<int> GetConfigFileIds(int file_id);
 
     /**
-     * @brief Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this,
-     * ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the
-     * order of these calls; there is no check that the entry is still in the map when results are stored.
+     * @brief Look up statistics for the region version observed before getting its geometry.
      * @param file_id File id for image frame
      * @param stokes_source Struct describing stokes and z range
+     * @param region_version Geometry version from Region::GetRegionVersion()
      * @return Cache entry
      */
-    std::shared_ptr<StatsCache> GetCacheEntry(int file_id, const StokesSource& stokes_source);
+    std::shared_ptr<StatsCache> GetCacheEntry(int file_id, const StokesSource& stokes_source, int region_version);
 
     /**
      * @brief Add cached or calculated statistics to message.
@@ -98,6 +97,7 @@ private:
 
     /** @brief Cache to hold calculations. Entries are shared so a thread can finish using one after the cache is cleared. */
     std::unordered_map<CacheId, std::shared_ptr<StatsCache>> _cache;
+    int _cache_version = 0;
     std::mutex _cache_mutex; // protects the map only; entries have their own mutex
 
     std::mutex _send_mutex;
