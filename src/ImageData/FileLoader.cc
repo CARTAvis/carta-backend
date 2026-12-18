@@ -922,6 +922,31 @@ double FileLoader::FluxDensityFactor() {
     return _flux_density_factor;
 }
 
+const std::vector<double>& FileLoader::ChannelFluxDensityFactors(int stokes) {
+    std::scoped_lock lock(_channel_flux_density_mutex);
+    auto found = _channel_flux_density_factors.find(stokes);
+    if (found != _channel_flux_density_factors.end()) {
+        return found->second;
+    }
+    auto& factors = _channel_flux_density_factors[stokes];
+    try {
+        auto image = GetImage();
+        if (!image) {
+            return factors;
+        }
+        const int axis = image->coordinates().spectralAxisNumber();
+        const std::size_t depth = axis >= 0 ? image->shape()(axis) : 1;
+        factors.assign(depth, std::numeric_limits<double>::quiet_NaN());
+        std::vector<double> ones(depth, 1.0), result;
+        if (ComputeFluxDensityFromSum(*image, ones, ones, result, stokes) && result.size() == depth) {
+            factors = result;
+        }
+    } catch (const casacore::AipsError& err) {
+        spdlog::warn("Cannot compute flux density factors: {}", err.getMesg());
+    }
+    return factors;
+}
+
 bool FileLoader::GetStokesTypeIndex(const CARTA::PolarizationType& stokes_type, int& stokes_index) {
     try {
         stokes_index = _stokes_indices.at(stokes_type);

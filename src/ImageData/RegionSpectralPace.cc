@@ -88,9 +88,27 @@ float RegionSpectralPace::End(RegionSpectralState& state, std::size_t channels) 
     return static_cast<float>(done) / static_cast<float>(channels);
 }
 
-RegionSpectralPace& RegionSpectralPaces::Of(int region_id) {
+std::shared_ptr<RegionSpectralPace> RegionSpectralPaces::Of(int region_id) {
     std::scoped_lock lock(_mutex);
-    return _paces[region_id];
+    auto& pace = _paces[region_id];
+    if (!pace) {
+        pace = std::make_shared<RegionSpectralPace>();
+    }
+    return pace;
+}
+
+void RegionSpectralPaces::Remove(int region_id) {
+    std::scoped_lock lock(_mutex);
+    if (region_id == ALL_REGIONS) {
+        _paces.clear();
+    } else {
+        _paces.erase(region_id);
+    }
+}
+
+std::size_t RegionSpectralPaces::Count() {
+    std::scoped_lock lock(_mutex);
+    return _paces.size();
 }
 
 } // namespace carta

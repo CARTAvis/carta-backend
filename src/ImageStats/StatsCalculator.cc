@@ -223,7 +223,7 @@ bool ComputeFluxDensity(
 }
 
 bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, const std::vector<double>& npts,
-    const std::vector<double>& sums, std::vector<double>& result) {
+    const std::vector<double>& sums, std::vector<double>& result, int stokes) {
     casacore::String bunit(image.units().getName());
     if (bunit.empty() || npts.size() != sums.size()) {
         return false;
@@ -271,7 +271,7 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
                     if (flux_unit.contains("beam-1") || per_unit.contains("beam")) {
                         double pixel_area_sr = pixel_area.get("sr").getValue();
                         double beam_area_sr;
-                        if (!GetBeamArea(image, i, "sr", beam_area_sr)) {
+                        if (!GetBeamArea(image, i, "sr", beam_area_sr, stokes)) {
                             return false;
                         }
                         result.push_back(sum * pixel_area_sr / beam_area_sr);
@@ -292,7 +292,7 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
     return true;
 }
 
-bool GetBeamArea(const casacore::ImageInterface<float>& image, int channel, const casacore::String unit, double& beam_area) {
+bool GetBeamArea(const casacore::ImageInterface<float>& image, int channel, const casacore::String unit, double& beam_area, int stokes) {
     // Return beam area in solid angle unit `unit` in `angle` for requested channel.
     // Returns false if image has no restoring beam  or unit is not a solid angle unit.
     if (!image.imageInfo().hasBeam()) {
@@ -300,7 +300,7 @@ bool GetBeamArea(const casacore::ImageInterface<float>& image, int channel, cons
         return false;
     }
 
-    beam_area = image.imageInfo().restoringBeam(channel).getArea(unit);
+    beam_area = image.imageInfo().restoringBeam(channel, stokes).getArea(unit);
     return true;
 }
 

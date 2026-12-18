@@ -1540,3 +1540,58 @@ TEST(ZarrSpectrumCache, AColumnKeepsItsChunksWheneverItFits) {
     // A count clamped to the largest value would equal this cache and look like it fits.
     EXPECT_FALSE(SpectrumKeepsItsChunks(kHuge, kHuge, 1, 1, std::numeric_limits<std::size_t>::max()));
 }
+
+// Each channel and stokes of an image with a beam for each has its own flux density factor
+TEST_F(ZarrImageTest, RegionFluxDensityUsesTheBeamOfTheChannelAndStokes) {
+    const std::filesystem::path source{ZARR_XRADIO_FIXTURE};
+    if (!std::filesystem::exists(source)) {
+        GTEST_SKIP() << "xradio fixture not found at " << source;
+    }
+    // The fixture has no SKY chunks. The copy stores them without compression, with 1 + channel + 10 * stokes in each pixel.
+    const auto copy = TestRoot() / "data" / "generated" / "multi_beam_flux.zarr";
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(source, copy, std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "SKY" / "zarr.json";
+    auto sky = nlohmann::json::parse(std::ifstream(metadata));
+    sky["codecs"] = nlohmann::json::array({{{"name", "bytes"}, {"configuration", {{"endian", "little"}}}}});
+    std::ofstream(metadata, std::ios::trunc) << sky.dump();
+    for (int z = 0; z < 3; ++z) {
+        for (int stokes = 0; stokes < 2; ++stokes) {
+            for (int x_chunk = 0; x_chunk < 2; ++x_chunk) {
+                const auto chunk = copy / "SKY" / "c" / "0" / std::to_string(z) / std::to_string(stokes) / std::to_string(x_chunk) / "0";
+                std::filesystem::create_directories(chunk.parent_path());
+                const std::vector<float> values(10, 1.0f + z + 10.0f * stokes);
+                std::ofstream(chunk, std::ios::binary).write(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(float));
+            }
+        }
+    }
+
+    ZarrStores::Instance().Clear();
+    ZarrLoader loader(copy.string());
+    loader.OpenFile("SKY");
+    auto image = loader.GetImage();
+    ASSERT_NE(image, nullptr);
+    ASSERT_TRUE(image->imageInfo().hasMultipleBeams());
+    const auto increments = image->coordinates().increment();
+    const auto units = image->coordinates().worldAxisUnits();
+    const auto area_unit = casacore::Quantity(1.0, units[0]) * casacore::Quantity(1.0, units[1]);
+    const double pixel_sr = casacore::Quantity(std::fabs(increments[0] * increments[1]), area_unit.getUnit()).get("sr").getValue();
+
+    const auto mask = BoxMask([](int, int) { return true; });
+    const casacore::IPosition origin(2, 1, 1);
+    std::mutex image_mutex;
+    for (int stokes = 0; stokes < 2; ++stokes) {
+        std::map<CARTA::StatsType, std::vector<double>> profile;
+        float progress = 0.0;
+        ASSERT_TRUE(loader.GetRegionSpectralData(11, AxisRange(0, 2), stokes, mask, origin, image_mutex, profile, progress, {}));
+        EXPECT_EQ(progress, 1.0f);
+        ASSERT_EQ(profile[CARTA::StatsType::FluxDensity].size(), 3u);
+        for (int z = 0; z < 3; ++z) {
+            const double sum = profile[CARTA::StatsType::Sum][z];
+            EXPECT_DOUBLE_EQ(sum, 12.0 * (1.0 + z + 10.0 * stokes)) << "z=" << z << " stokes=" << stokes;
+            const double beam_sr = image->imageInfo().restoringBeam(z, stokes).getArea("sr");
+            EXPECT_DOUBLE_EQ(profile[CARTA::StatsType::FluxDensity][z], sum * pixel_sr / beam_sr) << "z=" << z << " stokes=" << stokes;
+        }
+    }
+    std::filesystem::remove_all(copy);
+}

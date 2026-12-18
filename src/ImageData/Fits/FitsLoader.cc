@@ -603,7 +603,9 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
     const double* flux_factors = channel_beams ? ChannelFluxDensityFactors().data() : nullptr;
 
-    auto& pace = _region_spectral_paces.Of(region_id);
+    // Holding the pace keeps it while this call reads, if the region is removed meanwhile
+    auto pace_holder = _region_spectral_paces.Of(region_id);
+    auto& pace = *pace_holder;
     std::scoped_lock pace_lock(pace.mutex);
     auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 

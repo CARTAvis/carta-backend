@@ -20,12 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region spectral profiles for computed Stokes ([#1684](https://github.com/CARTAvis/carta-backend/issues/1684)).
 * Fixed incorrect mipmaps used in channel map ([#1687](https://github.com/CARTAvis/carta-backend/issues/1687)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
+* Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed velocity range in file info for images whose spectral coordinate uses the optical convention ([#1731](https://github.com/CARTAvis/carta-backend/issues/1731)).
 * Fixed point region spectral profiles of statistics other than Sum, which were the pixel values or missing ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
 ### Changed
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
+* Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
 * Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel ([#1728](https://github.com/CARTAvis/carta-backend/pull/1728)).
 
 ## [6.0.0]

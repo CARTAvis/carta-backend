@@ -10,9 +10,11 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <casacore/casa/Utilities/DataType.h>
 #include <casacore/images/Images/ImageInterface.h>
@@ -117,6 +119,8 @@ public:
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress, const SpectralReadWanted& still_wanted);
+    // Frees what the loader keeps of a removed region, or of all regions for ALL_REGIONS
+    virtual void RemoveRegionSpectralData(int region_id) {}
     virtual bool GetDownsampledRasterData(
         std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex);
     virtual bool GetChunk(
@@ -217,6 +221,12 @@ protected:
     double FluxDensityFactor();
     double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
     std::once_flag _flux_density_factor_flag;
+
+    // The factor of each channel of `stokes`, with the beam of the channel and stokes. A factor is NaN when the unit
+    // is not supported. The reference stays valid while the loader exists.
+    const std::vector<double>& ChannelFluxDensityFactors(int stokes);
+    std::mutex _channel_flux_density_mutex;
+    std::map<int, std::vector<double>> _channel_flux_density_factors;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;

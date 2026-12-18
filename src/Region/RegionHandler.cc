@@ -155,6 +155,11 @@ void RegionHandler::RemoveRegion(int region_id) {
     region_lock.unlock();
 
     RemoveRegionRequirementsCache(region_id);
+
+    // A loader can keep the spectral profiles of a region of any image
+    for (auto& [file_id, frame] : _frames) {
+        frame->RemoveLoaderSpectralData(region_id);
+    }
 }
 
 std::shared_ptr<Region> RegionHandler::GetRegion(int region_id) {
