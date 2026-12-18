@@ -1580,17 +1580,23 @@ TEST_F(ZarrImageTest, RegionFluxDensityUsesTheBeamOfTheChannelAndStokes) {
     const auto mask = BoxMask([](int, int) { return true; });
     const casacore::IPosition origin(2, 1, 1);
     std::mutex image_mutex;
-    for (int stokes = 0; stokes < 2; ++stokes) {
-        std::map<CARTA::StatsType, std::vector<double>> profile;
-        float progress = 0.0;
-        ASSERT_TRUE(loader.GetRegionSpectralData(11, AxisRange(0, 2), stokes, mask, origin, image_mutex, profile, progress, {}));
-        EXPECT_EQ(progress, 1.0f);
-        ASSERT_EQ(profile[CARTA::StatsType::FluxDensity].size(), 3u);
-        for (int z = 0; z < 3; ++z) {
-            const double sum = profile[CARTA::StatsType::Sum][z];
-            EXPECT_DOUBLE_EQ(sum, 12.0 * (1.0 + z + 10.0 * stokes)) << "z=" << z << " stokes=" << stokes;
-            const double beam_sr = image->imageInfo().restoringBeam(z, stokes).getArea("sr");
-            EXPECT_DOUBLE_EQ(profile[CARTA::StatsType::FluxDensity][z], sum * pixel_sr / beam_sr) << "z=" << z << " stokes=" << stokes;
+    // All channels, and channels 1 and 2 with another region id
+    for (const auto& [region_id, from] : std::vector<std::pair<int, int>>{{11, 0}, {12, 1}}) {
+        for (int stokes = 0; stokes < 2; ++stokes) {
+            std::map<CARTA::StatsType, std::vector<double>> profile;
+            float progress = 0.0;
+            ASSERT_TRUE(
+                loader.GetRegionSpectralData(region_id, AxisRange(from, 2), stokes, mask, origin, image_mutex, profile, progress, {}));
+            EXPECT_EQ(progress, 1.0f);
+            ASSERT_EQ(profile[CARTA::StatsType::FluxDensity].size(), static_cast<std::size_t>(3 - from));
+            for (int z = 0; z < 3 - from; ++z) {
+                const int channel = from + z;
+                const double sum = profile[CARTA::StatsType::Sum][z];
+                EXPECT_DOUBLE_EQ(sum, 12.0 * (1.0 + channel + 10.0 * stokes)) << "channel=" << channel << " stokes=" << stokes;
+                const double beam_sr = image->imageInfo().restoringBeam(channel, stokes).getArea("sr");
+                EXPECT_DOUBLE_EQ(profile[CARTA::StatsType::FluxDensity][z], sum * pixel_sr / beam_sr)
+                    << "channel=" << channel << " stokes=" << stokes;
+            }
         }
     }
     std::filesystem::remove_all(copy);

@@ -93,7 +93,8 @@ bool ComputeFluxDensity(
  *  @param npts Valid pixel count per plane
  *  @param sums Pixel sum per plane
  *  @param result Flux density per plane
- *  @param stokes The stokes index of the beams of an image with a beam per channel and stokes, or -1
+ *  @param stokes The stokes index of the beams of an image with a beam per channel and stokes. With -1, such an image
+ *  returns false.
  *  @return Whether the image metadata supports the conversion
  */
 bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, const std::vector<double>& npts,
@@ -104,7 +105,8 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
  *  @param channel The channel index for the beam in the image beam set
  *  @param unit The unit to use for the area calculation, based on the image unit
  *  @param beam_area The result of the calculation
- *  @param stokes The stokes index for the beam in the image beam set, or -1
+ *  @param stokes The stokes index for the beam in the image beam set. With -1, a beam set with more than one stokes
+ *  throws casacore::AipsError.
  *  @return Whether the calculation succeeded
  *  @details The beam area calculation fails when the image has no beam.
  *  casacore::ImageInfo is used to get the area of the beam.
