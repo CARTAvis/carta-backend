@@ -1604,8 +1604,9 @@ bool FileExtInfoLoader::GetFITSHeader(std::shared_ptr<casacore::ImageInterface<f
     casacore::ImageFITSHeaderInfo& fhi, casacore::String& error_string) {
     bool prefer_velocity, optical_velocity, prefer_wavelength, air_wavelength;
     GetSpectralCoordPreferences(image.get(), prefer_velocity, optical_velocity, prefer_wavelength, air_wavelength);
-    // Write the velocity cards in the image's velocity definition, as the velocity range in the computed entries
-    if (image->coordinates().hasSpectralAxis()) {
+    // For a frequency axis, write the velocity cards in the image's velocity definition, to match the velocity range
+    // in the computed entries. A velocity axis keeps its own type.
+    if (!prefer_velocity && image->coordinates().hasSpectralAxis()) {
         auto doppler = image->coordinates().spectralCoordinate().velocityDoppler();
         optical_velocity = optical_velocity || (doppler == casacore::MDoppler::Z) || (doppler == casacore::MDoppler::OPTICAL);
     }
