@@ -2071,7 +2071,6 @@ bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const
         return false;
     }
 
-    AxisRange spectral_range(z_range);
     float progress(0.0);
 
     // Get line approximated as series of box regions (returned as RegionState vector) and increment between them.
