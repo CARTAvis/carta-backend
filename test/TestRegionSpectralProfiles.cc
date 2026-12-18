@@ -272,7 +272,8 @@ TEST_F(RegionSpectralProfileTest, TestComputedStokesExtraStatisticsUseDerivedPix
 
     carta::RegionHandler handler;
     int region_id(-1);
-    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 1, 1, 1, 1, 1, 0}, frame->CoordinateSystem(), false));
+    // The square covers all 4 pixels: PFlinear = 100 Q / I is 10, 20, 30 and 40 times (z + 1).
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 1, 1, 1, 1, 0}, frame->CoordinateSystem(), false));
     CARTA::SetSpectralRequirements_SpectralConfig config;
     config.set_coordinate("PFlinearz");
     for (auto type : {CARTA::StatsType::Median, CARTA::StatsType::MedAbsDevMed, CARTA::StatsType::Q1, CARTA::StatsType::Q3,
@@ -290,16 +291,17 @@ TEST_F(RegionSpectralProfileTest, TestComputedStokesExtraStatisticsUseDerivedPix
         ASSERT_EQ(values.size(), 12);
         for (int z = 0; z < 12; ++z) {
             const double scale = z + 1;
+            // casacore takes the mean of the two middle values for the median, and the lower one for each quartile.
             if (profile.stats_type() == CARTA::StatsType::Median) {
-                EXPECT_DOUBLE_EQ(values[z], 20.0 * scale);
+                EXPECT_DOUBLE_EQ(values[z], 25.0 * scale);
             } else if (profile.stats_type() == CARTA::StatsType::MedAbsDevMed) {
                 EXPECT_DOUBLE_EQ(values[z], 10.0 * scale);
             } else if (profile.stats_type() == CARTA::StatsType::Q1) {
                 EXPECT_DOUBLE_EQ(values[z], 10.0 * scale);
             } else if (profile.stats_type() == CARTA::StatsType::Q3) {
-                EXPECT_DOUBLE_EQ(values[z], 40.0 * scale);
-            } else if (profile.stats_type() == CARTA::StatsType::Quartile) {
                 EXPECT_DOUBLE_EQ(values[z], 30.0 * scale);
+            } else if (profile.stats_type() == CARTA::StatsType::Quartile) {
+                EXPECT_DOUBLE_EQ(values[z], 20.0 * scale);
             }
         }
     }
