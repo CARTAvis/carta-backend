@@ -102,34 +102,20 @@ json ProgramSettings::JSONSettingsFromFile(const std::string& json_file_path) {
         }
     }
 
-    // An integer outside the range of int is ignored. Otherwise 4294967297 would become 1. We remove it here, before
-    // the files are merged, so that a value from the user file does not replace a valid value from the system file.
-    if (j.is_object()) {
-        auto out_of_range = [](const json& value) {
-            const bool too_large = value.is_number_unsigned() && value.get<std::uint64_t>() > std::numeric_limits<int>::max();
-            const bool too_small =
-                value.is_number_integer() && !value.is_number_unsigned() && value.get<std::int64_t>() < std::numeric_limits<int>::min();
-            return too_large || too_small;
-        };
-        std::vector<std::string> keys;
-        for (const auto& [key, elem] : int_keys_map) {
-            keys.push_back(key);
-        }
-        for (const auto& [key, elem] : vector_int_keys_map) {
-            keys.push_back(key);
-        }
-        for (const auto& key : keys) {
-            if (!j.contains(key)) {
-                continue;
-            }
-            const auto& value = j[key];
-            const bool refused = value.is_array() ? std::any_of(value.begin(), value.end(), out_of_range) : out_of_range(value);
-            if (refused) {
-                warning_msgs.push_back(
-                    fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.", key,
-                        json_file_path, value.dump()));
-                j.erase(key);
-            }
+    // The schema validator reads an unsigned value as a signed 64-bit integer. A value above that range, such as
+    // 18446744073709551615, would pass the schema bounds as -1, so it is ignored here.
+    const auto wraps = [](const json& value) {
+        return value.is_number_unsigned() && (value.get<std::uint64_t>() > std::numeric_limits<std::int64_t>::max());
+    };
+    for (auto it = j.begin(); j.is_object() && (it != j.end());) {
+        const bool int_key = int_keys_map.count(it.key()) || vector_int_keys_map.count(it.key());
+        const auto& value = it.value();
+        if (int_key && (value.is_array() ? std::any_of(value.begin(), value.end(), wraps) : wraps(value))) {
+            warning_msgs.push_back(fmt::format("Option {} in config file {} has the value {}, which is out of range, and will be ignored.",
+                it.key(), json_file_path, value.dump()));
+            it = j.erase(it);
+        } else {
+            ++it;
         }
     }
 
