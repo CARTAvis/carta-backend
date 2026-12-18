@@ -311,8 +311,8 @@ TEST_F(RegionStatsTest, TestHdf5ImageStatsRecalculateMissingStatistics) {
     ASSERT_TRUE(loader_stats.full);
     const double cached_mean = loader_stats.basic_stats.at(CARTA::StatsType::Mean);
     ASSERT_EQ(stats_data.statistics_size(), 1);
-    ASSERT_EQ(frame->_image_stats.size(), 1);
-    ASSERT_DOUBLE_EQ(frame->_image_stats.begin()->second.at(CARTA::StatsType::Mean), cached_mean);
+    // The loader statistics answer the request, so nothing is calculated or cached.
+    ASSERT_TRUE(frame->_image_stats.empty());
 
     auto stats_req_message = SetStatsRequirements(0, IMAGE_REGION_ID);
     std::vector<CARTA::SetStatsRequirements_StatsConfig> stats_configs = {
@@ -324,6 +324,7 @@ TEST_F(RegionStatsTest, TestHdf5ImageStatsRecalculateMissingStatistics) {
         [](const CARTA::StatisticsValue& value) { return value.stats_type() == CARTA::StatsType::Mean; });
     ASSERT_NE(mean_stat, stats_data.statistics().end());
     EXPECT_DOUBLE_EQ(mean_stat->value(), cached_mean);
+    ASSERT_EQ(frame->_image_stats.size(), 1);
     EXPECT_DOUBLE_EQ(frame->_image_stats.begin()->second.at(CARTA::StatsType::Mean), cached_mean);
 
     CheckRobustStatistics(stats_data, Hdf5DataReader(image_path).ReadXY());
@@ -334,8 +335,9 @@ TEST_F(RegionStatsTest, TestHdf5FluxDensityUsesPrecomputedStatistics) {
     auto frame = std::make_shared<Frame>(0, loader, "0");
     auto& cached_stats = loader->GetImageStats(0, 0);
     ASSERT_TRUE(cached_stats.full);
-    ASSERT_EQ(cached_stats.basic_stats.count(CARTA::StatsType::FluxDensity), 0);
-    const double expected_flux = cached_stats.basic_stats.at(CARTA::StatsType::Sum);
+    // The loader provides FluxDensity with the other precomputed statistics.
+    ASSERT_EQ(cached_stats.basic_stats.count(CARTA::StatsType::FluxDensity), 1);
+    const double expected_flux = cached_stats.basic_stats.at(CARTA::StatsType::FluxDensity);
     // A marker distinguishes the precomputed path from recalculating image pixels.
     const double cached_mean = -12345.0;
     cached_stats.basic_stats[CARTA::StatsType::Mean] = cached_mean;
@@ -350,7 +352,6 @@ TEST_F(RegionStatsTest, TestHdf5FluxDensityUsesPrecomputedStatistics) {
     ASSERT_EQ(stats_data.statistics_size(), 2);
     EXPECT_DOUBLE_EQ(stats_data.statistics(0).value(), cached_mean);
     EXPECT_DOUBLE_EQ(stats_data.statistics(1).value(), expected_flux);
-    EXPECT_DOUBLE_EQ(cached_stats.basic_stats.at(CARTA::StatsType::FluxDensity), expected_flux);
 }
 
 TEST_F(RegionStatsTest, TestFitsAnnotationRegionStats) {
