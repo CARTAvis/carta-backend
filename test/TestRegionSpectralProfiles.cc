@@ -1085,3 +1085,20 @@ TEST_F(RegionSpectralProfileTest, StokesChangeClearsCurrentStokesNewStatsOnly) {
     auto sent_again = run_once(false);
     EXPECT_TRUE(sent_again.empty());
 }
+
+TEST_F(RegionSpectralProfileTest, SplitRequirementsForSameCoordinate) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean}), ProfileConfig({CARTA::StatsType::Sum})}));
+    auto sent = CompleteProfilesSent(region_handler, region_id, file_id, 2);
+    EXPECT_EQ(sent[CARTA::StatsType::Mean], 1);
+    EXPECT_EQ(sent[CARTA::StatsType::Sum], 1);
+
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum, CARTA::StatsType::Mean})}));
+    EXPECT_TRUE(CompleteProfilesSent(region_handler, region_id, file_id, 1).empty());
+}

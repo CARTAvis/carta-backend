@@ -435,7 +435,6 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     }
 
     // Create RegionSpectralConfig for new requirements
-    int nstokes = frame->NumStokes();
     std::vector<SpectralConfig> new_configs;
     for (auto& profile : spectral_profiles) {
         // check stokes coordinate
@@ -445,15 +444,21 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
             continue;
         }
 
-        // Create stats vector
-        std::vector<CARTA::StatsType> required_stats;
-        for (size_t i = 0; i < profile.stats_types_size(); ++i) {
-            required_stats.push_back(profile.stats_types(i));
+        // A coordinate may be split across profiles. Diff and cancellation both look up one config per coordinate.
+        auto config = std::find_if(new_configs.begin(), new_configs.end(),
+            [&](const SpectralConfig& candidate) { return candidate.coordinate == profile_coordinate; });
+        if (config == new_configs.end()) {
+            std::vector<CARTA::StatsType> empty_stats;
+            new_configs.emplace_back(profile_coordinate, empty_stats);
+            config = std::prev(new_configs.end());
         }
-
-        // Add SpectralConfig to vector
-        SpectralConfig spec_config(profile_coordinate, required_stats);
-        new_configs.push_back(spec_config);
+        for (int i = 0; i < profile.stats_types_size(); ++i) {
+            auto type = profile.stats_types(i);
+            if (!config->HasStat(type)) {
+                config->all_stats.push_back(type);
+            }
+        }
+        config->SetAllNewStats();
     }
 
     if (new_configs.empty()) { // no valid requirements
