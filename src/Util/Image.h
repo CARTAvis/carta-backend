@@ -52,49 +52,35 @@
 #define TARGET_PARTIAL_CURSOR_TIME 500
 #define TARGET_PARTIAL_REGION_TIME 1000
 
-// AxisRange() defines the full axis ALL_Z
-// AxisRange(0) defines a single axis index, 0, in this example
-// AxisRange(0, 1) defines the axis range including [0, 1] in this example
-// AxisRange(0, 2) defines the axis range including [0, 1, 2] in this example
-
 /**
  * @brief Represents a range along an axis.
  *
- * This struct stores a range with `from` and `to` values, providing
- * constructors for different initialization scenarios and utility
- * functions for comparison and range checking.
+ * This struct represents a range of integer values along an axis. Both the start and end values are included in the range, and may be the
+ * same value. Use of placeholder values like CURRENT_Z or ALL_Z is deprecated, and should be removed.
  */
 struct AxisRange {
-    int from; ///< The start of the range.
-    int to;   ///< The end of the range.
+    int from; ///< The start of the range (inclusive).
+    int to;   ///< The end of the range (inclusive).
 
     /**
-     * @brief Default constructor initialising the range from 0 to ALL_Z.
+     * @brief Default constructor initialising the range to a single value of 0.
      */
-    AxisRange() {
-        from = 0;
-        to = ALL_Z;
-    }
+    AxisRange() : from(0), to(0) {}
 
     /**
      * @brief Constructs a range with the same start and end value.
      *
-     * @param from_and_to_ The value for both `from` and `to`.
+     * @param from_and_to The value for both `from` and `to`.
      */
-    AxisRange(int from_and_to_) {
-        from = to = from_and_to_;
-    }
+    AxisRange(int from_and_to) : from(from_and_to), to(from_and_to) {}
 
     /**
      * @brief Constructs a range with a specified start and end.
      *
-     * @param from_ The start of the range.
-     * @param to_ The end of the range.
+     * @param from The start of the range.
+     * @param to The end of the range.
      */
-    AxisRange(int from_, int to_) {
-        from = from_;
-        to = to_;
-    }
+    AxisRange(int from, int to) : from(from), to(to) {}
 
     /**
      * @brief Checks if two AxisRange objects are equal.
@@ -106,10 +92,7 @@ struct AxisRange {
      * @return true if the two ranges are equal, false otherwise.
      */
     bool operator==(const AxisRange& rhs) const {
-        if ((from == rhs.from) && (to == rhs.to)) {
-            return true;
-        }
-        return false;
+        return ((from == rhs.from) && (to == rhs.to));
     }
 
     /**
@@ -122,10 +105,7 @@ struct AxisRange {
      * @return true if the two ranges are not equal, false otherwise.
      */
     bool operator!=(const AxisRange& rhs) const {
-        if ((from != rhs.from) || (to != rhs.to)) {
-            return true;
-        }
-        return false;
+        return ((from != rhs.from) || (to != rhs.to));
     }
 
     /**
@@ -318,7 +298,7 @@ struct DimsInfo {
      * @return The full axis range over the dimension.
      */
     static AxisRange Range(size_t dimension) {
-        return AxisRange(0, dimension - 1);
+        return AxisRange(0, dimension ? dimension - 1 : 0);
     }
 
     /**
@@ -332,9 +312,9 @@ struct DimsInfo {
           num_stokes(1),
           xy_size(1),
           xyz_size(1),
-          x_range(0, 1),
-          y_range(0, 1),
-          z_range(0, 1) {}
+          x_range(Range(1)),
+          y_range(Range(1)),
+          z_range(Range(1)) {}
 
     /**
      * @brief Constructor that initialises dimensions based on given axes and shape.
