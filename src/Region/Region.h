@@ -33,9 +33,9 @@ public:
         return _valid;
     };
 
-    // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid.
+    // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid or if the reference file
+    // changed without a coordinate system.
     // If region_changed is given, it is set to whether the reference file, type, control points or rotation changed, for this update.
-    // If csys is given and the reference file changed, the reference coordinate system is updated too.
     bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr, std::shared_ptr<casacore::CoordinateSystem> csys = nullptr);
 
     // RegionState accessors, including region type information
@@ -109,8 +109,9 @@ private:
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
-    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set and _lcregion_version
+    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set, _lcregion_file_id and _lcregion_version
     bool _lcregion_set;         // may be nullptr if outside image
+    int _lcregion_file_id = -1; // reference_file_id for which _lcregion was cached
     int _lcregion_version = 0;  // incremented when region changes
 
     // Converter to handle region applied to matched image

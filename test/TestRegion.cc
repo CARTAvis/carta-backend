@@ -189,9 +189,12 @@ TEST_F(RegionTest, UpdateRegionReportsWhetherRegionChanged) {
     ASSERT_TRUE(changed);
     auto moved_ref_state = region_state(6, 30.0);
     moved_ref_state.reference_file_id = 1;
-    ASSERT_TRUE(region.UpdateRegion(moved_ref_state, &changed)); // new reference file id
+    ASSERT_FALSE(region.UpdateRegion(moved_ref_state, &changed)); // changing reference file without csys is rejected
+    ASSERT_FALSE(changed);
+    ASSERT_EQ(region.GetRegionState().reference_file_id, 0);
+    ASSERT_TRUE(region.UpdateRegion(moved_ref_state, &changed, csys)); // new reference file id
     ASSERT_TRUE(changed);
-    ASSERT_TRUE(region.UpdateRegion(region_state(6, 30.0), &changed)); // back to reference file id 0
+    ASSERT_TRUE(region.UpdateRegion(region_state(6, 30.0), &changed, csys)); // back to reference file id 0
     ASSERT_TRUE(changed);
 
     // An invalid state (width not positive) is rejected: the old state is kept, and nothing changed
@@ -377,7 +380,7 @@ TEST_F(RegionTest, ReferenceFileChangeResetsRegionCacheAndCoordSys) {
     // Changing reference_file_id alone counts as a region change: caches reset, _coord_sys updates, and spectral requirements are new.
     std::shared_ptr<Frame> frame0(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
     std::shared_ptr<Frame> frame1(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
-    std::shared_ptr<Frame> frame2(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    std::shared_ptr<Frame> frame2(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_iquv.fits"), "0"));
     auto csys0 = frame0->CoordinateSystem();
     auto csys1 = frame1->CoordinateSystem();
     auto csys2 = frame2->CoordinateSystem();
@@ -422,12 +425,21 @@ TEST_F(RegionTest, ReferenceFileChangeResetsRegionCacheAndCoordSys) {
     region_handler.FillSpectralProfileData([&](CARTA::SpectralProfileData) { ++num_callbacks; }, region_id, 0, false);
     EXPECT_EQ(num_callbacks, 1);
 
-    // Change reference_file_id to a 2D image and verify _coord_sys and LCRegion lattice shape update
+    // Change reference_file_id to an image with a different pixel scale (1"/px vs 10"/px) and verify matched conversion uses _coord_sys
     ASSERT_TRUE(SetRegion(region_handler, 2, region_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys2));
     EXPECT_EQ(region->CoordinateSystem().get(), csys2.get());
-    auto lc_2d = region->GetLCRegion(2, csys2, shape2);
-    ASSERT_TRUE(lc_2d);
-    EXPECT_EQ(lc_2d->latticeShape(), shape2);
+    auto lc_ref2 = region->GetLCRegion(2, csys2, shape2);
+    ASSERT_TRUE(lc_ref2);
+    EXPECT_EQ(lc_ref2->latticeShape(), shape2.getFirst(2));
+
+    auto lc_matched0 = region->GetLCRegion(0, csys0, shape0);
+    ASSERT_TRUE(lc_matched0);
+    carta::Region expected_region(region->GetRegionState(), csys2);
+    auto expected_lc0 = expected_region.GetLCRegion(0, csys0, shape0);
+    ASSERT_TRUE(expected_lc0);
+    EXPECT_EQ(lc_matched0->boundingBox().start(), expected_lc0->boundingBox().start());
+    EXPECT_EQ(lc_matched0->boundingBox().end(), expected_lc0->boundingBox().end());
+    EXPECT_LT(lc_matched0->boundingBox().length()(0), lc_ref_before->boundingBox().length()(0));
 }
 
 TEST_F(RegionTest, NonFiniteRotationIsRejected) {
@@ -497,6 +509,60 @@ TEST_F(RegionTest, TypeChangeToAnnotationDuringLCRegion) {
     }
     EXPECT_EQ(num_cached_for_annotation, 0);
     EXPECT_EQ(num_non_null_after, 0);
+}
+
+TEST_F(RegionTest, ReferenceFileChangeDuringLCRegion) {
+    // Changing reference_file_id while other threads call GetLCRegion() or GetImageRegionMask() must never return or cache an LCRegion
+    // whose shape disagrees with the requested file.
+    std::shared_ptr<Frame> frame0(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    std::shared_ptr<Frame> frame1(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_iquv.fits"), "0"));
+    auto csys0 = frame0->CoordinateSystem();
+    auto csys1 = frame1->CoordinateSystem();
+    auto shape0 = frame0->ImageShape();
+    auto shape1 = frame1->ImageShape();
+
+    std::vector<CARTA::Point> points = {Message::Point(5, 5)};
+    RegionState state0(0, CARTA::RegionType::POINT, points, 0.0);
+    RegionState state1(1, CARTA::RegionType::POINT, points, 0.0);
+
+    carta::Region region(state0, csys0);
+    std::atomic<bool> stop(false);
+    std::atomic<int> num_wrong_shape(0);
+    std::vector<std::thread> readers;
+
+    for (int i = 0; i < 2; ++i) {
+        readers.emplace_back([&]() {
+            while (!stop) {
+                auto lc = region.GetLCRegion(0, csys0, shape0);
+                if (lc && (lc->ndim() != shape0.size() || lc->latticeShape() != shape0)) {
+                    ++num_wrong_shape;
+                }
+                region.GetImageRegionMask(0);
+            }
+        });
+        readers.emplace_back([&]() {
+            while (!stop) {
+                auto lc = region.GetLCRegion(1, csys1, shape1);
+                if (lc && (lc->ndim() != shape1.size() || lc->latticeShape() != shape1)) {
+                    ++num_wrong_shape;
+                }
+                region.GetImageRegionMask(1);
+            }
+        });
+    }
+
+    for (int i = 0; i < 1000; ++i) {
+        ASSERT_TRUE(region.UpdateRegion(state1, nullptr, csys1));
+        std::this_thread::sleep_for(std::chrono::microseconds(20));
+        ASSERT_TRUE(region.UpdateRegion(state0, nullptr, csys0));
+        std::this_thread::sleep_for(std::chrono::microseconds(20));
+    }
+
+    stop = true;
+    for (auto& reader : readers) {
+        reader.join();
+    }
+    EXPECT_EQ(num_wrong_shape.load(), 0);
 }
 
 TEST_F(RegionTest, ConcurrentUpdatesLeaveLCRegionOfFinalState) {
