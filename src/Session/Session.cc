@@ -2001,9 +2001,20 @@ bool Session::SendRegionStatsData(int file_id, int region_id) {
         // Region stats
         data_sent = _region_handler->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
     } else if (region_id == IMAGE_REGION_ID) {
-        // Image stats
-        if (_frames.count(file_id)) {
-            data_sent = _frames.at(file_id)->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
+        // Image stats. The stats task runs outside _frame_mutex, so keep the frame and make DeleteFrame() wait for the calculation.
+        std::shared_ptr<Frame> frame;
+        {
+            std::lock_guard<std::mutex> lock(_frame_mutex);
+            auto it = _frames.find(file_id);
+            if (it != _frames.end()) {
+                frame = it->second;
+            }
+        }
+        if (frame) {
+            std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+            if (frame->IsConnected()) {
+                data_sent = frame->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
+            }
         }
     }
     return data_sent;

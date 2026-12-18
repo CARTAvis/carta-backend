@@ -63,6 +63,8 @@ public:
     }
 
     using Session::_out_msgs;
+    using Session::DeleteFrame;
+    using Session::QueueRegionStatsData;
 };
 
 class RegionStatisticsCache : public RegionStatistics {
@@ -245,6 +247,24 @@ TEST_F(RegionStatsTest, TestRapidStatisticsRequestsCalculateOnlyLatestRequiremen
     }
     ASSERT_EQ(frame->_image_stats.size(), 1);
     EXPECT_EQ(frame->_image_stats.begin()->second.size(), 5);
+}
+
+TEST_F(RegionStatsTest, TestCloseFileDuringImageStatistics) {
+    // A channel change queues the image statistics; closing the file waits for them instead of destroying the frame under them.
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(Hdf5Images() / "3000x2000_nans.hdf5"), "0");
+    StatsQueueSession session(frame);
+    CARTA::SetStatsRequirements_StatsConfig config;
+    config.add_stats_types(CARTA::StatsType::Median);
+    ASSERT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {config}));
+    frame.reset();
+
+    session.QueueRegionStatsData(0, IMAGE_REGION_ID);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    session.DeleteFrame(0);
+    // Closing waited for the calculation: nothing is sent for the file after it is closed.
+    const auto sent_before_close = session._out_msgs.size();
+    ASSERT_TRUE(session.WaitForStatsTask());
+    EXPECT_EQ(session._out_msgs.size(), sent_before_close);
 }
 
 TEST_F(RegionStatsTest, TestRegionStatisticsNotCachedWhenRegionChanged) {
