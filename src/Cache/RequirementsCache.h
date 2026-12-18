@@ -165,7 +165,7 @@ struct StatsCache {
         stats = stats_;
     }
 
-    bool HasStats(const std::vector<CARTA::StatsType>& types) {
+    bool HasStats(const std::vector<CARTA::StatsType>& types) const {
         // Whether every type is cached: a cache filled for other types must not be used
         for (const auto& type : types) {
             if (stats.find(type) == stats.end()) {

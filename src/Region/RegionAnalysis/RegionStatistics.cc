@@ -67,6 +67,9 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     for (int i = 0; i < config.stats_types_size(); ++i) {
         required_stats.push_back(config.stats_types(i));
     }
+    if (required_stats.empty()) {
+        return true;
+    }
 
     // Use cached stats if valid and they have every required type (shared lock allows concurrent readers)
     {

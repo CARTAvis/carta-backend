@@ -348,6 +348,9 @@ TEST_F(RegionStatsTest, CachedStatsHaveEveryRequestedType) {
         return values;
     };
 
+    auto empty = request({});
+    EXPECT_TRUE(empty.empty());
+
     auto mean_only = request({CARTA::StatsType::Mean});
     ASSERT_TRUE(std::isfinite(mean_only[CARTA::StatsType::Mean]));
 
@@ -444,11 +447,18 @@ TEST_F(RegionStatsTest, CachedImageStatsHaveEveryRequestedType) {
         return values;
     };
 
+    auto empty = request({});
+    EXPECT_TRUE(empty.empty());
+
     auto mean_only = request({CARTA::StatsType::Mean});
     ASSERT_TRUE(std::isfinite(mean_only[CARTA::StatsType::Mean]));
 
-    auto values = request({CARTA::StatsType::Mean, CARTA::StatsType::NumPixels, CARTA::StatsType::Max});
+    // Disjoint types must calculate the missing ones without discarding types cached before
+    auto disjoint = request({CARTA::StatsType::NumPixels, CARTA::StatsType::Max});
+    EXPECT_EQ(disjoint[CARTA::StatsType::NumPixels], 100);
+    EXPECT_TRUE(std::isfinite(disjoint[CARTA::StatsType::Max]));
+
+    auto values = request({CARTA::StatsType::Mean, CARTA::StatsType::Max});
     EXPECT_EQ(values[CARTA::StatsType::Mean], mean_only[CARTA::StatsType::Mean]);
-    EXPECT_EQ(values[CARTA::StatsType::NumPixels], 100);
-    EXPECT_TRUE(std::isfinite(values[CARTA::StatsType::Max]));
+    EXPECT_EQ(values[CARTA::StatsType::Max], disjoint[CARTA::StatsType::Max]);
 }
