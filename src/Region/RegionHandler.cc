@@ -520,8 +520,9 @@ bool RegionHandler::SetStatsRequirements(
     _frames[file_id] = frame;
 
     // Set configurations
+    std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
     if (_region_statistics.find(region_id) == _region_statistics.end()) {
-        _region_statistics[region_id] = std::make_unique<RegionStatistics>(region_id, file_id, configs);
+        _region_statistics[region_id] = std::make_shared<RegionStatistics>(region_id, file_id, configs);
     } else {
         _region_statistics[region_id]->SetConfigurations(file_id, configs);
     }
@@ -532,7 +533,10 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
     // Clear requirements and cache for all regions or a specific region
     if (region_id == ALL_REGIONS) {
         _region_histograms.clear();
-        _region_statistics.clear();
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            _region_statistics.clear();
+        }
 
         std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
         _region_spatial_profiles.clear();
@@ -553,7 +557,8 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
             _region_histograms.erase(region_id);
         }
 
-        if (_region_statistics.find(region_id) != _region_statistics.end()) {
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
             _region_statistics.erase(region_id);
         }
 
@@ -605,7 +610,10 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         spatial_lock.unlock();
 
         _region_histograms.clear();
-        _region_statistics.clear();
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            _region_statistics.clear();
+        }
 
         std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
         _spectral_req.clear();
@@ -622,8 +630,11 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
             region_histogram->ClearFileConfigsCache(file_id);
         }
 
-        for (const auto& [_, region_statistics] : _region_statistics) {
-            region_statistics->ClearFileConfigsCache(file_id);
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            for (const auto& [_, region_statistics] : _region_statistics) {
+                region_statistics->ClearFileConfigsCache(file_id);
+            }
         }
 
         std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
@@ -688,8 +699,10 @@ void RegionHandler::ClearRegionCache(int region_id) {
         }
     }
 
-    if (_region_statistics.find(region_id) != _region_statistics.end()) {
-        _region_statistics[region_id]->ClearCache();
+    std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+    auto region_statistics = _region_statistics.find(region_id);
+    if (region_statistics != _region_statistics.end()) {
+        region_statistics->second->ClearCache();
     }
 }
 
@@ -1924,13 +1937,20 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
         return false;
     }
 
-    if ((region_id > 0) && (_region_statistics.find(region_id) == _region_statistics.end())) {
+    // Copy the map of pointers: the region or file may be removed during the calculation.
+    std::unordered_map<int, std::shared_ptr<RegionStatistics>> region_statistics_map;
+    {
+        std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+        region_statistics_map = _region_statistics;
+    }
+
+    if ((region_id > 0) && (region_statistics_map.find(region_id) == region_statistics_map.end())) {
         return false;
     }
 
     bool success(false);
 
-    for (const auto& [stats_region_id, region_statistics] : _region_statistics) {
+    for (const auto& [stats_region_id, region_statistics] : region_statistics_map) {
         if ((region_id > 0) && (stats_region_id != region_id)) {
             continue;
         }
@@ -1941,6 +1961,9 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
         }
 
         auto region = GetRegion(stats_region_id);
+        if (!region) {
+            continue; // region was removed
+        }
 
         for (int stats_file_id : config_file_ids) {
             // Get statistics for specific region id and file id
@@ -1949,6 +1972,12 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
             }
 
             auto frame = _frames.at(stats_file_id);
+            // Closing the file or removing the region waits for the calculation, as for spectral profiles.
+            std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+            std::shared_lock region_lock(region->GetActiveTaskMutex());
+            if (!frame->IsConnected() || !region->IsConnected()) {
+                continue;
+            }
 
             std::vector<CARTA::SetStatsRequirements_StatsConfig> stats_configs;
             if (!region_statistics->GetConfigurations(stats_file_id, stats_configs)) {
@@ -1968,7 +1997,7 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 auto is_region_unchanged = [&region, &region_state] { return region->GetRegionState() == region_state; };
 
                 // Get StokesRegion
-                int z(_frames.at(stats_file_id)->CurrentZ());
+                int z(frame->CurrentZ());
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
                 auto lc_region = region->GetLCRegion(

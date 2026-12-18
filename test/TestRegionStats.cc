@@ -9,14 +9,18 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/TempImage.h>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <future>
 #include <thread>
 
 #include "CommonTestUtilities.h"
 #include "ExpectedStatistics.h"
 #include "ImageData/FileLoader.h"
 #include "ImageStats/StatsCalculator.h"
+#include "ReadHookImage.h"
 #include "Region/Region.h"
 #include "Region/RegionAnalysis/RegionStatistics.h"
 #include "Region/RegionHandler.h"
@@ -249,22 +253,125 @@ TEST_F(RegionStatsTest, TestRapidStatisticsRequestsCalculateOnlyLatestRequiremen
     EXPECT_EQ(frame->_image_stats.begin()->second.size(), 5);
 }
 
-TEST_F(RegionStatsTest, TestCloseFileDuringImageStatistics) {
-    // A channel change queues the image statistics; closing the file waits for them instead of destroying the frame under them.
-    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(Hdf5Images() / "3000x2000_nans.hdf5"), "0");
-    StatsQueueSession session(frame);
-    CARTA::SetStatsRequirements_StatsConfig config;
-    config.add_stats_types(CARTA::StatsType::Median);
-    ASSERT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {config}));
-    frame.reset();
+// Session with a file of 1000x1000 pixels whose first pixel read after Start() blocks for 100 ms, and tells the test when it starts.
+class CloseDuringStatsTest : public RegionStatsTest {
+public:
+    void SetUp() override {
+        _image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 1000, 1000, 1));
+        casacore::Array<float> pixels(_image->shape());
+        indgen(pixels);
+        _image->put(pixels);
+        _session = std::make_unique<StatsQueueSession>(std::make_shared<Frame>(0, FileLoader::GetLoader(_image, "read-hook-test"), "0"));
+    }
 
-    session.QueueRegionStatsData(0, IMAGE_REGION_ID);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    session.DeleteFrame(0);
-    // Closing waited for the calculation: nothing is sent for the file after it is closed.
-    const auto sent_before_close = session._out_msgs.size();
-    ASSERT_TRUE(session.WaitForStatsTask());
-    EXPECT_EQ(session._out_msgs.size(), sent_before_close);
+    // Call before the calculation is queued; returns once it is reading pixels.
+    void Start() {
+        _image->SetReadHook([this](const casacore::Slicer&) {
+            if (!_reading.exchange(true)) {
+                _reading_promise.set_value();
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+        });
+    }
+    void WaitUntilReading() {
+        ASSERT_EQ(_reading_promise.get_future().wait_for(std::chrono::seconds(30)), std::future_status::ready);
+    }
+
+    // Closing or removing waited for the calculation: nothing is sent after it returns.
+    void ExpectNothingSentAfter(const std::function<void()>& close) {
+        close();
+        const auto sent_at_close = _session->_out_msgs.size();
+        ASSERT_TRUE(_session->WaitForStatsTask());
+        EXPECT_EQ(_session->_out_msgs.size(), sent_at_close);
+    }
+
+    int SetRegion() {
+        CARTA::SetRegion set_region;
+        set_region.set_file_id(0);
+        set_region.set_region_id(-1);
+        auto region_info = set_region.mutable_region_info();
+        region_info->set_region_type(CARTA::RegionType::RECTANGLE);
+        *region_info->add_control_points() = Message::Point(500, 500);
+        *region_info->add_control_points() = Message::Point(900, 900);
+        EXPECT_TRUE(_session->OnSetRegion(set_region, 0, true));
+        return 1;
+    }
+
+    CARTA::SetStatsRequirements MedianRequirements(int region_id) {
+        CARTA::SetStatsRequirements request;
+        request.set_file_id(0);
+        request.set_region_id(region_id);
+        auto config = request.add_stats_configs();
+        config->set_coordinate("z");
+        config->add_stats_types(CARTA::StatsType::Median);
+        return request;
+    }
+
+protected:
+    std::shared_ptr<ReadHookImage> _image;
+    std::unique_ptr<StatsQueueSession> _session;
+    std::atomic<bool> _reading = false;
+    std::promise<void> _reading_promise;
+};
+
+TEST_F(CloseDuringStatsTest, CloseFileDuringImageStatistics) {
+    // The stats task calculates image statistics outside _frame_mutex; closing the file waits for them.
+    Start();
+    _session->QueueStatsRequirements(MedianRequirements(IMAGE_REGION_ID));
+    WaitUntilReading();
+    ExpectNothingSentAfter([&] { _session->DeleteFrame(0); });
+}
+
+TEST_F(CloseDuringStatsTest, CloseAllFilesDuringRegionStatistics) {
+    int region_id = SetRegion();
+    Start();
+    _session->QueueStatsRequirements(MedianRequirements(region_id));
+    WaitUntilReading();
+    ExpectNothingSentAfter([&] { _session->DeleteFrame(ALL_FILES); });
+}
+
+TEST_F(CloseDuringStatsTest, RemoveRegionDuringRegionStatistics) {
+    int region_id = SetRegion();
+    Start();
+    _session->QueueStatsRequirements(MedianRequirements(region_id));
+    WaitUntilReading();
+    CARTA::RemoveRegion remove_region;
+    remove_region.set_region_id(region_id);
+    ExpectNothingSentAfter([&] { _session->OnRemoveRegion(remove_region); });
+}
+
+TEST_F(RegionStatsTest, TestRegionMovedDuringStatisticsIsCalculatedAgain) {
+    // Move the region through RegionHandler while its statistics are read: the next request calculates the new position.
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 20, 20, 1));
+    casacore::Array<float> pixels(image->shape());
+    indgen(pixels); // pixel value x + 20 y
+    image->put(pixels);
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(image, "read-hook-test"), "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 3, 3, 3, 3, 0}, frame->CoordinateSystem(), false));
+    CARTA::SetStatsRequirements_StatsConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::StatsType::Mean);
+    ASSERT_TRUE(handler.SetStatsRequirements(region_id, 0, frame, {config}));
+
+    bool moved(false);
+    image->SetReadHook([&](const casacore::Slicer&) {
+        if (!moved) {
+            moved = true;
+            ASSERT_TRUE(SetRegion(handler, 0, region_id, {10, 10, 10, 13, 13, 13, 13, 10}, frame->CoordinateSystem(), false));
+        }
+    });
+    CARTA::RegionStatsData data;
+    auto receive = [&data](CARTA::RegionStatsData response) { data = response; };
+    ASSERT_TRUE(handler.FillRegionStatsData(receive, region_id, 0));
+    ASSERT_TRUE(moved);
+    ASSERT_EQ(data.statistics_size(), 1);
+    EXPECT_DOUBLE_EQ(data.statistics(0).value(), 1.5 + 20 * 1.5); // the old position, calculated before the move
+
+    ASSERT_TRUE(handler.FillRegionStatsData(receive, region_id, 0));
+    ASSERT_EQ(data.statistics_size(), 1);
+    EXPECT_DOUBLE_EQ(data.statistics(0).value(), 11.5 + 20 * 11.5);
 }
 
 TEST_F(RegionStatsTest, TestRegionStatisticsNotCachedWhenRegionChanged) {
