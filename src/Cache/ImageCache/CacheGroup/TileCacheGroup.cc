@@ -41,7 +41,12 @@ bool TileCacheGroup::SetChannel(int z_index, int stokes_index) {
     if (NeedsFullChannel(stokes_index)) {
         return _full_channel_cache.SetChannel(z_index, stokes_index);
     }
-    _full_channel_cache.Reset();
+    // Keep a channel that an image histogram read, until the channel changes. Drop the channel map's channel first,
+    // so that HasChannel is about the main cache.
+    _full_channel_cache.DisableChannelMap();
+    if (!_full_channel_cache.HasChannel(z_index, stokes_index)) {
+        _full_channel_cache.Reset();
+    }
     return true;
 }
 

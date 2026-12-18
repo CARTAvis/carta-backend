@@ -1117,6 +1117,11 @@ TEST_F(ImageCacheTest, ImageHistogramKeepsChannelUntilItChanges) {
     ASSERT_TRUE(request(10));
     std::weak_ptr<float[]> data = frame->GetChannel(0, 0);
     EXPECT_TRUE(frame->IsCached(0, 0));
+    // Selecting the same channel again keeps it
+    std::string message;
+    EXPECT_FALSE(frame->SetImageChannels(0, 0, message));
+    EXPECT_TRUE(message.empty());
+    EXPECT_TRUE(frame->IsCached(0, 0));
     ASSERT_TRUE(request(20));
     EXPECT_FALSE(data.expired()); // not read again
 
