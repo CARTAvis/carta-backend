@@ -119,9 +119,11 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
 }
 
 bool Ds9Importer::HasRingCount(const std::string& file_line) {
-    // The region definition ends at the # that starts its properties. An annotation line starts with "# " itself.
+    // The region definition ends at the closing parenthesis of its parameters, or else at the # that starts its properties. An
+    // annotation line starts with "# " itself, and its properties follow the parameters without another #.
     size_t start = (!file_line.empty() && file_line[0] == '#') ? 1 : 0;
-    std::string definition = file_line.substr(start, file_line.find('#', start) - start);
+    size_t end = std::min(file_line.find(')', start), file_line.find('#', start));
+    std::string definition = file_line.substr(start, end == std::string::npos ? std::string::npos : end - start);
     static const std::regex ring_count("(^|[\\s,(])n\\s*=", std::regex::icase);
     return std::regex_search(definition, ring_count);
 }

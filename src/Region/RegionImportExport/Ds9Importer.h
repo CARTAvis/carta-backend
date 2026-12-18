@@ -41,7 +41,8 @@ private:
     /**
      * @brief Check whether a region line asks for several annulus rings with n=.
      * @param file_line Line of region file to check
-     * @return Whether its region definition, before the # that starts its properties, has n= in any case
+     * @return Whether its region definition, up to the closing parenthesis of its parameters or the # that starts its
+     * properties, has n= in any case
      */
     bool HasRingCount(const std::string& file_line);
 

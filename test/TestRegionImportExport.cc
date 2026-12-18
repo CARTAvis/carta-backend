@@ -1285,7 +1285,10 @@ TEST_F(RegionImportExportTest, TestDs9RingCountInALabelIsNotRead) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     auto frame = std::make_shared<Frame>(0, loader, "0");
     for (const std::string line : {"ellipse(20,20,8,4) # text={ring n=3}", "ellipse(20,20,8,4) # color=red text={ring n=3}",
-             "annulus(20,20,2,8) # text={ring n=3}", "ellipse(20,20,4,2,8,4) # text={ring n=3}"}) {
+             "annulus(20,20,2,8) # text={ring n=3}", "ellipse(20,20,4,2,8,4) # text={ring n=3}",
+             // An annotation's properties follow its parameters without another #.
+             "# annulus(5,5,1,3) text={ring n=3}", "# annulus(6, 6, 1, 3) color=red width=2 text={core n=3}",
+             "# annulus(6, 6, 1, 3) color=000000 width=2 text={core n=3}", "# ellipse(5,5,2,1,4,2) text={ring n=3}"}) {
         SCOPED_TRACE(line);
         carta::RegionHandler handler;
         CARTA::ImportRegionAck ack;
