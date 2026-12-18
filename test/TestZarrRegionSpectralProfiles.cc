@@ -58,6 +58,11 @@ public:
         return !after_cursor_read || after_cursor_read(progress);
     }
 
+    // The number of regions whose profiles the loader keeps
+    std::size_t Paces() {
+        return _region_spectral_paces.Count();
+    }
+
     std::function<void()> after_read;
     std::function<bool(const SpectralReadProgress&)> after_cursor_read;
 };
@@ -212,4 +217,22 @@ TEST_F(ZarrRegionSpectralProfilesTest, ASlowPointReadSendsPartialProfiles) {
     EXPECT_TRUE(std::isnan(partial_pixels[1])) << partial_pixels[1];
     EXPECT_TRUE(std::isnan(partial_nans[1])) << partial_nans[1];
     EXPECT_TRUE(std::isnan(partial_mean[1])) << partial_mean[1];
+}
+
+// The loader frees the profiles of a removed region, and of all regions
+TEST_F(ZarrRegionSpectralProfilesTest, RemovingARegionFreesItsProfiles) {
+    std::vector<int> regions;
+    for (int i = 0; i < 3; ++i) {
+        const int region_id = AddRegion(CARTA::RECTANGLE, {Message::Point(2, 2), Message::Point(3, 3)});
+        ASSERT_TRUE(Require(region_id, {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity}));
+        const auto messages = Fill(region_id);
+        ASSERT_FALSE(messages.empty());
+        EXPECT_EQ(messages.back().progress(), 1.0f);
+        regions.push_back(region_id);
+    }
+    EXPECT_EQ(_loader->Paces(), 3);
+    _handler.RemoveRegion(regions[0]);
+    EXPECT_EQ(_loader->Paces(), 2);
+    _handler.RemoveRegion(ALL_REGIONS);
+    EXPECT_EQ(_loader->Paces(), 0);
 }

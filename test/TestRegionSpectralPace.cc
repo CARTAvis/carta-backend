@@ -143,8 +143,21 @@ TEST(RegionSpectralPaceTest, AdvanceKeepsThePlaceOfAStoppedRead) {
 
 TEST(RegionSpectralPaceTest, EachRegionHasItsOwnPace) {
     RegionSpectralPaces paces;
-    auto& one = paces.Of(1);
-    auto& two = paces.Of(2);
-    EXPECT_NE(&one, &two);
-    EXPECT_EQ(&one, &paces.Of(1));
+    auto one = paces.Of(1);
+    auto two = paces.Of(2);
+    EXPECT_NE(one, two);
+    EXPECT_EQ(one, paces.Of(1));
+}
+
+// A read that has the pace of a removed region keeps it. The region's next read starts a new pace.
+TEST(RegionSpectralPaceTest, ARemovedPaceStaysWithItsRead) {
+    RegionSpectralPaces paces;
+    auto one = paces.Of(1);
+    paces.Of(2);
+    paces.Remove(1);
+    EXPECT_EQ(paces.Count(), 1);
+    EXPECT_EQ(one.use_count(), 1);
+    EXPECT_NE(paces.Of(1), one);
+    paces.Remove(ALL_REGIONS);
+    EXPECT_EQ(paces.Count(), 0);
 }

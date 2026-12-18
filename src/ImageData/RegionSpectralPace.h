@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -100,13 +101,17 @@ struct RegionSpectralPace {
 // The pace of each region of an image, by region id
 class RegionSpectralPaces {
 public:
-    // Finds or adds the pace of a region. A pace is never erased, so the reference stays valid.
-    RegionSpectralPace& Of(int region_id);
+    // Finds or adds the pace of a region
+    std::shared_ptr<RegionSpectralPace> Of(int region_id);
+    // Removes the pace of a region, or of all regions for ALL_REGIONS. A read that has the pace keeps it until it ends.
+    void Remove(int region_id);
+    // The number of regions with a pace
+    std::size_t Count();
 
 private:
-    // Held only while finding or adding a pace
+    // Held only while finding, adding or removing a pace
     std::mutex _mutex;
-    std::map<int, RegionSpectralPace> _paces;
+    std::map<int, std::shared_ptr<RegionSpectralPace>> _paces;
 };
 
 } // namespace carta

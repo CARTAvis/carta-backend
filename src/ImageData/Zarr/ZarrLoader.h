@@ -38,6 +38,7 @@ public:
     bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
         const casacore::IPosition& origin, std::mutex& image_mutex, std::map<CARTA::StatsType, std::vector<double>>& results,
         float& progress, const SpectralReadWanted& still_wanted) override;
+    void RemoveRegionSpectralData(int region_id) override;
 
 protected:
     void AllocateImage(const std::string& hdu) override;
@@ -48,10 +49,10 @@ protected:
     // Both are protected, so that a test can change them.
     std::chrono::milliseconds _region_spectral_time{TARGET_PARTIAL_REGION_TIME};
     std::uint32_t _region_spectral_channels_per_emit = 0;
+    // How far the profile of each region has got. It is protected, so that a test can count the paces.
+    RegionSpectralPaces _region_spectral_paces;
 
 private:
-    // How far the profile of each region has got
-    RegionSpectralPaces _region_spectral_paces;
     ZarrUse _use;
 };
 

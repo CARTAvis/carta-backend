@@ -153,7 +153,9 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // An image can have a beam for each channel and stokes
     const auto& flux_factors = ChannelFluxDensityFactors(stokes);
 
-    auto& pace = _region_spectral_paces.Of(region_id);
+    // Holding the pace keeps it while this call reads, if the region is removed meanwhile
+    auto pace_holder = _region_spectral_paces.Of(region_id);
+    auto& pace = *pace_holder;
     std::scoped_lock lock(pace.mutex);
     auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 
@@ -222,6 +224,10 @@ bool ZarrLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     results = state.stats;
     progress = pace.End(state, channels);
     return true;
+}
+
+void ZarrLoader::RemoveRegionSpectralData(int region_id) {
+    _region_spectral_paces.Remove(region_id);
 }
 
 } // namespace carta
