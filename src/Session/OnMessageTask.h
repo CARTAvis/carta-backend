@@ -99,11 +99,12 @@ public:
     SpectralProfileTask(Session* session, int file_id, int region_id) : OnMessageTask(session), _file_id(file_id), _region_id(region_id) {}
 };
 
-class StatsRequirementsTask : public OnMessageTask {
+/** @brief Applies the queued statistics requirements and sends the queued statistics of a session. */
+class StatsTask : public OnMessageTask {
     void execute() override;
 
 public:
-    explicit StatsRequirementsTask(Session* session) : OnMessageTask(session) {}
+    explicit StatsTask(Session* session) : OnMessageTask(session) {}
 };
 
 class PvPreviewUpdateTask : public OnMessageTask {

@@ -9,6 +9,7 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/TempImage.h>
+#include <chrono>
 #include <cmath>
 #include <thread>
 
@@ -17,6 +18,7 @@
 #include "ImageData/FileLoader.h"
 #include "ImageStats/StatsCalculator.h"
 #include "Region/Region.h"
+#include "Region/RegionAnalysis/RegionStatistics.h"
 #include "Region/RegionHandler.h"
 #include "Session/Session.h"
 #include "src/Frame/Frame.h"
@@ -34,7 +36,39 @@ public:
     StatsQueueSession(std::shared_ptr<Frame> frame) : Session(nullptr, nullptr, 0, "", nullptr) {
         _frames[0] = frame;
     }
+    ~StatsQueueSession() {
+        WaitForStatsTask();
+    }
+
+    // Queue messages as they would arrive while the stats task is busy, so that one task finds them all.
+    void QueueWhileBusy(const std::vector<CARTA::SetStatsRequirements>& messages) {
+        std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+        _queued_stats_requirements.insert(_queued_stats_requirements.end(), messages.begin(), messages.end());
+        ScheduleStatsTask();
+    }
+
+    bool WaitForStatsTask() {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+        while (std::chrono::steady_clock::now() < deadline) {
+            {
+                std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+                // The task holds a reference to the session until it is deleted.
+                if (!_is_stats_task_queued && GetRefCount() == 0) {
+                    return true;
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return false;
+    }
+
     using Session::_out_msgs;
+};
+
+class RegionStatisticsCache : public RegionStatistics {
+public:
+    using RegionStatistics::_cache;
+    using RegionStatistics::RegionStatistics;
 };
 
 class RegionStatsTest : public ::testing::Test {
@@ -179,39 +213,63 @@ TEST_F(RegionStatsTest, TestRegionStatisticsAfterBasicRequest) {
     CheckRobustStatistics(data, FitsDataReader(path).ReadRegion({1, 1, 0}, {5, 5, 1}));
 }
 
-TEST_F(RegionStatsTest, TestRapidStatisticsRequestsProcessedInArrivalOrder) {
-    auto loader = FileLoader::GetLoader(FitsImages() / "noise_3d.fits");
-    auto frame = std::make_shared<StatsCacheFrame>(0, loader, "0");
+TEST_F(RegionStatsTest, TestRapidStatisticsRequestsCalculateOnlyLatestRequirements) {
+    // Selecting five statistics one by one sends five requirement messages. Those that wait for the stats task are applied in order,
+    // and the image statistics are calculated once, for the latest requirements.
+    auto path = FitsImages() / "noise_3d.fits";
+    auto frame = std::make_shared<StatsCacheFrame>(0, FileLoader::GetLoader(path), "0");
     StatsQueueSession session(frame);
     CARTA::SetStatsRequirements request;
     request.set_file_id(0);
     request.set_region_id(IMAGE_REGION_ID);
     auto config = request.add_stats_configs();
+    std::vector<CARTA::SetStatsRequirements> messages;
     for (auto type : {CARTA::StatsType::Median, CARTA::StatsType::Q1, CARTA::StatsType::Q3, CARTA::StatsType::Quartile,
              CARTA::StatsType::MedAbsDevMed}) {
         config->add_stats_types(type);
-        session.QueueStatsRequirements(request);
+        messages.push_back(request);
     }
-    std::vector<std::thread> workers;
-    for (int i = 0; i < 5; ++i) {
-        workers.emplace_back([&session]() { session.ExecuteStatsRequirements(); });
-    }
-    for (auto& worker : workers) {
-        worker.join();
-    }
-    ASSERT_EQ(session._out_msgs.size(), 5);
-    for (int count = 1; count <= 5; ++count) {
-        std::pair<std::vector<char>, bool> encoded;
-        ASSERT_TRUE(session._out_msgs.try_pop(encoded));
-        const auto& bytes = encoded.first;
-        auto response = Message::DecodeMessage<CARTA::RegionStatsData>(std::string_view(bytes.data(), bytes.size()));
-        ASSERT_EQ(response.statistics_size(), count);
-        for (const auto& statistic : response.statistics()) {
-            EXPECT_TRUE(std::isfinite(statistic.value()));
-        }
+    session.QueueWhileBusy(messages);
+    ASSERT_TRUE(session.WaitForStatsTask());
+
+    ASSERT_EQ(session._out_msgs.size(), 1);
+    std::pair<std::vector<char>, bool> encoded;
+    ASSERT_TRUE(session._out_msgs.try_pop(encoded));
+    const auto& bytes = encoded.first;
+    auto response = Message::DecodeMessage<CARTA::RegionStatsData>(std::string_view(bytes.data(), bytes.size()));
+    ASSERT_EQ(response.statistics_size(), 5);
+    auto expected = ExpectedStatistics(FitsDataReader(path).ReadRegion({0, 0, 0}, {frame->Width(), frame->Height(), 1}));
+    for (int i = 0; i < response.statistics_size(); ++i) {
+        EXPECT_EQ(response.statistics(i).stats_type(), config->stats_types(i));
+        EXPECT_NEAR(response.statistics(i).value(), expected.at(response.statistics(i).stats_type()), 1e-7);
     }
     ASSERT_EQ(frame->_image_stats.size(), 1);
     EXPECT_EQ(frame->_image_stats.begin()->second.size(), 5);
+}
+
+TEST_F(RegionStatsTest, TestRegionStatisticsNotCachedWhenRegionChanged) {
+    auto path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(path), "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+    auto region = handler.GetRegion(region_id);
+    StokesSource stokes_source(0, AxisRange(0));
+    auto lc_region = region->GetLCRegion(0, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+    ASSERT_TRUE(lc_region);
+    casacore::ImageRegion image_region(*lc_region);
+    StokesRegion stokes_region(stokes_source, image_region);
+
+    auto request = SetStatsRequirements(0, region_id);
+    RegionStatisticsCache region_statistics(region_id, 0, {request.stats_configs(0)});
+    CARTA::RegionStatsData data;
+    // The region moved while its statistics were calculated: the result is sent but not cached for the moved region.
+    ASSERT_TRUE(region_statistics.GetRegionStatsData(0, frame, request.stats_configs(0), stokes_region, data, [] { return false; }));
+    EXPECT_EQ(data.statistics_size(), request.stats_configs(0).stats_types_size());
+    EXPECT_TRUE(region_statistics._cache.empty());
+
+    ASSERT_TRUE(region_statistics.GetRegionStatsData(0, frame, request.stats_configs(0), stokes_region, data));
+    EXPECT_EQ(region_statistics._cache.size(), 1);
 }
 
 TEST_F(RegionStatsTest, TestQuantilesPerChannelIgnoreInvalidPixels) {

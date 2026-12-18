@@ -76,10 +76,14 @@ public:
     void OnSetHistogramRequirements(const CARTA::SetHistogramRequirements& message, uint32_t request_id);
     void OnSetSpectralRequirements(const CARTA::SetSpectralRequirements& message);
     void OnSetStatsRequirements(const CARTA::SetStatsRequirements& message);
-    /** @brief Queue statistics requirements in websocket arrival order. */
+    /** @brief Queue statistics requirements, in websocket arrival order, for the stats task of this session. */
     void QueueStatsRequirements(const CARTA::SetStatsRequirements& message);
-    /** @brief Process the next statistics request after the previous calculation finishes. */
-    void ExecuteStatsRequirements();
+    /**
+     * @brief Apply the queued statistics requirements and send the queued statistics, until the queue is empty.
+     * Only one stats task of a session runs at a time. It applies every queued requirement in order, then calculates each
+     * region's statistics once, for its latest requirements.
+     */
+    void ExecuteStatsTasks();
     void OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent = false);
     void OnRegionListRequest(const CARTA::RegionListRequest& request, uint32_t request_id);
     void OnRegionFileInfoRequest(const CARTA::RegionFileInfoRequest& request, uint32_t request_id);
@@ -259,6 +263,12 @@ protected:
     bool SendSpatialProfileData(int file_id, int region_id);
     bool SendRegionHistogramData(int file_id, int region_id, bool channel_changed = false);
     bool SendRegionStatsData(int file_id, int region_id);
+    /** @brief Queue sending the statistics of a region for the stats task, instead of calculating them on this thread. */
+    void QueueRegionStatsData(int file_id, int region_id);
+    /** @brief Set statistics requirements without calculating them. @return Whether the requirements were set. */
+    bool SetStatsRequirements(const CARTA::SetStatsRequirements& message);
+    /** @brief Queue a stats task unless one is queued or running. Call with _stats_queue_mutex held. */
+    void ScheduleStatsTask();
 
     void UpdateImageData(int file_id, bool send_image_histogram, bool z_changed, bool stokes_changed);
     void UpdateRegionData(int file_id, int region_id, bool z_changed, bool stokes_changed);
@@ -292,9 +302,12 @@ protected:
     int _last_file_id;
     std::mutex _frame_mutex;
 
-    // Serialize statistics requirement updates and calculations, including channel/region updates.
-    std::recursive_mutex _stats_mutex;
-    concurrent_queue<CARTA::SetStatsRequirements> _stats_requirements;
+    // Statistics work of this session. One stats task at a time applies the queued requirements and calculates the queued statistics,
+    // so that the shared event threads never wait for a statistics calculation.
+    std::mutex _stats_queue_mutex;
+    std::vector<CARTA::SetStatsRequirements> _queued_stats_requirements;
+    std::vector<std::pair<int, int>> _queued_stats_data; // file id, region id
+    bool _is_stats_task_queued = false;
 
     // Suffix for opening multiple remote files
     int _remote_file_index;

@@ -9,6 +9,8 @@
 #ifndef CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 #define CARTA_SRC_REGION_REGIONANALYSIS_REGIONSTATISTICS_H_
 
+#include <functional>
+#include <mutex>
 #include <vector>
 
 #include "Cache/RequirementsCache.h"
@@ -58,10 +60,13 @@ public:
      * @param[in] config Statistics configuration
      * @param[in] stokes_region Struct holding image region and struct describing stokes and z range
      * @param[in, out] stats_data_message Region stats data message
+     * @param[in] is_region_unchanged Whether the region is still the one that stokes_region was made from. Results for a region that
+     * changed during the calculation are sent but not cached, so that the request for the new region does not get them.
      * @return Whether statistics were added
      */
-    bool GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-        StokesRegion& stokes_region, CARTA::RegionStatsData& stats_data_message);
+    bool GetRegionStatsData(
+        int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config, StokesRegion& stokes_region,
+        CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged = [] { return true; });
 
     /** @brief Clear cache when region changes. */
     void ClearCache();
@@ -69,7 +74,7 @@ public:
     /** @brief Clear configurations and cache for file id. */
     void ClearFileConfigsCache(int file_id);
 
-private:
+protected:
     /**
      * @brief Add statistics from cache if it exists.
      * @param[in] cache_id CacheId struct
@@ -88,6 +93,9 @@ private:
 
     /** @brief Cache to hold calculations. */
     std::unordered_map<CacheId, StatsCache> _cache;
+
+    /** @brief Guards _cache, so that clearing it when the region changes and writing a result are not interleaved. */
+    std::mutex _cache_mutex;
 };
 
 } // namespace carta

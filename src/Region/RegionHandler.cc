@@ -1957,6 +1957,10 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                     continue; // invalid image/computed Stokes
                 }
 
+                // Record the region before its LCRegion, to know whether it changes during the calculation.
+                auto region_state = region->GetRegionState();
+                auto is_region_unchanged = [&region, &region_state] { return region->GetRegionState() == region_state; };
+
                 // Get StokesRegion
                 int z(_frames.at(stats_file_id)->CurrentZ());
                 AxisRange z_range(z);
@@ -1969,7 +1973,8 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 StokesRegion stokes_region(stokes_source, image_region);
                 CARTA::RegionStatsData stats_data_message;
 
-                if (region_statistics->GetRegionStatsData(stats_file_id, frame, stats_config, stokes_region, stats_data_message)) {
+                if (region_statistics->GetRegionStatsData(
+                        stats_file_id, frame, stats_config, stokes_region, stats_data_message, is_region_unchanged)) {
                     cb(stats_data_message);
                     success = true;
                 }

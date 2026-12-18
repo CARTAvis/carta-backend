@@ -64,8 +64,8 @@ void SpectralProfileTask::execute() {
     _session->SendSpectralProfileData(_file_id, _region_id);
 }
 
-void StatsRequirementsTask::execute() {
-    _session->ExecuteStatsRequirements();
+void StatsTask::execute() {
+    _session->ExecuteStatsTasks();
 }
 
 void PvPreviewUpdateTask::execute() {
