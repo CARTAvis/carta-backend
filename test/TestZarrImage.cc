@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -77,13 +78,19 @@ std::filesystem::path EditedFixture(const std::string& name, const std::function
     return copy;
 }
 
-// The computed entry `name` of the file info of `store`'s SKY image
-CARTA::HeaderEntry ComputedEntry(const std::filesystem::path& store, const std::string& name) {
+// The extended file info of `store`'s SKY image
+CARTA::FileInfoExtended ExtendedInfo(const std::filesystem::path& store) {
     ZarrStores::Instance().Clear();
     auto loader = FileLoader::GetLoader(store.string());
     CARTA::FileInfoExtended extended_info;
     std::string message;
     EXPECT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, store.filename().string(), "SKY", message)) << message;
+    return extended_info;
+}
+
+// The computed entry `name` of the file info of `store`'s SKY image
+CARTA::HeaderEntry ComputedEntry(const std::filesystem::path& store, const std::string& name) {
+    const auto extended_info = ExtendedInfo(store);
     for (const auto& entry : extended_info.computed_entries()) {
         if (entry.name() == name) {
             return entry;
@@ -91,6 +98,21 @@ CARTA::HeaderEntry ComputedEntry(const std::filesystem::path& store, const std::
     }
     ADD_FAILURE() << "no computed entry " << name;
     return {};
+}
+
+// A copy of the pixel fixture with a velocity coordinate of `doppler_type`, next to the frequency
+std::filesystem::path VelocityFixture(const std::string& doppler_type) {
+    const auto copy = TestRoot() / "data" / "generated" / (doppler_type + ".zarr");
+    std::filesystem::remove_all(copy);
+    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
+    std::filesystem::copy(copy / "frequency", copy / "velocity", std::filesystem::copy_options::recursive);
+    const auto metadata = copy / "velocity" / "zarr.json";
+    std::stringstream text;
+    text << std::ifstream(metadata).rdbuf();
+    auto velocity = nlohmann::json::parse(text.str());
+    velocity["attributes"] = {{"type", "doppler"}, {"units", "m/s"}, {"doppler_type", doppler_type}};
+    std::ofstream(metadata, std::ios::trunc) << velocity.dump();
+    return copy;
 }
 
 std::vector<std::string> ListedImages(const std::filesystem::path& store) {
@@ -362,18 +384,7 @@ TEST_F(ZarrImageTest, AHeliocentricImageOpensInTheBarycentricFrame) {
 // The velocity range of an image with optical velocities uses the optical formula, as its velocity
 // definition says
 TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
-    const auto copy = TestRoot() / "data" / "generated" / "optical.zarr";
-    std::filesystem::remove_all(copy);
-    std::filesystem::copy(kZarrFixture, copy, std::filesystem::copy_options::recursive);
-    // A velocity coordinate next to the frequency, which names the velocity definition
-    std::filesystem::copy(copy / "frequency", copy / "velocity", std::filesystem::copy_options::recursive);
-    const auto metadata = copy / "velocity" / "zarr.json";
-    std::stringstream text;
-    text << std::ifstream(metadata).rdbuf();
-    auto velocity = nlohmann::json::parse(text.str());
-    velocity["attributes"] = {{"type", "doppler"}, {"units", "m/s"}, {"doppler_type", "optical"}};
-    std::ofstream(metadata, std::ios::trunc) << velocity.dump();
-
+    const auto copy = VelocityFixture("optical");
     auto image = ImageThroughLoader(copy);
     ASSERT_NE(image, nullptr);
     auto spectral = image->coordinates().spectralCoordinate();
@@ -385,7 +396,35 @@ TEST_F(ZarrImageTest, AnOpticalVelocityRangeIsOptical) {
 
     EXPECT_EQ(ComputedEntry(copy, "Velocity definition").value(), "OPTICAL");
     EXPECT_EQ(ComputedEntry(copy, "Velocity range").value(), fmt::format("[{:.4f}, {:.4f}] (km/s)", first, last));
+
+    // The header's velocity cards are optical too. ALTRPIX is the first channel.
+    std::map<std::string, double> cards;
+    const auto extended_info = ExtendedInfo(copy);
+    for (const auto& entry : extended_info.header_entries()) {
+        cards[entry.name()] = entry.numeric_value();
+    }
+    ASSERT_EQ(cards.count("VELREF"), 1);
+    ASSERT_EQ(cards.count("ALTRVAL"), 1);
+    EXPECT_LT(cards["VELREF"], 256) << "VELREF above 256 is a radio velocity";
+    EXPECT_EQ(cards["ALTRPIX"], 1.0);
+    EXPECT_NEAR(cards["ALTRVAL"], first * 1000.0, 1e-6 * std::fabs(first * 1000.0));
     std::filesystem::remove_all(copy);
+}
+
+// RATIO and GAMMA are not velocities, so the file info has no velocity range. It keeps the frequency range.
+TEST_F(ZarrImageTest, RatioAndGammaHaveNoVelocityRange) {
+    for (const std::string doppler_type : {"ratio", "gamma"}) {
+        const auto copy = VelocityFixture(doppler_type);
+        std::set<std::string> names;
+        const auto extended_info = ExtendedInfo(copy);
+        for (const auto& entry : extended_info.computed_entries()) {
+            names.insert(entry.name());
+        }
+        EXPECT_EQ(names.count("Frequency range"), 1) << doppler_type;
+        EXPECT_EQ(names.count("Velocity range"), 0) << doppler_type;
+        EXPECT_EQ(names.count("Velocity"), 0) << doppler_type;
+        std::filesystem::remove_all(copy);
+    }
 }
 
 // XRADIO writes casacore's unset pointing center (0,0) from a CASA image, and the header shows none
