@@ -616,6 +616,9 @@ INSTANTIATE_TEST_SUITE_P(SpectralFrameCases, SpectralFrameTest,
                          SpectralFrameCase{"VELO-GAL", std::nullopt, "GALACTOC", "VELO", "GALACTOC", "Velocity range"},
                          // with an empty SPECSYS
                          SpectralFrameCase{"VELO-LSR", "", "LSRK", "VELO", "LSRK", "Velocity range"},
+                         // SPECSYS values that casacore does not match by prefix
+                         SpectralFrameCase{"VELO", "HELIOCEN", "HELIOCEN", "VELO", "", "Velocity range"},
+                         SpectralFrameCase{"VELO", "LOCALGRP", "LOCALGRP", "VELO", "", "Velocity range"},
                          // SPECSYS wins over the suffix
                          SpectralFrameCase{"VELO-HEL", "LSRK", "LSRK", "VELO", "", "Velocity range"}),
         testing::Values(".fits", ".fits.gz")),
