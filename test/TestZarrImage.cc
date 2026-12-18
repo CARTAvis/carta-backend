@@ -1245,6 +1245,32 @@ TEST_F(ZarrImageTest, RegionSpectralDataStopsOnceNotWantedAndGoesOnAfter) {
     }
 }
 
+// A call that is no longer wanted, such as one for the region before an edit, keeps the profile already read
+TEST_F(ZarrImageTest, AnUnwantedCallKeepsTheRegionsProfile) {
+    const auto mask = BoxMask([](int, int) { return true; });
+    const casacore::IPosition origin(2, 1, 1);
+    std::mutex image_mutex;
+    PausingZarrLoader loader(kZarrFixture.string());
+    loader.OpenFile("");
+    loader.ReadFor(std::chrono::hours(1));
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(loader.GetRegionSpectralData(14, AxisRange(0, kDepth - 1), 0, mask, origin, image_mutex, profile, progress, {}));
+    ASSERT_EQ(progress, 1.0f);
+
+    // The same region at another place, as before the edit
+    std::map<CARTA::StatsType, std::vector<double>> stale;
+    EXPECT_FALSE(loader.GetRegionSpectralData(
+        14, AxisRange(0, kDepth - 1), 0, mask, casacore::IPosition(2, 0, 0), image_mutex, stale, progress, [] { return false; }));
+
+    // A call that reads at most one channel finishes at once
+    loader.ReadFor(std::chrono::milliseconds(0));
+    std::map<CARTA::StatsType, std::vector<double>> again;
+    ASSERT_TRUE(loader.GetRegionSpectralData(14, AxisRange(0, kDepth - 1), 0, mask, origin, image_mutex, again, progress, {}));
+    EXPECT_EQ(progress, 1.0f);
+    EXPECT_EQ(again[CARTA::StatsType::Sum], profile[CARTA::StatsType::Sum]);
+}
+
 TEST_F(ZarrImageTest, RegionSpectralDataOfOneRegionDoesNotWaitForAnother) {
     const auto mask = BoxMask([](int, int) { return true; });
     const casacore::IPosition origin(2, 1, 1);

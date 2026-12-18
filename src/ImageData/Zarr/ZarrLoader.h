@@ -28,7 +28,7 @@ bool SpectrumKeepsItsChunks(
 
 class ZarrLoader : public FileLoader {
 public:
-    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::display);
+    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::DISPLAY);
 
     // Reads the spectrum of one pixel. Returns false for several pixels, for a pixel or stokes outside the image,
     // and for a failed or stopped read.

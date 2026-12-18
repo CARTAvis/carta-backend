@@ -47,7 +47,7 @@ private:
 // A Zarr loader whose cursor read follows a script from the test
 class ScriptedCursorLoader : public ZarrLoader {
 public:
-    enum class Script { read, refuse, cursor_moves, stokes_changes };
+    enum class Script { READ, REFUSE, CURSOR_MOVES, STOKES_CHANGES };
 
     ScriptedCursorLoader(const std::string& filename, Script script) : ZarrLoader(filename), _script(script) {}
 
@@ -55,15 +55,15 @@ public:
         std::mutex& image_mutex, const SpectralReadProgress& progress) override {
         ++cursor_reads;
         switch (_script) {
-            case Script::read:
+            case Script::READ:
                 return ZarrLoader::GetCursorSpectralData(data, stokes, cursor_x, count_x, cursor_y, count_y, image_mutex, progress);
-            case Script::refuse:
+            case Script::REFUSE:
                 return false;
-            case Script::cursor_moves:
+            case Script::CURSOR_MOVES:
                 frame->SetCursor(0, 0);
                 progress_answer = progress(0, 2);
                 return false;
-            case Script::stokes_changes: {
+            case Script::STOKES_CHANGES: {
                 std::string message;
                 frame->SetImageChannels(frame->CurrentZ(), 1, message);
                 // Count only the reads for the profile, not the read of the new plane
@@ -147,7 +147,7 @@ public:
 } // namespace
 
 TEST_F(CursorSpectralRoutesTest, TheLoadersReadIsTheProfile) {
-    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::read);
+    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::READ);
     EXPECT_TRUE(profile.filled);
     EXPECT_EQ(profile.cursor_reads, 1);
     EXPECT_EQ(profile.casacore_reads, 0);
@@ -155,7 +155,7 @@ TEST_F(CursorSpectralRoutesTest, TheLoadersReadIsTheProfile) {
 }
 
 TEST_F(CursorSpectralRoutesTest, AReadThatReturnsFalseIsLeftToTheFrame) {
-    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::refuse);
+    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::REFUSE);
     EXPECT_TRUE(profile.filled);
     EXPECT_GT(profile.casacore_reads, 0);
     EXPECT_EQ(FinalValues(profile), kSpectrum);
@@ -164,14 +164,14 @@ TEST_F(CursorSpectralRoutesTest, AReadThatReturnsFalseIsLeftToTheFrame) {
 // A profile of the current Stokes is not wanted once the current Stokes changes. Otherwise it would be sent
 // labelled with the new Stokes, but with the values of the old one.
 TEST_F(CursorSpectralRoutesTest, AReadOfAStokesNoLongerCurrentIsStopped) {
-    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::stokes_changes);
+    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::STOKES_CHANGES);
     EXPECT_FALSE(profile.progress_answer);
     EXPECT_EQ(profile.casacore_reads, 0);
     EXPECT_TRUE(profile.messages.empty());
 }
 
 TEST_F(CursorSpectralRoutesTest, AReadTheCursorLeftIsStopped) {
-    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::cursor_moves);
+    const auto profile = FillCursorProfile(ScriptedCursorLoader::Script::CURSOR_MOVES);
     EXPECT_FALSE(profile.progress_answer);
     EXPECT_FALSE(profile.filled);
     EXPECT_EQ(profile.casacore_reads, 0);
