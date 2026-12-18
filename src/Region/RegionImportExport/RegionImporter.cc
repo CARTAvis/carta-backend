@@ -135,9 +135,18 @@ void RegionImporter::ParseRegionParameters(
                     next = region_definition.find_first_of(_parser_delim, current);
                     properties[property_key] = region_definition.substr(current, next - current);
                 } else {
-                    std::string value = kvpair[1];
+                    // The value is all of the item after the first =, which may itself hold an =.
+                    std::string value = item.substr(item.find('=') + 1);
 
-                    if (!value.empty() && (value.front() == '"' || value.front() == '\'')) {
+                    if (!value.empty() && value.front() == '{' && value.find('}') == std::string::npos) {
+                        // A value in braces, such as a DS9 label, runs to its closing brace, across spaces and = signs. The
+                        // braces stay; the importer removes them.
+                        size_t closing_brace = region_definition.find('}', next);
+                        if (closing_brace != std::string::npos) {
+                            value += region_definition.substr(next, closing_brace - next + 1);
+                            next = closing_brace;
+                        }
+                    } else if (!value.empty() && (value.front() == '"' || value.front() == '\'')) {
                         if (!value.empty() && (value.back() == '"' || value.back() == '\'')) {
                             value.pop_back(); // remove closing quote
                         } else {

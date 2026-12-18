@@ -124,6 +124,10 @@ bool Ds9Importer::HasRingCount(const std::string& file_line) {
     size_t start = (!file_line.empty() && file_line[0] == '#') ? 1 : 0;
     size_t end = std::min(file_line.find(')', start), file_line.find('#', start));
     std::string definition = file_line.substr(start, end == std::string::npos ? std::string::npos : end - start);
+    // Without parentheses, as in DS9's space-separated form, properties are part of the definition. Leave out their
+    // values in braces or quotes, such as a label.
+    static const std::regex enclosed_text(R"(\{[^}]*(\}|$)|"[^"]*("|$)|'[^']*('|$))");
+    definition = std::regex_replace(definition, enclosed_text, " ");
     static const std::regex ring_count("(^|[\\s,(])n\\s*=", std::regex::icase);
     return std::regex_search(definition, ring_count);
 }

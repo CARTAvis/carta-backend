@@ -1288,7 +1288,9 @@ TEST_F(RegionImportExportTest, TestDs9RingCountInALabelIsNotRead) {
              "annulus(20,20,2,8) # text={ring n=3}", "ellipse(20,20,4,2,8,4) # text={ring n=3}",
              // An annotation's properties follow its parameters without another #.
              "# annulus(5,5,1,3) text={ring n=3}", "# annulus(6, 6, 1, 3) color=red width=2 text={core n=3}",
-             "# annulus(6, 6, 1, 3) color=000000 width=2 text={core n=3}", "# ellipse(5,5,2,1,4,2) text={ring n=3}"}) {
+             "# annulus(6, 6, 1, 3) color=000000 width=2 text={core n=3}", "# ellipse(5,5,2,1,4,2) text={ring n=3}",
+             // DS9's space-separated form has no parentheses to end the parameters.
+             "# ellipse 20 20 8 4 text={ring n=3}", "ellipse 20 20 8 4 # text='ring n=3'"}) {
         SCOPED_TRACE(line);
         carta::RegionHandler handler;
         CARTA::ImportRegionAck ack;
@@ -1297,6 +1299,29 @@ TEST_F(RegionImportExportTest, TestDs9RingCountInALabelIsNotRead) {
         EXPECT_EQ(ack.regions_size(), 1);
         EXPECT_THAT(ack.message(), testing::Not(testing::HasSubstr("n= are not supported")));
     }
+}
+
+// A label in braces is read whole, across spaces and = signs.
+TEST_F(RegionImportExportTest, TestDs9LabelWithSpacesAndEqualsSignsIsReadWhole) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const auto& [line, name] : std::vector<std::pair<std::string, std::string>>{{"circle(5,5,2) # text={ring n=3}", "ring n=3"},
+             {"circle(5,5,2) # color=red text={a=b c} width=2", "a=b c"}, {"# annulus(5,5,1,3) text={core n=3} color=red", "core n=3"},
+             {"circle(5,5,2) # text={ring}", "ring"}}) {
+        SCOPED_TRACE(line);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, ack);
+        ASSERT_EQ(ack.regions_size(), 1) << ack.message();
+        ASSERT_EQ(ack.region_styles_size(), 1);
+        EXPECT_EQ(ack.region_styles().begin()->second.name(), name);
+    }
+    // The properties after the label are still read.
+    carta::RegionHandler handler;
+    CARTA::ImportRegionAck ack;
+    handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\ncircle(5,5,2) # text={a b} color=red width=3\n", false, ack);
+    ASSERT_EQ(ack.region_styles_size(), 1);
+    EXPECT_EQ(ack.region_styles().begin()->second.line_width(), 3);
 }
 
 // A comment line that starts with "# annulus" is not an annulus annotation, which has its parameters in parentheses.
