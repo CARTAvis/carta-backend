@@ -59,27 +59,27 @@ public:
         casacore::IPosition end(start);
         end(0) = expr_shape(0) - 1;
         casacore::Slicer xslicer(start, end, casacore::Slicer::endIsLast);
-        casacore::Array<float> expr_xprofile;
-        expr_xprofile.resize(xslicer.length());
-        expr_loader->GetSlice(expr_xprofile, carta::StokesSlicer(StokesSource(), xslicer));
+        std::vector<float> expr_xprofile;
+        expr_xprofile.resize(xslicer.length().product());
+        expr_loader->GetSlice(carta::StokesSlicer(StokesSource(), xslicer), expr_xprofile.data());
 
         // Slicer for y spatial profile at x=0
         end = start;
         end(1) = expr_shape(1) - 1;
         casacore::Slicer yslicer(start, end, casacore::Slicer::endIsLast);
-        casacore::Array<float> expr_yprofile;
-        expr_yprofile.resize(yslicer.length());
-        expr_loader->GetSlice(expr_yprofile, carta::StokesSlicer(StokesSource(), yslicer));
+        std::vector<float> expr_yprofile;
+        expr_yprofile.resize(yslicer.length().product());
+        expr_loader->GetSlice(carta::StokesSlicer(StokesSource(), yslicer), expr_yprofile.data());
 
         // Tests
         ASSERT_EQ(expr_loader->GetImage()->imageType(), "ImageExpr");
         EXPECT_EQ(image_shape, expr_shape);
         // Compare image xprofile * 2 to expr xprofile
         for_each(image_xprofile.begin(), image_xprofile.end(), [](float& a) { a *= 2; });
-        CmpVectors<float>(image_xprofile, expr_xprofile.tovector());
+        CmpVectors<float>(image_xprofile, expr_xprofile);
         // Compare image yprofile * 2 to expr yprofile
         for_each(image_yprofile.begin(), image_yprofile.end(), [](float& a) { a *= 2; });
-        CmpVectors<float>(image_yprofile, expr_yprofile.tovector());
+        CmpVectors<float>(image_yprofile, expr_yprofile);
     }
 
     void SaveImageExpr(const fs::path file_path, const std::string& hdu) {
