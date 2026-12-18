@@ -105,7 +105,6 @@ private:
     bool HasSpectralRequirements(
         int region_id, int file_id, const std::string& coordinate, const std::vector<CARTA::StatsType>& required_stats);
     void UpdateNewSpectralRequirements(int region_id);
-    void RemovePvPreviews();
     void RemoveRegionRequirementsCache(int region_id);
     void RemoveFileRequirementsCache(int file_id);
     void ClearRegionCache(int region_id);

@@ -102,11 +102,6 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
 }
 
 void RegionHandler::RemoveRegion(int region_id) {
-    // Call destructor and erase from map
-    if (!RegionSet(region_id)) {
-        return;
-    }
-
     // Disconnect region(s)
     // Copy pointers first: a running task may need the region mutex to finish.
     // Record which call disconnected each region so only that call removes its requirements, caches, and map entry.
@@ -116,13 +111,22 @@ void RegionHandler::RemoveRegion(int region_id) {
         bool disconnected;
     };
     std::vector<DisconnectedRegion> regions;
-    std::unique_lock<std::mutex> region_lock(_region_mutex);
-    for (auto& region : _regions) {
-        if (region_id == ALL_REGIONS || region.first == region_id) {
-            regions.push_back({region.first, region.second, region.second->Disconnect()});
+    if (region_id == ALL_REGIONS) {
+        // Clear previews at the same time as disconnecting their regions. A new region can start a preview while we wait.
+        std::scoped_lock lock(_region_mutex, _pv_cut_mutex, _pv_cube_mutex);
+        _pv_preview_cuts.clear();
+        _pv_preview_cubes.clear();
+        for (auto& [id, region] : _regions) {
+            regions.push_back({id, region, region->Disconnect()});
         }
+    } else {
+        std::lock_guard<std::mutex> lock(_region_mutex);
+        auto it = _regions.find(region_id);
+        if (it == _regions.end() || !it->second->Disconnect()) {
+            return;
+        }
+        regions.push_back({region_id, it->second, true});
     }
-    region_lock.unlock();
     for (auto& entry : regions) {
         entry.region->WaitForTaskCancellation();
     }
@@ -144,12 +148,9 @@ void RegionHandler::RemoveRegion(int region_id) {
             frame->RemoveLoaderSpectralData(entry.id);
         }
     }
-    if (region_id == ALL_REGIONS) {
-        RemovePvPreviews();
-    }
 
     // Erase these region(s)
-    region_lock.lock();
+    std::lock_guard<std::mutex> region_lock(_region_mutex);
     for (auto& entry : regions) {
         if (!entry.disconnected) {
             continue;
@@ -595,81 +596,49 @@ bool RegionHandler::SetStatsRequirements(
     return true;
 }
 
-void RegionHandler::RemovePvPreviews() {
-    {
-        std::unique_lock pv_cut_lock(_pv_cut_mutex);
-        _pv_preview_cuts.clear();
-    }
-    {
-        std::unique_lock pv_cube_lock(_pv_cube_mutex);
-        _pv_preview_cubes.clear();
-    }
-}
-
 void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
-    // Clear requirements and cache for all regions or a specific region
-    if (region_id == ALL_REGIONS) {
-        {
-            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
-            _region_histograms.clear();
-            _region_statistics.clear();
-        }
+    // Remove region analysis for region_id
+    {
+        std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+        _region_histograms.erase(region_id);
+        _region_statistics.erase(region_id);
+    }
 
-        std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
-        _region_spatial_profiles.clear();
-        spatial_lock.unlock();
+    std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
+    if (_region_spatial_profiles.find(region_id) != _region_spatial_profiles.end()) {
+        _region_spatial_profiles.erase(region_id);
+    }
+    spatial_lock.unlock();
 
-        {
-            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
-            _spectral_req.clear();
-            _spectral_cache.clear();
-        }
-
-        RemovePvPreviews();
-    } else {
-        // Remove region analysis for region_id
-        {
-            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
-            _region_histograms.erase(region_id);
-            _region_statistics.erase(region_id);
-        }
-
-        std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
-        if (_region_spatial_profiles.find(region_id) != _region_spatial_profiles.end()) {
-            _region_spatial_profiles.erase(region_id);
-        }
-        spatial_lock.unlock();
-
-        // Remove spectral requirements and cache for region_id
-        {
-            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
-            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-                if ((*it).first.region_id == region_id) {
-                    it = _spectral_req.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-
-            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-                if ((*it).first.region_id == region_id) {
-                    it = _spectral_cache.erase(it);
-                } else {
-                    ++it;
-                }
+    // Remove spectral requirements and cache for region_id
+    {
+        std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_req.erase(it);
+            } else {
+                ++it;
             }
         }
 
-        // Remove PV preview cuts for region_id
-        if (region_id > 0) {
-            // Needed only for pv cut region in source image.
-            std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
-            for (auto it = _pv_preview_cuts.begin(); it != _pv_preview_cuts.end();) {
-                if ((*it).second->HasPreviewFileRegionIds(ALL_FILES, region_id)) {
-                    it = _pv_preview_cuts.erase(it);
-                } else {
-                    ++it;
-                }
+        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_cache.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // Remove PV preview cuts for region_id
+    if (region_id > 0) {
+        // Needed only for pv cut region in source image.
+        std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
+        for (auto it = _pv_preview_cuts.begin(); it != _pv_preview_cuts.end();) {
+            if ((*it).second->HasPreviewFileRegionIds(ALL_FILES, region_id)) {
+                it = _pv_preview_cuts.erase(it);
+            } else {
+                ++it;
             }
         }
     }

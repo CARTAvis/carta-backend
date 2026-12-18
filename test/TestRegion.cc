@@ -1054,14 +1054,13 @@ TEST_F(RegionTest, ConcurrentRemoveRegionDoesNotClearRecreatedRegion) {
 
     // Thread B removes all regions while region 1 is still in _regions (disconnected)
     std::thread remover_all([&]() { region_handler.RemoveRegion(ALL_REGIONS); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    while (region2->IsConnected()) {
+        std::this_thread::yield();
+    }
 
     // Finish Thread A while Thread B is still waiting on region 2
     task_lock_1.unlock();
     remover_one.join();
-    while (region2->IsConnected()) {
-        std::this_thread::yield();
-    }
 
     // Recreate region 1 and set stats requirements while Thread B is still waiting
     int recreated_id = id1;

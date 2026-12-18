@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageGenerator.h"
@@ -637,4 +639,40 @@ TEST_F(PvGeneratorTest, PvPreview) {
     EXPECT_EQ(preview_data.compression_quality(), 11);
     EXPECT_TRUE(preview_data.has_histogram_bounds());
     EXPECT_TRUE(preview_data.has_histogram());
+}
+
+TEST_F(PvGeneratorTest, PreviewCreatedDuringRemoveAllRegions) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler handler;
+    int file_id(0), old_id(-1), new_id(-1);
+    std::vector<float> endpoints = {0.0, 0.0, 9.0, 9.0};
+    SetPvCut(handler, file_id, old_id, endpoints, frame->CoordinateSystem());
+    auto old_region = handler.GetRegion(old_id);
+    ASSERT_TRUE(old_region);
+    std::shared_lock task_lock(old_region->GetActiveTaskMutex());
+    std::thread remover([&]() { handler.RemoveRegion(ALL_REGIONS); });
+    while (old_region->IsConnected()) {
+        std::this_thread::yield();
+    }
+
+    SetPvCut(handler, file_id, new_id, endpoints, frame->CoordinateSystem());
+    auto request = PvRequest(file_id, new_id, 3);
+    auto settings = request.mutable_preview_settings();
+    settings->set_preview_id(0);
+    settings->set_region_id(-1);
+    settings->set_rebin_xy(1);
+    settings->set_rebin_z(1);
+    CARTA::PvResponse response;
+    carta::GeneratedImage image;
+    handler.CalculatePvImage(
+        request, frame, [](float) {}, response, image);
+    task_lock.unlock();
+    remover.join();
+
+    ASSERT_TRUE(response.success()) << response.message();
+    auto region = handler.GetRegion(new_id);
+    ASSERT_TRUE(region);
+    auto state = region->GetRegionState();
+    ASSERT_TRUE(handler.UpdatePvPreviewRegion(new_id, state));
+    EXPECT_TRUE(handler.UpdatePvPreviewImage(file_id, new_id, false, [](CARTA::PvResponse&, carta::GeneratedImage&) {}));
 }
