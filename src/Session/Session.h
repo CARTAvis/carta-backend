@@ -75,7 +75,6 @@ public:
     void OnSetSpatialRequirements(const CARTA::SetSpatialRequirements& message);
     void OnSetHistogramRequirements(const CARTA::SetHistogramRequirements& message, uint32_t request_id);
     void OnSetSpectralRequirements(const CARTA::SetSpectralRequirements& message);
-    void OnSetStatsRequirements(const CARTA::SetStatsRequirements& message);
     /** @brief Queue statistics requirements, in websocket arrival order, for the stats task of this session. */
     void QueueStatsRequirements(const CARTA::SetStatsRequirements& message);
     /**

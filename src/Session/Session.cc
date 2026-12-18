@@ -1256,15 +1256,6 @@ bool Session::SetStatsRequirements(const CARTA::SetStatsRequirements& message) {
     return requirements_set;
 }
 
-void Session::OnSetStatsRequirements(const CARTA::SetStatsRequirements& message) {
-    // Set the requirements and calculate on this thread. Messages from the frontend go through QueueStatsRequirements() instead.
-    if (SetStatsRequirements(message) && (message.stats_configs_size() > 0) &&
-        !SendRegionStatsData(message.file_id(), message.region_id())) {
-        std::string error = fmt::format("Statistics calculation for region {} failed", message.region_id());
-        SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
-    }
-}
-
 void Session::OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent) {
     int file_id(message.file_id());
 
