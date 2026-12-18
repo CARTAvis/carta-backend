@@ -36,7 +36,7 @@ struct StorageEntry {
 // spectral, polarization. A time axis is only accepted with a single time.
 class CartaZarrImage : public casacore::ImageInterface<float> {
 public:
-    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {}, ZarrUse use = ZarrUse::display);
+    explicit CartaZarrImage(const std::string& filename, const std::string& image_id = {}, ZarrUse use = ZarrUse::DISPLAY);
     CartaZarrImage(const CartaZarrImage& other) = default;
 
     casacore::String imageType() const override;
@@ -104,7 +104,7 @@ private:
     mutable MaskCache _mask_cache;
 
     std::string _filename;
-    // Keeps the shared context and its cache while the image or a copy of it is open. Null for ZarrUse::file_info.
+    // Keeps the shared context and its cache while the image or a copy of it is open. Null for ZarrUse::FILE_INFO.
     std::shared_ptr<const carta::zarr::Context> _zarr_context;
     std::optional<carta::zarr::Image> _zarr_image;
     // CARTA's four axes in CARTA's order; see CartaShape in ZarrStores.h

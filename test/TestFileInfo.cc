@@ -505,8 +505,8 @@ const CARTA::HeaderEntry& Entry(const CARTA::FileInfoExtended& info, const std::
 
 TEST(ZarrNotes, ANoteIsTheCommentOfTheEntryItQualifies) {
     auto info = PanelWith({"Name", "Celestial frame", "Frequency range", "Pixel increment"});
-    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::frequency, "channels not evenly spaced", ""},
-                              ZarrNote{ZarrNoteTopic::celestial_frame, "equinox 1975 read as J2000", ""}});
+    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::FREQUENCY, "channels not evenly spaced", ""},
+                              ZarrNote{ZarrNoteTopic::CELESTIAL_FRAME, "equinox 1975 read as J2000", ""}});
     EXPECT_EQ(Entry(info, "Frequency range").comment(), "channels not evenly spaced");
     EXPECT_EQ(Entry(info, "Celestial frame").comment(), "equinox 1975 read as J2000");
     EXPECT_TRUE(Entry(info, "Name").comment().empty()) << "an entry no note is about is left alone";
@@ -517,16 +517,16 @@ TEST(ZarrNotes, ANoteIsTheCommentOfTheEntryItQualifies) {
 TEST(ZarrNotes, NotesOnOneValueAreJoinedAfterWhatWasThere) {
     auto info = PanelWith({"Pixel increment"});
     info.mutable_computed_entries(0)->set_comment("from the header");
-    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::pixel_increment, "l samples not evenly spaced", ""},
-                              ZarrNote{ZarrNoteTopic::pixel_increment, "m samples not evenly spaced", ""},
-                              ZarrNote{ZarrNoteTopic::pixel_increment, "m samples not evenly spaced", ""}});
+    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::PIXEL_INCREMENT, "l samples not evenly spaced", ""},
+                              ZarrNote{ZarrNoteTopic::PIXEL_INCREMENT, "m samples not evenly spaced", ""},
+                              ZarrNote{ZarrNoteTopic::PIXEL_INCREMENT, "m samples not evenly spaced", ""}});
     EXPECT_EQ(Entry(info, "Pixel increment").comment(), "from the header; l samples not evenly spaced; m samples not evenly spaced");
 }
 
 // With per-plane beams there is one beam entry per Stokes, and each gets the note
 TEST(ZarrNotes, ABeamNoteGoesOnEveryBeamEntry) {
     auto info = PanelWith({"Median area beam (Stokes I)", "Median area beam (Stokes Q)"});
-    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::beam, "table covers 5 of 6 planes", ""}});
+    AnnotateEntries(info, {ZarrNote{ZarrNoteTopic::BEAM, "table covers 5 of 6 planes", ""}});
     EXPECT_EQ(Entry(info, "Median area beam (Stokes I)").comment(), "table covers 5 of 6 planes");
     EXPECT_EQ(Entry(info, "Median area beam (Stokes Q)").comment(), "table covers 5 of 6 planes");
 }
@@ -536,7 +536,7 @@ TEST(ZarrNotes, ABeamNoteGoesOnEveryBeamEntry) {
 TEST(ZarrNotes, ANoteWithNoEntryChangesNothing) {
     auto info = PanelWith({"Name"});
     AnnotateEntries(
-        info, {ZarrNote{ZarrNoteTopic::none, "unreadable_array", ""}, ZarrNote{ZarrNoteTopic::beam, "table covers 5 of 6 planes", ""}});
+        info, {ZarrNote{ZarrNoteTopic::NONE, "unreadable_array", ""}, ZarrNote{ZarrNoteTopic::BEAM, "table covers 5 of 6 planes", ""}});
     ASSERT_EQ(info.computed_entries_size(), 1);
     EXPECT_TRUE(Entry(info, "Name").comment().empty());
 }
@@ -586,7 +586,7 @@ TEST(ZarrNotes, EveryNoteIsLoggedOnce) {
     ASSERT_TRUE(filled) << message;
     ASSERT_FALSE(notes.empty());
     EXPECT_TRUE(std::any_of(notes.begin(), notes.end(), [](const carta::ZarrNote& note) {
-        return note.topic != carta::ZarrNoteTopic::none;
+        return note.topic != carta::ZarrNoteTopic::NONE;
     })) << "the fixture should have a note the file info shows";
     for (const auto& note : notes) {
         const auto times = std::count_if(
