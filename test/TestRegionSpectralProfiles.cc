@@ -641,8 +641,33 @@ public:
     std::size_t Paces() {
         return _region_spectral_paces.Count();
     }
+    // Whether the region's pace is of the profile at `origin`
+    bool PaceIsAt(int region_id, const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& range) {
+        return _region_spectral_paces.Of(region_id)->IsOf(carta::RegionSpectralKey(origin, mask.shape(), range), mask);
+    }
 };
 } // namespace
+
+// A call that is no longer wanted, such as one for the region before an edit, keeps the region's FITS profile
+TEST_F(RegionSpectralProfileTest, AnUnwantedCallKeepsTheRegionsFitsProfile) {
+    auto loader = std::make_shared<CountingFitsLoader>((FitsImages() / "noise_3d.fits").string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 4, 4), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    const casacore::IPosition origin(2, 1, 1);
+    const AxisRange range(0, frame->Depth() - 1);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(loader->GetRegionSpectralData(5, range, 0, lattice, origin, image_mutex, profile, progress, {}));
+    ASSERT_EQ(progress, 1.0f);
+
+    // The same region at another place, as before the edit
+    std::map<CARTA::StatsType, std::vector<double>> stale;
+    EXPECT_FALSE(loader->GetRegionSpectralData(
+        5, range, 0, lattice, casacore::IPosition(2, 0, 0), image_mutex, stale, progress, [] { return false; }));
+    EXPECT_TRUE(loader->PaceIsAt(5, origin, mask, range));
+}
 
 // The FITS loader frees the profiles of a removed region, and of all regions
 TEST_F(RegionSpectralProfileTest, RemovingARegionFreesItsFitsProfiles) {

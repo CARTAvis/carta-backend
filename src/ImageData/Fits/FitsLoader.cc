@@ -590,6 +590,10 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     auto pace_holder = _region_spectral_paces.Of(region_id);
     auto& pace = *pace_holder;
     std::scoped_lock pace_lock(pace.mutex);
+    // A call that waited for the lock may be for the region before an edit. It must not start the newer profile again.
+    if (still_wanted && !still_wanted()) {
+        return false;
+    }
     auto& state = pace.Begin(RegionSpectralKey(origin, mask_shape, range), mask_array, stokes, channels);
 
     // The rows of the bounding box are an image width apart in the file. Read several rows in one read, with the pixels
