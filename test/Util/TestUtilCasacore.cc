@@ -12,6 +12,12 @@ namespace fs = std::filesystem;
 
 #include "Util/Casacore.h"
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
+#include <casacore/images/Images/SubImage.h>
+#include <casacore/images/Images/TempImage.h>
+#include <casacore/lattices/LRegions/LCBox.h>
+
 #include "CommonTestUtilities.h"
 
 void CreateFile(const fs::path& path, const std::string& content = "") {
@@ -321,4 +327,34 @@ TEST(CasacoreSpectralSystemTest, NamesSystemsWithFitsNames) {
     casacore::MFrequency::Types type;
     ASSERT_TRUE(ParseSpectralSystem("HELIOCEN", type));
     EXPECT_EQ(GetSpectralSystemName(type), "BARYCENT");
+}
+
+TEST(CasacoreSpectralSystemTest, KeepsTabularSpectralAxisOfSubImage) {
+    const std::vector<double> frequencies = {100.000, 100.011, 100.024, 100.039, 100.056, 100.075};
+    casacore::SpectralCoordinate spectral_coordinate(casacore::MFrequency::LSRK,
+        casacore::Quantum<casacore::Vector<double>>(casacore::Vector<double>(frequencies), "GHz"), casacore::Quantity(115.2712018, "GHz"));
+    ASSERT_TRUE(spectral_coordinate.setWorldAxisUnits(casacore::Vector<casacore::String>(1, "GHz")));
+    auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
+    ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
+    const casacore::IPosition shape(3, 2, 2, frequencies.size());
+    casacore::TempImage<float> image(casacore::TiledShape(shape), coordinates);
+
+    const casacore::IPosition blc(3, 0, 0, 2);
+    casacore::SubImage<float> sub_image(image, casacore::LCBox(blc, casacore::IPosition(3, 1, 1, 4), shape));
+    ASSERT_TRUE(FixTabularSpectralSubImage(image, sub_image, blc));
+    const auto& sub_spectral = sub_image.coordinates().spectralCoordinate();
+    EXPECT_EQ(sub_spectral.worldAxisUnits()(0), "GHz");
+    for (int channel = 0; channel < 3; ++channel) {
+        double world;
+        ASSERT_TRUE(sub_spectral.toWorld(world, channel));
+        EXPECT_NEAR(world, frequencies[channel + 2], 1e-9);
+    }
+    EXPECT_NEAR(sub_spectral.restFrequency(), 115.2712018, 1e-9);
+
+    // A linear axis is left as casacore makes it.
+    casacore::TempImage<float> linear_image(casacore::TiledShape(shape), casacore::CoordinateUtil::defaultCoords3D());
+    casacore::SubImage<float> linear_sub_image(linear_image, casacore::LCBox(blc, casacore::IPosition(3, 1, 1, 4), shape));
+    const auto linear_coordinates = linear_sub_image.coordinates();
+    ASSERT_TRUE(FixTabularSpectralSubImage(linear_image, linear_sub_image, blc));
+    EXPECT_TRUE(linear_sub_image.coordinates().near(linear_coordinates));
 }

@@ -168,7 +168,7 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
 namespace {
 
 std::string GetMomentHistory(std::shared_ptr<casacore::ImageInterface<float>> image, const CARTA::MomentRequest& request,
-    const casacore::ImageRegion& image_region) {
+    const casacore::ImageRegion& image_region, std::shared_ptr<casacore::ImageInterface<float>>* moment_image = nullptr) {
     RegionState region;
     region.type = CARTA::RegionType::RECTANGLE;
     region.control_points.resize(2);
@@ -187,6 +187,10 @@ std::string GetMomentHistory(std::shared_ptr<casacore::ImageInterface<float>> im
     if (results.size() != 1) {
         ADD_FAILURE() << "Expected one moment image, got " << results.size();
         return {};
+    }
+
+    if (moment_image) {
+        *moment_image = results[0].image;
     }
 
     std::string history;
@@ -212,6 +216,14 @@ CARTA::MomentRequest MakeMomentRequest(int first_channel, int last_channel, doub
 std::pair<double, double> GetWavelengths(double frequency) {
     const double vacuum = casacore::C::c / frequency * 1e3;
     return {vacuum, vacuum / casacore::FITSSpectralUtil::refractiveIndex(vacuum * 1e3)};
+}
+
+// The frequency of the first channel of an image, in Hz.
+double GetFirstFrequency(const casacore::ImageInterface<float>& image) {
+    const auto& spectral_coordinate = image.coordinates().spectralCoordinate();
+    double world;
+    EXPECT_TRUE(spectral_coordinate.toWorld(world, 0));
+    return casacore::Quantity(world, spectral_coordinate.worldAxisUnits()(0)).getValue("Hz");
 }
 
 // The two endpoints of a logged range, such as "Frequency range: [a, b](GHz)".
@@ -386,8 +398,12 @@ TEST_F(MomentTest, LogsTabularSpectralAxisInGigahertz) {
         SCOPED_TRACE(fmt::format("channels [{}, {}]", first_channel, last_channel));
         casacore::IPosition blc(3, 0, 0, first_channel);
         casacore::IPosition trc(3, 1, 1, last_channel);
+        std::shared_ptr<casacore::ImageInterface<float>> moment_image;
         const auto history = GetMomentHistory(image, MakeMomentRequest(first_channel, last_channel, 115271201800.0, "LSRK"),
-            casacore::ImageRegion(casacore::LCBox(blc, trc, shape)));
+            casacore::ImageRegion(casacore::LCBox(blc, trc, shape)), &moment_image);
+        ASSERT_TRUE(moment_image);
+        // The moment image keeps the spectral coordinate of the first selected channel.
+        EXPECT_NEAR(GetFirstFrequency(*moment_image), frequencies[first_channel] * 1e9, 1);
         const double first = frequencies[first_channel];
         const double last = frequencies[last_channel];
         EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first, last)), std::string::npos) << history;
@@ -469,8 +485,12 @@ TEST_F(MomentTest, LogsComputedStokesOfTabularSpectralAxisInGigahertz) {
         casacore::IPosition trc(computed_shape - 1);
         blc(2) = 2;
         trc(2) = 5;
-        const auto history = GetMomentHistory(
-            computed, MakeMomentRequest(2, 5, 115271201800.0, "LSRK"), casacore::ImageRegion(casacore::LCBox(blc, trc, computed_shape)));
+        EXPECT_NEAR(GetFirstFrequency(*computed), frequencies[z_from] * 1e9, 1);
+        std::shared_ptr<casacore::ImageInterface<float>> moment_image;
+        const auto history = GetMomentHistory(computed, MakeMomentRequest(2, 5, 115271201800.0, "LSRK"),
+            casacore::ImageRegion(casacore::LCBox(blc, trc, computed_shape)), &moment_image);
+        ASSERT_TRUE(moment_image);
+        EXPECT_NEAR(GetFirstFrequency(*moment_image), frequencies[z_from + 2] * 1e9, 1);
         const double first = frequencies[z_from + 2];
         const double last = frequencies[z_from + 5];
         EXPECT_NE(history.find(fmt::format("Frequency range: [{:.6f}, {:.6f}](GHz)\n", first, last)), std::string::npos) << history;

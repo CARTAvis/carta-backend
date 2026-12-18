@@ -155,7 +155,7 @@ bool ParseSpectralSystem(const std::string& system, casacore::MFrequency::Types&
 std::string GetSpectralSystemName(casacore::MFrequency::Types type);
 
 // Set the coordinates of a box subimage of an image, starting at blc, when the image has a tabular spectral axis in
-// a unit other than Hz: casacore::SubImage then scales it by the unit. Returns whether the coordinates were set.
+// a unit other than Hz: casacore::SubImage then scales it by the unit. Returns false, with a warning, if they cannot be set.
 bool FixTabularSpectralSubImage(
     const casacore::ImageInterface<float>& image, casacore::ImageInterface<float>& sub_image, const casacore::IPosition& blc);
 

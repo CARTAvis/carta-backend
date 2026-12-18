@@ -199,14 +199,18 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     // Set the requested rest frequency in the image spectral coordinate
     SetImageRestFrequency(_rest_frequency);
 
-    // Reset the sub-image
+    // Reset the sub-image. Each subimage keeps a tabular spectral axis in a unit other than Hz, which casacore would rescale.
     _sub_image.reset(new casacore::SubImage<casacore::Float>(*_image, image_region));
+    const auto blc = image_region.toLatticeRegion(_image->coordinates(), _image->shape()).slicer().start();
+    FixTabularSpectralSubImage(*_image, *_sub_image, blc);
+    casacore::SubImage<casacore::Float> moments_image(*_sub_image);
+    FixTabularSpectralSubImage(*_sub_image, moments_image, casacore::IPosition(blc.size(), 0));
 
     casacore::LogOrigin log("MomentGenerator", "MomentGenerator", WHERE);
     casacore::LogIO os(log);
 
     // Make an ImageMoments object and overwrite the output file if it already exists
-    _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
+    _image_moments.reset(new IM(moments_image, os, this, true));
 }
 
 void MomentGenerator::SetImageRestFrequency(double rest_frequency) {
