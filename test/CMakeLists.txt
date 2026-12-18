@@ -47,6 +47,7 @@ set(TEST_SOURCES
         TestHdf5Attributes.cc
         TestHdf5Image.cc
         TestHistogram.cc
+        TestImageCache.cc
         TestImageFitting.cc
         TestMain.cc
         TestMoment.cc

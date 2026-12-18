@@ -21,35 +21,32 @@ void TilePool::Grow(int size) {
 }
 
 TilePtr TilePool::Pull() {
+    std::unique_ptr<std::vector<float>> tile;
     std::unique_lock<std::mutex> guard(_tile_pool_mutex);
+    if (!_stack.empty()) {
+        tile = std::move(_stack.top());
+        _stack.pop();
+    }
+    guard.unlock();
 
-    if (_stack.empty()) {
-        _stack.push(Create());
+    if (!tile) {
+        tile = std::make_unique<std::vector<float>>(TILE_SIZE * TILE_SIZE, FLOAT_NAN);
     }
 
-    auto tile = _stack.top();
-    _stack.pop();
-
-    // Attach custom deleter to pool
-    auto deleter = std::get_deleter<TilePool::TilePtrDeleter>(tile);
-    deleter->_pool = std::move(this->weak_from_this());
-
-    return tile;
+    // Attach custom deleter to pool. If this throws, the deleter locks the mutex.
+    return TilePtr(tile.release(), TilePtrDeleter(weak_from_this()));
 }
 
 // TODO: do we still need this attribute?
 [[maybe_unused]] void TilePool::Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept {
-    TilePtr tile(unique_tile.release(), TilePool::TilePtrDeleter());
     std::unique_lock<std::mutex> guard(_tile_pool_mutex);
-    if (_stack.size() < _capacity) {
-        _stack.push(tile);
+    if ((int)_stack.size() < _capacity) {
+        try {
+            _stack.push(std::move(unique_tile));
+        } catch (const std::bad_alloc&) {
+            // The tile is deleted instead
+        }
     }
-}
-
-TilePtr TilePool::Create() {
-    auto unique_tile = std::make_unique<std::vector<float>>(TILE_SIZE * TILE_SIZE, FLOAT_NAN);
-    TilePtr tile(unique_tile.release(), TilePool::TilePtrDeleter());
-    return tile;
 }
 
 void TilePool::TilePtrDeleter::operator()(std::vector<float>* raw_tile) const noexcept {
