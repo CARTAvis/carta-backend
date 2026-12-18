@@ -286,6 +286,10 @@ public:
         return ack;
     }
 
+    void CloseFiles() {
+        DeleteFrame(ALL_FILES);
+    }
+
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
 };
@@ -657,5 +661,7 @@ TEST(ZarrFileBrowser, TheOpenFileAckSaysTheSizeIsDeclared) {
     ASSERT_TRUE(ack.success()) << ack.message();
     EXPECT_EQ(ack.file_info().size(), file_info.size());
     EXPECT_TRUE(ack.file_info().size_is_declared());
+    session.CloseFiles();
+    ZarrStores::Instance().Clear();
     std::filesystem::remove_all(folder);
 }
