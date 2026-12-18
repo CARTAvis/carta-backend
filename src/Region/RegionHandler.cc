@@ -1611,6 +1611,9 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         partial_results_callback(results, 1.0);
         return true;
     }
+    // The extra statistics sort the pixels of each channel. Stop calculating one as soon as it is no longer required, even while
+    // other profiles of this request still are; those other profiles still complete.
+    std::vector<CARTA::StatsType> requested_extra_stats(extra_stats);
 
     // Get 2D region with original image coordinate to check if inside image and whether to use loader.
     // A computed stokes is calculated from the image's own stokes, so it uses the LCRegion of the image too.
@@ -1872,6 +1875,23 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         }
         if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
             return false;
+        }
+        for (auto it = requested_extra_stats.begin(); it != requested_extra_stats.end();) {
+            auto type = *it;
+            if (HasSpectralRequirements(region_id, file_id, coordinate, {type})) {
+                ++it;
+                continue;
+            }
+            // An incomplete profile is not cached.
+            auto drop = [type](std::vector<CARTA::StatsType>& types) {
+                types.erase(std::remove(types.begin(), types.end(), type), types.end());
+            };
+            drop(stats_to_calculate);
+            drop(extra_stats);
+            computed_cache_types.erase(type);
+            cache_results.erase(type);
+            results.erase(type);
+            it = requested_extra_stats.erase(it);
         }
 
         // send partial result by the callback function

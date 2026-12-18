@@ -10,6 +10,7 @@
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/TempImage.h>
 #include <cmath>
+#include <functional>
 
 #include "CommonTestUtilities.h"
 #include "ExpectedStatistics.h"
@@ -20,6 +21,29 @@
 #include "src/Frame/Frame.h"
 
 using namespace carta;
+
+// Image that calls a function when its pixels are read, to change requirements during a calculation.
+class ReadHookImage : public casacore::TempImage<float> {
+public:
+    ReadHookImage(const casacore::IPosition& shape, std::function<void(const casacore::Slicer&)> on_read)
+        : casacore::TempImage<float>(casacore::TiledShape(shape), casacore::CoordinateUtil::defaultCoords3D()), _on_read(on_read) {}
+
+    // Sub-images clone the image; TempImage copies share its pixels.
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new ReadHookImage(*this);
+    }
+
+protected:
+    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+        if (_on_read) {
+            _on_read(section);
+        }
+        return casacore::TempImage<float>::doGetSlice(buffer, section);
+    }
+
+private:
+    std::function<void(const casacore::Slicer&)> _on_read;
+};
 
 class RegionSpectralProfileTest : public ::testing::Test {
 public:
@@ -304,6 +328,62 @@ TEST_F(RegionSpectralProfileTest, TestComputedStokesExtraStatisticsUseDerivedPix
                 EXPECT_DOUBLE_EQ(values[z], 20.0 * scale);
             }
         }
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, TestDroppedExtraStatisticStopsWhileOtherProfilesComplete) {
+    // Deselect Median from [Mean, Median] during the calculation: the Median pass stops, and Mean still completes.
+    const int depth = 4 * INIT_DELTA_Z;
+    carta::RegionHandler handler;
+    int region_id(-1);
+    std::shared_ptr<Frame> frame;
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::StatsType::Mean);
+    bool dropped(false);
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 4, 4, depth), [&](const casacore::Slicer& section) {
+        if (!dropped && frame && section.start()(2) >= INIT_DELTA_Z) {
+            dropped = true;
+            ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+        }
+    });
+    casacore::Array<float> pixels(image->shape());
+    indgen(pixels);
+    image->put(pixels);
+    frame = std::make_shared<Frame>(0, FileLoader::GetLoader(image, "read-hook-test"), "0");
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 3, 3, 3, 3, 0}, frame->CoordinateSystem(), false));
+    auto mean_and_median = config;
+    mean_and_median.add_stats_types(CARTA::StatsType::Median);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {mean_and_median}));
+
+    CARTA::SpectralProfileData data;
+    ASSERT_TRUE(handler.FillSpectralProfileData([&data](CARTA::SpectralProfileData response) { data = response; }, region_id, 0, false));
+    ASSERT_TRUE(dropped);
+    ASSERT_EQ(data.progress(), 1.0);
+    ASSERT_EQ(data.profiles_size(), 2);
+    for (const auto& profile : data.profiles()) {
+        auto values = GetSpectralProfileValues<double>(profile);
+        if (profile.stats_type() == CARTA::StatsType::Mean) {
+            ASSERT_EQ(values.size(), depth);
+            for (int z = 0; z < depth; ++z) {
+                EXPECT_DOUBLE_EQ(values[z], 16.0 * z + 7.5) << "channel " << z;
+            }
+        } else {
+            // The deselected profile is sent as one NaN, like any statistic without a result.
+            ASSERT_EQ(values.size(), 1) << "Median was calculated after it was deselected";
+            EXPECT_TRUE(std::isnan(values[0]));
+        }
+    }
+
+    // The incomplete Median profile is not cached: requiring it again calculates it in full.
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {mean_and_median}));
+    ASSERT_TRUE(handler.FillSpectralProfileData([&data](CARTA::SpectralProfileData response) { data = response; }, region_id, 0, false));
+    ASSERT_EQ(data.profiles_size(), 1);
+    ASSERT_EQ(data.profiles(0).stats_type(), CARTA::StatsType::Median);
+    auto medians = GetSpectralProfileValues<double>(data.profiles(0));
+    ASSERT_EQ(medians.size(), depth);
+    for (int z = 0; z < depth; ++z) {
+        EXPECT_DOUBLE_EQ(medians[z], 16.0 * z + 7.5) << "channel " << z;
     }
 }
 
