@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
+* Updated preference validation to accept the export background and vector graphic format of image view exports ([CARTAvis/carta-frontend#1007](https://github.com/CARTAvis/carta-frontend/issues/1007)).
 
 ## [6.0.1]
 

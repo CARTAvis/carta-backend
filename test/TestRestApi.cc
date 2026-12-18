@@ -39,6 +39,8 @@ public:
     FRIEND_TEST(RestApiTest, UpdatePrefsEmpty);
     FRIEND_TEST(RestApiTest, UpdatePrefsNotJson);
     FRIEND_TEST(RestApiTest, UpdatePrefsInvalidResult);
+    FRIEND_TEST(RestApiTest, UpdatePrefsExportSettings);
+    FRIEND_TEST(RestApiTest, UpdatePrefsInvalidExportSettings);
     FRIEND_TEST(RestApiTest, UpdatePrefsSingleKey);
     FRIEND_TEST(RestApiTest, UpdatePrefsKeyList);
     FRIEND_TEST(RestApiTest, UpdatePrefsExistingMalformed);
@@ -326,6 +328,30 @@ TEST_F(RestApiTest, UpdatePrefsInvalidResult) {
     json prefs = {{"beamColor", 3}};
     auto status = _frontend_server->UpdatePreferencesFromString(prefs.dump());
     EXPECT_EQ(status, HTTP_400);
+}
+
+TEST_F(RestApiTest, UpdatePrefsExportSettings) {
+    WriteDefaultPrefs();
+    for (const auto& background : {"auto", "black", "white", "transparent"}) {
+        for (const auto& format : {"svg", "pdf"}) {
+            json prefs = {{"exportBackgroundColor", background}, {"vectorGraphicFormat", format}};
+            auto status = _frontend_server->UpdatePreferencesFromString(prefs.dump());
+            EXPECT_EQ(status, HTTP_200) << background << " " << format;
+            auto existing_preferences = _frontend_server->GetExistingPreferences();
+            EXPECT_EQ(existing_preferences["exportBackgroundColor"], background);
+            EXPECT_EQ(existing_preferences["vectorGraphicFormat"], format);
+        }
+    }
+}
+
+TEST_F(RestApiTest, UpdatePrefsInvalidExportSettings) {
+    WriteDefaultPrefs();
+    for (const json& prefs : {json{{"exportBackgroundColor", "red"}}, json{{"exportBackgroundColor", 0}},
+             json{{"vectorGraphicFormat", "png"}}, json{{"vectorGraphicFormat", true}}}) {
+        auto status = _frontend_server->UpdatePreferencesFromString(prefs.dump());
+        EXPECT_EQ(status, HTTP_400) << prefs.dump();
+    }
+    EXPECT_EQ(_frontend_server->GetExistingPreferences(), example_options);
 }
 
 TEST_F(RestApiTest, UpdatePrefsSingleKey) {
