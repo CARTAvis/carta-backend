@@ -183,7 +183,7 @@ void CartaZarrImage::SetUpImage() {
             if (const auto unit = BrightnessUnit(descriptor.unit)) {
                 setUnits(*unit);
             } else {
-                AddNotes({ZarrNote{ZarrNoteTopic::none, "unit omitted",
+                AddNotes({ZarrNote{ZarrNoteTopic::NONE, "unit omitted",
                     "unit " + descriptor.unit + " is one casacore does not know; the image is left without a unit"}});
             }
         }

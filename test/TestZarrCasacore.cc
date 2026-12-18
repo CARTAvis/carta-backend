@@ -130,7 +130,7 @@ TEST(ZarrCasacore, AnEquinoxTheFrameCannotHoldIsSaid) {
     EXPECT_EQ(at_1975.coordinates.directionCoordinate().directionType(), casacore::MDirection::J2000)
         << "still opened, as the nearest frame casacore has";
     ASSERT_EQ(at_1975.notes.size(), 1u);
-    EXPECT_EQ(at_1975.notes.front().topic, carta::ZarrNoteTopic::celestial_frame) << "it qualifies the frame shown";
+    EXPECT_EQ(at_1975.notes.front().topic, carta::ZarrNoteTopic::CELESTIAL_FRAME) << "it qualifies the frame shown";
     EXPECT_EQ(at_1975.notes.front().brief, "equinox 1975 read as J2000");
 
     described.direction->reference_frame = "FK4";
@@ -464,7 +464,7 @@ TEST(ZarrCasacore, ATableThatMissesAPlaneIsIgnored) {
     const auto made = MakeZarrBeamSet(table, 3, 2);
     EXPECT_FALSE(made.beams.has_value());
     ASSERT_EQ(made.notes.size(), 1u);
-    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::none);
+    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::NONE);
     EXPECT_NE(made.notes.front().detail.find("covers 5 of 6 planes; ignoring the beams"), std::string::npos) << made.notes.front().detail;
 }
 
@@ -476,7 +476,7 @@ TEST(ZarrCasacore, AHeliocentricFrameIsReadAsBarycentric) {
     ASSERT_NO_THROW(made = MakeZarrCoordinateSystem(descriptor));
     EXPECT_EQ(made.coordinates.spectralCoordinate().frequencySystem(), casacore::MFrequency::BARY);
     ASSERT_EQ(made.notes.size(), 1u);
-    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::spectral_frame);
+    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::SPECTRAL_FRAME);
     EXPECT_EQ(made.notes.front().brief, "HELIOCEN read as BARY");
 }
 
@@ -486,7 +486,7 @@ TEST(ZarrCasacore, ATableNamingPlanesTheImageLacksIsIgnored) {
     const auto made = MakeZarrBeamSet(table, 3, 2);
     EXPECT_FALSE(made.beams.has_value());
     ASSERT_EQ(made.notes.size(), 1u);
-    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::none) << "with no beams there is no beam entry to sit beside";
+    EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::NONE) << "with no beams there is no beam entry to sit beside";
     EXPECT_NE(made.notes.front().detail.find("ignoring the beams"), std::string::npos) << made.notes.front().detail;
 }
 
@@ -505,7 +505,7 @@ TEST(ZarrCasacore, ATableCasacoreRefusesIsIgnored) {
         ASSERT_NO_THROW(made = MakeZarrBeamSet(table, 3, 2)) << c.what;
         EXPECT_FALSE(made.beams.has_value()) << c.what;
         ASSERT_EQ(made.notes.size(), 1u) << c.what;
-        EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::none) << c.what;
+        EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::NONE) << c.what;
         EXPECT_NE(made.notes.front().detail.find("ignoring the beams"), std::string::npos) << made.notes.front().detail;
     }
 }
@@ -523,14 +523,14 @@ TEST(ZarrNotes, ACoordinateDiagnosticQualifiesTheValueItIsAbout) {
         NotesFromDiagnostics({Said(DiagnosticCode::nonuniform_axis, "frequency"), Said(DiagnosticCode::inexact_reference_pixel, "l"),
             Said(DiagnosticCode::nonuniform_axis, "m"), Said(DiagnosticCode::degenerate_axis, "frequency")});
     ASSERT_EQ(notes.size(), 4u);
-    EXPECT_EQ(notes[0].topic, ZarrNoteTopic::frequency);
+    EXPECT_EQ(notes[0].topic, ZarrNoteTopic::FREQUENCY);
     EXPECT_EQ(notes[0].brief, "channels not evenly spaced");
     EXPECT_EQ(notes[0].detail, "the whole sentence about frequency") << "the library's sentence is kept for the log";
-    EXPECT_EQ(notes[1].topic, ZarrNoteTopic::reference_pixels);
+    EXPECT_EQ(notes[1].topic, ZarrNoteTopic::REFERENCE_PIXELS);
     EXPECT_EQ(notes[1].brief, "l reference pixel extrapolated");
-    EXPECT_EQ(notes[2].topic, ZarrNoteTopic::pixel_increment);
+    EXPECT_EQ(notes[2].topic, ZarrNoteTopic::PIXEL_INCREMENT);
     EXPECT_EQ(notes[2].brief, "m samples not evenly spaced");
-    EXPECT_EQ(notes[3].topic, ZarrNoteTopic::frequency);
+    EXPECT_EQ(notes[3].topic, ZarrNoteTopic::FREQUENCY);
 }
 
 // A code that is not about a value in the file info, or a code the backend does not know, has no topic.
@@ -538,6 +538,6 @@ TEST(ZarrNotes, ACoordinateDiagnosticQualifiesTheValueItIsAbout) {
 TEST(ZarrNotes, ACodeWithNoValueToQualifyIsSaidByName) {
     const auto notes = NotesFromDiagnostics({Said(DiagnosticCode::unreadable_array, "SKY")});
     ASSERT_EQ(notes.size(), 1u);
-    EXPECT_EQ(notes[0].topic, ZarrNoteTopic::none);
+    EXPECT_EQ(notes[0].topic, ZarrNoteTopic::NONE);
     EXPECT_EQ(notes[0].brief, "unreadable_array");
 }

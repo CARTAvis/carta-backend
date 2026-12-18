@@ -44,12 +44,12 @@ const std::string HELIOCENTRIC = "HELIOCEN";
 // Returns the file info value that a diagnostic on `axis` is about.
 ZarrNoteTopic TopicOfAxis(const std::string& axis, ZarrNoteTopic for_direction) {
     if (axis == "frequency") {
-        return ZarrNoteTopic::frequency;
+        return ZarrNoteTopic::FREQUENCY;
     }
     if (axis == "l" || axis == "m" || axis == "u" || axis == "v") {
         return for_direction;
     }
-    return ZarrNoteTopic::none;
+    return ZarrNoteTopic::NONE;
 }
 
 casacore::MDirection::Types DirectionReferenceFrame(const std::string& frame) {
@@ -238,7 +238,7 @@ std::optional<casacore::MVDirection> PointingCenter(const carta::zarr::SkyDirect
         const auto fixed = EquinoxOf(pointing_type);
         if (fixed && pointing.equinox && *pointing.equinox != *fixed) {
             const auto equinox = fmt::format("{:.6g}", *pointing.equinox);
-            notes.push_back(ZarrNote{ZarrNoteTopic::none,
+            notes.push_back(ZarrNote{ZarrNoteTopic::NONE,
                 "pointing center equinox " + equinox + " read as " + std::string(casacore::MDirection::showType(pointing_type)),
                 "pointing center frame " + pointing.reference_frame + " names equinox " + equinox +
                     ", which casacore cannot hold; the pointing center is read as " +
@@ -251,7 +251,7 @@ std::optional<casacore::MVDirection> PointingCenter(const carta::zarr::SkyDirect
         return casacore::MDirection::Convert(casacore::MDirection(value, from), casacore::MDirection::Ref(*direction_type, frame))()
             .getValue();
     } catch (const casacore::AipsError& error) {
-        notes.push_back(ZarrNote{ZarrNoteTopic::none, "pointing center omitted",
+        notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "pointing center omitted",
             "pointing center in frame " + pointing.reference_frame + " could not be used: " + std::string(error.getMesg()) +
                 "; the pointing center is left out"});
         return std::nullopt;
@@ -277,7 +277,7 @@ void SetObservationInfo(casacore::CoordinateSystem& coordinate_system, const std
         casacore::MEpoch::Types epoch_type = casacore::MEpoch::UTC;
         // A time scale casacore does not know leaves out the date rather than failing the image or assuming UTC
         if (!descriptor->time_scale.empty() && !casacore::MEpoch::getType(epoch_type, casacore::String(descriptor->time_scale))) {
-            notes.push_back(ZarrNote{ZarrNoteTopic::none, "observation date omitted",
+            notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "observation date omitted",
                 "observation time scale " + descriptor->time_scale + " is one casacore cannot hold; the observation date is left out"});
         } else {
             observation.setObsDate(casacore::MEpoch(casacore::Quantity(*descriptor->observation_mjd, "d"), epoch_type));
@@ -316,15 +316,15 @@ std::vector<ZarrNote> NotesFromDiagnostics(const std::vector<carta::zarr::Diagno
         switch (diagnostic.code) {
             case carta::zarr::DiagnosticCode::nonuniform_axis:
                 note.brief = axis == "frequency" ? "channels not evenly spaced" : axis + " samples not evenly spaced";
-                note.topic = TopicOfAxis(axis, ZarrNoteTopic::pixel_increment);
+                note.topic = TopicOfAxis(axis, ZarrNoteTopic::PIXEL_INCREMENT);
                 break;
             case carta::zarr::DiagnosticCode::inexact_reference_pixel:
                 note.brief = axis + " reference pixel extrapolated";
-                note.topic = TopicOfAxis(axis, ZarrNoteTopic::reference_pixels);
+                note.topic = TopicOfAxis(axis, ZarrNoteTopic::REFERENCE_PIXELS);
                 break;
             case carta::zarr::DiagnosticCode::degenerate_axis:
                 note.brief = axis + " has no increment";
-                note.topic = TopicOfAxis(axis, ZarrNoteTopic::pixel_increment);
+                note.topic = TopicOfAxis(axis, ZarrNoteTopic::PIXEL_INCREMENT);
                 break;
             default:
                 // This code is not about a value that the file info shows, or this backend does not know it.
@@ -348,7 +348,7 @@ ZarrCoordinates MakeZarrCoordinateSystem(const carta::zarr::ImageDescriptor& des
     }
     made.coordinates.addCoordinate(MakeSpectralCoordinate(*descriptor.spectral));
     if (descriptor.spectral->reference_frame == HELIOCENTRIC) {
-        made.notes.push_back(ZarrNote{ZarrNoteTopic::spectral_frame, "HELIOCEN read as BARY",
+        made.notes.push_back(ZarrNote{ZarrNoteTopic::SPECTRAL_FRAME, "HELIOCEN read as BARY",
             "spectral frame HELIOCEN is one casacore cannot hold; it is read as BARY, the barycentric frame"});
     }
     made.coordinates.addCoordinate(MakeStokesCoordinate(*descriptor.polarization));
@@ -370,7 +370,7 @@ ZarrCoordinates MakeZarrCoordinateSystem(const carta::zarr::ImageDescriptor& des
     if (fixed && named && *named != *fixed) {
         const std::string read_as = casacore::MDirection::showType(type);
         const auto equinox = fmt::format("{:.6g}", *named);
-        made.notes.push_back(ZarrNote{ZarrNoteTopic::celestial_frame, "equinox " + equinox + " read as " + read_as,
+        made.notes.push_back(ZarrNote{ZarrNoteTopic::CELESTIAL_FRAME, "equinox " + equinox + " read as " + read_as,
             "direction frame " + descriptor.direction->reference_frame + " names equinox " + equinox +
                 ", which casacore cannot hold; its coordinates are read as " + read_as});
     }
@@ -457,7 +457,7 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
         }
         if (beam.channel >= channels || beam.polarization >= polarizations) {
             // A beam for a plane the image does not have
-            result.notes.push_back(ZarrNote{ZarrNoteTopic::none, "beam table ignored",
+            result.notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "beam table ignored",
                 "beam table names channel " + std::to_string(beam.channel) + " polarization " + std::to_string(beam.polarization) +
                     " of an image with " + std::to_string(channels) + " and " + std::to_string(polarizations) + "; ignoring the beams"});
             return result;
@@ -471,7 +471,7 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
                 casacore::GaussianBeam(casacore::Quantity(beam.major, beam.unit).get("arcsec"),
                     casacore::Quantity(beam.minor, beam.unit).get("arcsec"), casacore::Quantity(beam.position_angle, beam.unit).get("deg"));
         } catch (const casacore::AipsError& error) {
-            result.notes.push_back(ZarrNote{ZarrNoteTopic::none, "beam table ignored",
+            result.notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "beam table ignored",
                 "beam table gives channel " + std::to_string(beam.channel) + " polarization " + std::to_string(beam.polarization) +
                     " a beam casacore refuses (" + std::string(error.getMesg()) + "); ignoring the beams"});
             return result;
@@ -493,7 +493,7 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
     // the image opens without beams.
     const auto planes = static_cast<std::size_t>(channels) * polarizations;
     if (filled != planes) {
-        result.notes.push_back(ZarrNote{ZarrNoteTopic::none, "beam table ignored",
+        result.notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "beam table ignored",
             "beam table covers " + std::to_string(filled) + " of " + std::to_string(planes) + " planes; ignoring the beams"});
         return result;
     }

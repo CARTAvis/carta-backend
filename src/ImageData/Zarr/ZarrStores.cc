@@ -348,7 +348,7 @@ std::optional<ZarrOpenedImage> ZarrStoreProbe::OpenImage(const std::string& id, 
 
     std::shared_ptr<const carta::zarr::Context> context;
     std::optional<carta::zarr::Dataset> shared;
-    if (use == ZarrUse::display) {
+    if (use == ZarrUse::DISPLAY) {
         context = GetZarrContext();
         auto opened = carta::zarr::Dataset::Open(*context, path);
         if (!opened) {

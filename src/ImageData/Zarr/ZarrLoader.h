@@ -16,7 +16,7 @@ namespace carta {
 
 class ZarrLoader : public FileLoader {
 public:
-    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::display);
+    explicit ZarrLoader(const std::string& filename, ZarrUse use = ZarrUse::DISPLAY);
 
 protected:
     void AllocateImage(const std::string& hdu) override;

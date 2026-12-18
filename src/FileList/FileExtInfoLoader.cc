@@ -1639,17 +1639,17 @@ bool StartsWith(const std::string& text, std::string_view prefix) {
 // `name` is an entry name that AddShapeEntries or AddComputedEntries writes, for example "Pixel increment".
 bool EntryShowsTopic(const std::string& name, ZarrNoteTopic topic) {
     switch (topic) {
-        case ZarrNoteTopic::reference_pixels:
+        case ZarrNoteTopic::REFERENCE_PIXELS:
             return name == "Image reference pixels";
-        case ZarrNoteTopic::pixel_increment:
+        case ZarrNoteTopic::PIXEL_INCREMENT:
             return name == "Pixel increment";
-        case ZarrNoteTopic::celestial_frame:
+        case ZarrNoteTopic::CELESTIAL_FRAME:
             return name == "Celestial frame";
-        case ZarrNoteTopic::spectral_frame:
+        case ZarrNoteTopic::SPECTRAL_FRAME:
             return name == "Spectral frame";
-        case ZarrNoteTopic::frequency:
+        case ZarrNoteTopic::FREQUENCY:
             return name == "Frequency range" || name == "Frequency";
-        case ZarrNoteTopic::beam:
+        case ZarrNoteTopic::BEAM:
             return StartsWith(name, "Restoring beam") || StartsWith(name, "Median area beam");
         default:
             return false;

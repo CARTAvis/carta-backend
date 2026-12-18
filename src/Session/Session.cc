@@ -192,7 +192,7 @@ bool Session::FillExtendedFileInfo(std::map<std::string, CARTA::FileInfoExtended
         // FileInfoExtended
         // A Zarr image reads only metadata here, so it does not need the shared context. The loader is not kept,
         // because opening the image for display uses the shared context.
-        auto loader = (file_info.type() == CARTA::FileType::ZARR) ? std::make_shared<ZarrLoader>(fullname, ZarrUse::file_info)
+        auto loader = (file_info.type() == CARTA::FileType::ZARR) ? std::make_shared<ZarrLoader>(fullname, ZarrUse::FILE_INFO)
                                                                   : _loaders.Get(fullname);
         if (!loader) {
             message = "Unsupported format.";

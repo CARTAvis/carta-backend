@@ -25,14 +25,14 @@ namespace carta {
 // are returned rather than logged, so that the caller can name the file and show them in the file info.
 
 // The file info value that a note is about. A note with topic `none` is only logged.
-enum class ZarrNoteTopic { none, reference_pixels, pixel_increment, celestial_frame, spectral_frame, frequency, beam };
+enum class ZarrNoteTopic { NONE, REFERENCE_PIXELS, PIXEL_INCREMENT, CELESTIAL_FRAME, SPECTRAL_FRAME, FREQUENCY, BEAM };
 
 // Something the user should know about a Zarr image's values, for example that a value is approximate
 // or was filled in. A note comes from a carta-zarr diagnostic or from the backend.
 // The file info shows `brief` as the comment of the entry that the note is about, like a FITS header card
 // comment. `detail` is the full sentence, and it goes to the log.
 struct ZarrNote {
-    ZarrNoteTopic topic = ZarrNoteTopic::none;
+    ZarrNoteTopic topic = ZarrNoteTopic::NONE;
     std::string brief;
     std::string detail;
 };
