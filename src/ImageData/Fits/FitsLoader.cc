@@ -558,23 +558,6 @@ bool FitsLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, 
            (!_image->imageInfo().hasMultipleBeams() || (_image->imageInfo().getBeamSet().nstokes() <= 1));
 }
 
-const std::vector<double>& FitsLoader::ChannelFluxDensityFactors() {
-    std::call_once(_channel_flux_density_factors_flag, [&]() {
-        const size_t depth = _image_shape(_axes.z);
-        _channel_flux_density_factors.assign(depth, DOUBLE_NAN);
-        try {
-            auto image = GetImage();
-            std::vector<double> ones(depth, 1.0), result;
-            if (image && ComputeFluxDensityFromSum(*image, ones, ones, result) && (result.size() == depth)) {
-                _channel_flux_density_factors = result;
-            }
-        } catch (const casacore::AipsError& err) {
-            spdlog::warn("Cannot compute flux density factors: {}", err.getMesg());
-        }
-    });
-    return _channel_flux_density_factors;
-}
-
 bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
     const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& /*image_mutex*/,
     std::map<CARTA::StatsType, std::vector<double>>& results, float& progress, const SpectralReadWanted& still_wanted) {
@@ -601,7 +584,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // NaN when the image unit gives no flux density. One factor for all channels, or one for each with a beam per channel.
     const bool channel_beams = _image && _image->imageInfo().hasMultipleBeams();
     const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
-    const double* flux_factors = channel_beams ? ChannelFluxDensityFactors().data() : nullptr;
+    const double* flux_factors = channel_beams ? ChannelFluxDensityFactors(stokes).data() : nullptr;
 
     // Holding the pace keeps it while this call reads, if the region is removed meanwhile
     auto pace_holder = _region_spectral_paces.Of(region_id);
@@ -736,6 +719,10 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     results = state.stats;
     progress = pace.End(state, channels);
     return true;
+}
+
+void FitsLoader::RemoveRegionSpectralData(int region_id) {
+    _region_spectral_paces.Remove(region_id);
 }
 
 } // namespace carta

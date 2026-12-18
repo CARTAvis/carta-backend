@@ -35,6 +35,11 @@ public:
     bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
         const casacore::IPosition& origin, std::mutex& image_mutex, std::map<CARTA::StatsType, std::vector<double>>& results,
         float& progress, const SpectralReadWanted& still_wanted) override;
+    void RemoveRegionSpectralData(int region_id) override;
+
+protected:
+    // How far the profile of each region has got. It is protected, so that a test can count the paces.
+    RegionSpectralPaces _region_spectral_paces;
 
 private:
     std::string _unzip_file;
@@ -59,14 +64,6 @@ private:
 
     // How long one GetRegionSpectralData call reads before it returns
     static constexpr std::chrono::milliseconds _region_spectral_time{250};
-
-    // Flux density of a sum of 1 in each channel, as FluxDensityFactor, for an image with a beam per channel
-    const std::vector<double>& ChannelFluxDensityFactors();
-    std::vector<double> _channel_flux_density_factors;
-    std::once_flag _channel_flux_density_factors_flag;
-
-    // How far the profile of each region has got
-    RegionSpectralPaces _region_spectral_paces;
 
     void AllocateImage(const std::string& hdu) override;
     int GetNumImageHeaders(unsigned int hdu_num, std::string& error);

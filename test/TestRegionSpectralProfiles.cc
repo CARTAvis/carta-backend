@@ -11,6 +11,7 @@
 
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
+#include "ImageData/Fits/FitsLoader.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
 #include "src/Frame/Frame.h"
@@ -630,4 +631,41 @@ TEST_F(RegionSpectralProfileTest, APointOnAnInfinitePixelHasTheCursorValue) {
         EXPECT_EQ(profiles[CARTA::StatsType::NumPixels][z], 1.0) << "channel " << z;
         EXPECT_EQ(profiles[CARTA::StatsType::NanCount][z], 0.0) << "channel " << z;
     }
+}
+
+namespace {
+// A FITS loader that tells how many regions it keeps profiles of
+class CountingFitsLoader : public carta::FitsLoader {
+public:
+    using carta::FitsLoader::FitsLoader;
+    std::size_t Paces() {
+        return _region_spectral_paces.Count();
+    }
+};
+} // namespace
+
+// The FITS loader frees the profiles of a removed region, and of all regions
+TEST_F(RegionSpectralProfileTest, RemovingARegionFreesItsFitsProfiles) {
+    auto loader = std::make_shared<CountingFitsLoader>((FitsImages() / "noise_3d.fits").string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->UseLoaderSpectralData(casacore::IPosition(2, 8, 8)));
+    carta::RegionHandler region_handler;
+    auto spectral_req_message = SetSpectralRequirements(0, 0, "z");
+    std::vector<CARTA::SetSpectralRequirements_SpectralConfig> spectral_requirements = {
+        spectral_req_message.spectral_profiles().begin(), spectral_req_message.spectral_profiles().end()};
+    std::vector<int> regions;
+    for (int i = 0; i < 3; ++i) {
+        int region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, {1, 1, 8, 2, 6, 8, 2, 6}, frame->CoordinateSystem(), false));
+        ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, 0, frame, spectral_requirements));
+        CARTA::SpectralProfileData profile;
+        ASSERT_TRUE(region_handler.FillSpectralProfileData([&](CARTA::SpectralProfileData data) { profile = data; }, region_id, 0, false));
+        EXPECT_EQ(profile.progress(), 1.0);
+        regions.push_back(region_id);
+    }
+    EXPECT_EQ(loader->Paces(), 3);
+    region_handler.RemoveRegion(regions[0]);
+    EXPECT_EQ(loader->Paces(), 2);
+    region_handler.RemoveRegion(ALL_REGIONS);
+    EXPECT_EQ(loader->Paces(), 0);
 }
