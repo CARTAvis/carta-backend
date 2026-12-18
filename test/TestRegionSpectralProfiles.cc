@@ -953,16 +953,18 @@ TEST_F(RegionSpectralProfileTest, ConcurrentHdf5RegionProfiles) {
     }
 }
 
-static CARTA::SetSpectralRequirements_SpectralConfig ProfileConfig(const std::vector<CARTA::StatsType>& types) {
+static CARTA::SetSpectralRequirements_SpectralConfig ProfileConfig(
+    const std::vector<CARTA::StatsType>& types, const std::string& coordinate = "z") {
     CARTA::SetSpectralRequirements_SpectralConfig config;
-    config.set_coordinate("z");
+    config.set_coordinate(coordinate);
     for (auto type : types) {
         config.add_stats_types(type);
     }
     return config;
 }
 
-static std::map<CARTA::StatsType, int> CompleteProfilesSent(carta::RegionHandler& region_handler, int region_id, int file_id, int tasks) {
+static std::map<CARTA::StatsType, int> CompleteProfilesSent(carta::RegionHandler& region_handler, int region_id, int file_id, int tasks,
+    std::map<CARTA::StatsType, std::vector<double>>* last_profiles = nullptr) {
     // Runs the tasks one after the other, and counts the complete profiles of each type that they send
     std::map<CARTA::StatsType, int> sent;
     for (int task = 0; task < tasks; ++task) {
@@ -971,6 +973,9 @@ static std::map<CARTA::StatsType, int> CompleteProfilesSent(carta::RegionHandler
                 if (data.progress() >= 1.0) {
                     for (const auto& profile : data.profiles()) {
                         ++sent[profile.stats_type()];
+                        if (last_profiles) {
+                            (*last_profiles)[profile.stats_type()] = GetSpectralProfileValues<double>(profile);
+                        }
                     }
                 }
             },
@@ -1021,14 +1026,62 @@ TEST_F(RegionSpectralProfileTest, RequirementsReplacedAfterRegionMoves) {
     int file_id(0), region_id(-1);
     ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points_a, csys, false));
     ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum})}));
-    auto sent = CompleteProfilesSent(region_handler, region_id, file_id, 1);
+    std::map<CARTA::StatsType, std::vector<double>> profiles_a;
+    auto sent = CompleteProfilesSent(region_handler, region_id, file_id, 1, &profiles_a);
     ASSERT_EQ(sent[CARTA::StatsType::Sum], 1);
 
     int id(region_id);
     ASSERT_TRUE(SetRegion(region_handler, file_id, id, points_b, csys, false));
     ASSERT_TRUE(region_handler.SetSpectralRequirements(
         region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum, CARTA::StatsType::Mean})}));
-    sent = CompleteProfilesSent(region_handler, region_id, file_id, 2);
+    std::map<CARTA::StatsType, std::vector<double>> profiles_b;
+    sent = CompleteProfilesSent(region_handler, region_id, file_id, 2, &profiles_b);
     EXPECT_EQ(sent[CARTA::StatsType::Sum], 1);
     EXPECT_EQ(sent[CARTA::StatsType::Mean], 1);
+    EXPECT_NE(profiles_b[CARTA::StatsType::Sum], profiles_a[CARTA::StatsType::Sum]);
+
+    // Confirm the Sum profile matches points_b
+    carta::RegionHandler expected_handler;
+    int expected_id(-1);
+    ASSERT_TRUE(SetRegion(expected_handler, file_id, expected_id, points_b, csys, false));
+    ASSERT_TRUE(expected_handler.SetSpectralRequirements(expected_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum})}));
+    std::map<CARTA::StatsType, std::vector<double>> expected_profiles;
+    CompleteProfilesSent(expected_handler, expected_id, file_id, 1, &expected_profiles);
+    EXPECT_EQ(profiles_b[CARTA::StatsType::Sum], expected_profiles[CARTA::StatsType::Sum]);
+}
+
+TEST_F(RegionSpectralProfileTest, StokesChangeClearsCurrentStokesNewStatsOnly) {
+    // A stokes_changed task sends and clears new_stats only for current-stokes ("z") configs, leaving fixed-stokes configs
+    // to be sent by a non-stokes-changed task (#1768)
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_iquv.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+    ASSERT_TRUE(region_handler.SetSpectralRequirements(
+        region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Mean}, "z"), ProfileConfig({CARTA::StatsType::Sum}, "Iz")}));
+
+    auto run_once = [&](bool stokes_changed) {
+        std::map<std::pair<std::string, CARTA::StatsType>, int> sent;
+        region_handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                if (data.progress() >= 1.0) {
+                    for (const auto& profile : data.profiles()) {
+                        ++sent[{profile.coordinate(), profile.stats_type()}];
+                    }
+                }
+            },
+            region_id, file_id, stokes_changed);
+        return sent;
+    };
+
+    auto sent_stokes = run_once(true);
+    EXPECT_EQ(sent_stokes.size(), 1);
+    EXPECT_EQ((sent_stokes[{"z", CARTA::StatsType::Mean}]), 1);
+
+    auto sent_new = run_once(false);
+    EXPECT_EQ(sent_new.size(), 1);
+    EXPECT_EQ((sent_new[{"Iz", CARTA::StatsType::Sum}]), 1);
+
+    auto sent_again = run_once(false);
+    EXPECT_TRUE(sent_again.empty());
 }
