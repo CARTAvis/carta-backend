@@ -222,9 +222,9 @@ protected:
     double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
     std::once_flag _flux_density_factor_flag;
 
-    // The factor of each channel of `stokes`, with the beam of the channel and stokes. A factor is NaN when the unit
-    // is not supported. The reference stays valid while the loader exists.
-    const std::vector<double>& ChannelFluxDensityFactors(int stokes);
+    // The factor of each of the `depth` channels of `stokes`, with the beam of the channel and stokes. A factor is NaN
+    // when the unit is not supported or the image cannot be read. The reference stays valid while the loader exists.
+    const std::vector<double>& ChannelFluxDensityFactors(int stokes, std::size_t depth);
     std::mutex _channel_flux_density_mutex;
     std::map<int, std::vector<double>> _channel_flux_density_factors;
 

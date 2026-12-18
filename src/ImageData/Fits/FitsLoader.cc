@@ -584,7 +584,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // NaN when the image unit gives no flux density. One factor for all channels, or one for each with a beam per channel.
     const bool channel_beams = _image && _image->imageInfo().hasMultipleBeams();
     const double flux_factor = channel_beams ? DOUBLE_NAN : FluxDensityFactor();
-    const double* flux_factors = channel_beams ? ChannelFluxDensityFactors(stokes).data() : nullptr;
+    const double* flux_factors = channel_beams ? ChannelFluxDensityFactors(stokes, depth).data() : nullptr;
 
     // Holding the pace keeps it while this call reads, if the region is removed meanwhile
     auto pace_holder = _region_spectral_paces.Of(region_id);
