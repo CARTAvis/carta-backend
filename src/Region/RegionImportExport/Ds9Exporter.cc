@@ -4,9 +4,11 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-// # Ds9Exporter.cc: export regions in DS9 format
+//# Ds9Exporter.cc: export regions in DS9 format
 
 #include "Ds9Exporter.h"
+
+#include <cmath>
 
 #include <spdlog/fmt/fmt.h>
 
@@ -104,9 +106,14 @@ bool Ds9Exporter::AddRegion(const RegionState& region_state, const CARTA::Region
                 // circle when outer bmaj==bmin and inner bmaj==bmin
                 file_line = fmt::format("annulus({:.9g}, {:.9g}, {:.9g}, {:.9g})", one_based_x, one_based_y, points[2].x(), points[1].x());
             } else {
-                if (rotation > 0.0) {
+                // A negative rotation is still an angle: write it in [0, 360) rather than drop it.
+                float angle = std::fmod(rotation, 360.0f);
+                if (angle < 0.0) {
+                    angle += 360.0;
+                }
+                if (angle != 0.0) {
                     file_line = fmt::format("ellipse({:.9g}, {:.9g}, {:.9g}, {:.9g}, {:.9g}, {:.9g}, {})", one_based_x, one_based_y,
-                        points[2].x(), points[2].y(), points[1].x(), points[1].y(), rotation);
+                        points[2].x(), points[2].y(), points[1].x(), points[1].y(), angle);
                 } else {
                     file_line = fmt::format("ellipse({:.9g}, {:.9g}, {:.9g}, {:.9g}, {:.9g}, {:.9g})", one_based_x, one_based_y,
                         points[2].x(), points[2].y(), points[1].x(), points[1].y());

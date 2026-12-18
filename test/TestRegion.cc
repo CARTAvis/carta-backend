@@ -197,6 +197,29 @@ TEST(AnnulusMaskTest, MatchedHoleWithoutPixelCentreSelectsTheOuterEllipse) {
     }
 }
 
+// The export record of an annulus has one form on any image: its outer and inner ellipse in "regions".
+TEST(AnnulusMaskTest, ExportRecordHasTheSameFormOnAMatchedImage) {
+    auto source = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
+    auto shifted = std::make_shared<casacore::CoordinateSystem>(*source);
+    auto reference = shifted->referencePixel();
+    reference(0) += 0.7;
+    ASSERT_TRUE(shifted->setReferencePixel(reference));
+    const casacore::IPosition shape(2, 20, 20);
+    Region annulus(RegionState(0, CARTA::ANNULUS, {Message::Point(10, 10), Message::Point(4, 2), Message::Point(2, 1)}, 30), source);
+    int file_id = 0;
+    for (const auto& target : {source, shifted}) {
+        SCOPED_TRACE(file_id);
+        const auto record = annulus.GetImageRegionRecord(file_id, target, shape);
+        ASSERT_TRUE(record.isDefined("regions"));
+        EXPECT_FALSE(record.isDefined("region1"));
+        const auto& regions = record.asRecord("regions");
+        EXPECT_EQ(regions.asInt("nr"), 2);
+        EXPECT_EQ(regions.asRecord(0).asString("name"), "LCEllipsoid");
+        EXPECT_EQ(regions.asRecord(1).asString("name"), "LCEllipsoid");
+        ++file_id;
+    }
+}
+
 TEST(AnnulusMaskTest, ThinAnnulusWithIdenticalOuterAndInnerPixelsIsEmpty) {
     auto csys = std::make_shared<casacore::CoordinateSystem>(casacore::CoordinateUtil::defaultCoords2D());
     const casacore::IPosition shape(2, 20, 20);

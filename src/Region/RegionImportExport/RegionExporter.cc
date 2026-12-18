@@ -342,14 +342,8 @@ bool RegionExporter::ConvertRecordToAnnulus(const RegionState& region_state, con
     bool outer_ok(false), inner_ok(false);
     EllipseWcsTransform shared_transform;
 
-    if (region_record.isDefined("region1") && region_record.isDefined("region2")) {
-        const casacore::RecordInterface& outer_rec = region_record.asRecord("region1");
-        const casacore::RecordInterface& inner_rec = region_record.asRecord("region2");
-        outer_ok = ConvertRecordToEllipse(
-            region_state.control_points[1], true, outer_rec, export_pixels, outer_cp, outer_rot, true, &shared_transform);
-        inner_ok = ConvertRecordToEllipse(
-            region_state.control_points[2], true, inner_rec, export_pixels, inner_cp, inner_rot, true, &shared_transform);
-    } else if (region_record.isDefined("regions")) {
+    // The outer and the inner ellipse, in that order, as both the reference image and RegionConverter give them.
+    if (region_record.isDefined("regions")) {
         const casacore::RecordInterface& regions_rec = region_record.asRecord("regions");
         if (!regions_rec.isDefined("nr") || regions_rec.asInt("nr") < 2) {
             return false;

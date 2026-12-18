@@ -4,12 +4,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-// # Ds9Importer.cc: import regions in DS9 format
+//# Ds9Importer.cc: import regions in DS9 format
 
 #include "Ds9Importer.h"
 
 #include <algorithm>
 #include <cmath>
+#include <regex>
 
 #include <casacore/casa/Quanta/QMath.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
@@ -117,8 +118,19 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
     _global_properties = properties;
 }
 
+bool Ds9Importer::HasRingCount(const std::string& file_line) {
+    // The region definition ends at the # that starts its properties. An annotation line starts with "# " itself.
+    size_t start = (!file_line.empty() && file_line[0] == '#') ? 1 : 0;
+    std::string definition = file_line.substr(start, file_line.find('#', start) - start);
+    static const std::regex ring_count("(^|[\\s,(])n\\s*=", std::regex::icase);
+    return std::regex_search(definition, ring_count);
+}
+
 RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     bool is_annotation(file_line[0] == '#');
+    // DS9 n= asks for several rings, which an annulus region cannot hold. Read it from the region definition only: the text after a
+    // # holds properties such as a label, which may contain " n=".
+    const bool has_ring_count = HasRingCount(file_line);
 
     // Parse region definition into parameters and properties
     std::vector<std::string> parameters;
@@ -131,12 +143,13 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     }
 
     // Region name
-    std::string region_name(parameters[0]);
-    if (parameters[1] == "point") { // e.g. "circle point" etc.
-        region_name = "point";
+    // DS9 marks an included region with +, an excluded one with -.
+    if ((parameters[0][0] == '+') || (parameters[0][0] == '-')) {
+        parameters[0] = parameters[0].substr(1);
     }
-    if ((region_name[0] == '+') || (region_name[0] == '-')) {
-        region_name = region_name.substr(1);
+    std::string region_name(parameters[0]);
+    if (parameters.size() > 1 && parameters[1] == "point") { // e.g. "circle point" etc.
+        region_name = "point";
     }
 
     RegionState region_state;
@@ -148,8 +161,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
             region_state.rotation = std::stod(properties["textangle"]);
         }
     } else if (region_name == "ellipse") {
-        // DS9 n= asks for several rings, which an annulus region cannot hold.
-        if (properties.count("n")) {
+        if (has_ring_count) {
             _errors.append(
                 "Elliptical annulus syntax error: expected a center, exactly four radii, and an optional angle; multiple rings and n= "
                 "are not supported.\n");
@@ -161,7 +173,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     } else if (region_name == "circle") {
         region_state = ImportCircleRegion(parameters, is_annotation);
     } else if (region_name == "annulus") {
-        if (properties.count("n")) {
+        if (has_ring_count) {
             _errors.append(
                 "Circular annulus syntax error: expected a center and exactly two radii; multiple rings and n= are not supported.\n");
         } else {
@@ -196,7 +208,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
         } else {
             bool is_annulus = (region_name == "annulus") || ((region_name == "ellipse" || region_name == "box") && parameters.size() > 6) ||
-                              (region_name == "ellipse" && properties.count("n"));
+                              (region_name == "ellipse" && has_ring_count);
             if (!is_annulus) { // error already appended
                 _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
             }
@@ -415,12 +427,36 @@ RegionState Ds9Importer::ImportAnnulusRegion(std::vector<std::string>& parameter
             const bool circular = region_name == "annulus";
             EllipseWcsTransform shared_transform;
             const double angle = nparam > 7 ? param_quantities[6].getValue() : 0.0;
+            const auto is_pixel_length = [](const casacore::Quantity& length) {
+                return length.getUnit() == "pixel" || length.getUnit() == "pix";
+            };
+            // A radius given in image pixels (DS9 suffix p or i) as an equal angle on the sky, from the size of a pixel along x.
+            const auto pixel_length_to_world = [&](const casacore::Quantity& length) {
+                const auto units = _coord_sys->worldAxisUnits();
+                return casacore::Quantity(length.getValue() * std::abs(_coord_sys->increment()(0)), units(0));
+            };
             const auto convert_axes = [&](size_t offset, CARTA::Point& axes, double& pixel_angle) {
                 const auto& first = param_quantities[offset];
                 const auto& second = circular ? first : param_quantities[offset + 1];
-                if (circular && (first.getUnit() == "pixel" || first.getUnit() == "pix")) {
+                if (circular && is_pixel_length(first)) {
                     axes = Message::Point(first.getValue(), first.getValue());
                     pixel_angle = 0;
+                    return true;
+                }
+                if (is_pixel_length(first) || is_pixel_length(second)) {
+                    // The axes keep their pixel lengths, and the angle is converted as for the same ellipse on the sky.
+                    const auto first_world = is_pixel_length(first) ? pixel_length_to_world(first) : first;
+                    const auto second_world = is_pixel_length(second) ? pixel_length_to_world(second) : second;
+                    if (!WorldEllipseAxesToPixels(*_coord_sys, pixel_coords, first_world, second_world, angle, _file_coord_frame, axes,
+                            pixel_angle, true, &shared_transform)) {
+                        return false;
+                    }
+                    if (is_pixel_length(first)) {
+                        axes.set_x(first.getValue());
+                    }
+                    if (is_pixel_length(second)) {
+                        axes.set_y(second.getValue());
+                    }
                     return true;
                 }
                 return WorldEllipseAxesToPixels(

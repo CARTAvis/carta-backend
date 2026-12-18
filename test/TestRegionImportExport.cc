@@ -11,6 +11,8 @@
 #include <cmath>
 #include <set>
 
+#include <spdlog/fmt/fmt.h>
+
 #include <carta-protobuf/enums.pb.h>
 
 #include "CommonTestUtilities.h"
@@ -1265,7 +1267,8 @@ TEST_F(RegionImportExportTest, TestDs9AnnulusAxisChangeIsReportedBeyondRounding)
 TEST_F(RegionImportExportTest, TestDs9AnnulusRingCountIsRejected) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     auto frame = std::make_shared<Frame>(0, loader, "0");
-    for (const std::string line : {"annulus(20,20,2,8,n=3)", "ellipse(20,20,4,2,8,4,n=3)", "ellipse(20,20,8,4,n=3)"}) {
+    for (const std::string line : {"annulus(20,20,2,8,n=3)", "ellipse(20,20,4,2,8,4,n=3)", "ellipse(20,20,8,4,n=3)", "annulus(5,5,1,3,N=3)",
+             "annulus(5,5,1,3, n = 3)"}) {
         SCOPED_TRACE(line);
         carta::RegionHandler handler;
         CARTA::ImportRegionAck ack;
@@ -1275,6 +1278,106 @@ TEST_F(RegionImportExportTest, TestDs9AnnulusRingCountIsRejected) {
         EXPECT_THAT(ack.message(), testing::HasSubstr("multiple rings and n= are not supported"));
         EXPECT_THAT(ack.message(), testing::Not(testing::HasSubstr("Invalid DS9 region syntax")));
     }
+}
+
+// A label is a property after the #: an " n=" in it does not ask for rings.
+TEST_F(RegionImportExportTest, TestDs9RingCountInALabelIsNotRead) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const std::string line : {"ellipse(20,20,8,4) # text={ring n=3}", "ellipse(20,20,8,4) # color=red text={ring n=3}",
+             "annulus(20,20,2,8) # text={ring n=3}", "ellipse(20,20,4,2,8,4) # text={ring n=3}"}) {
+        SCOPED_TRACE(line);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, ack);
+        EXPECT_TRUE(ack.success()) << ack.message();
+        EXPECT_EQ(ack.regions_size(), 1);
+        EXPECT_THAT(ack.message(), testing::Not(testing::HasSubstr("n= are not supported")));
+    }
+}
+
+// A comment line that starts with "# annulus" is not an annulus annotation, which has its parameters in parentheses.
+TEST_F(RegionImportExportTest, TestDs9AnnulusCommentLineIsSkipped) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const std::string comment : {"# annulus", "# annulus of the source"}) {
+        SCOPED_TRACE(comment);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + comment + "\ncircle(5,5,2)\n", false, ack);
+        EXPECT_TRUE(ack.success()) << ack.message();
+        EXPECT_EQ(ack.regions_size(), 1);
+        EXPECT_EQ(ack.message(), "");
+    }
+}
+
+// DS9 marks an included region with +, as for any other shape.
+TEST_F(RegionImportExportTest, TestDs9IncludedAnnulusImports) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    for (const std::string line : {"+annulus(5,5,1,3)", "+ellipse(5,5,2,1,4,2)"}) {
+        SCOPED_TRACE(line);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, ack);
+        EXPECT_TRUE(ack.success()) << ack.message();
+        ASSERT_EQ(ack.regions_size(), 1);
+        EXPECT_THAT(ack.regions().begin()->second.region_type(), testing::AnyOf(CARTA::ANNULUS, CARTA::ANNANNULUS));
+    }
+}
+
+// Radii given in image pixels (DS9 p or i) in a sky-coordinate file keep their pixel lengths, for an elliptical annulus too.
+TEST_F(RegionImportExportTest, TestDs9WorldEllipticalAnnulusWithPixelRadii) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    auto csys = frame->CoordinateSystem();
+    casacore::Vector<casacore::Double> world = csys->toWorld(casacore::Vector<casacore::Double>(2, 4.0));
+    casacore::Quantity ra(world(0), csys->worldAxisUnits()(0)), dec(world(1), csys->worldAxisUnits()(1));
+    const double pixel_arcsec = casacore::Quantity(std::abs(csys->increment()(0)), csys->worldAxisUnits()(0)).get("arcsec").getValue();
+    const std::string center = fmt::format("{:.9f},{:.9f}", ra.get("deg").getValue(), dec.get("deg").getValue());
+
+    std::map<std::string, CARTA::RegionInfo> imported;
+    for (const auto& [name, radii] : std::map<std::string, std::string>{{"pixel", "2p,1p,4p,2i"},
+             {"arcsec", fmt::format("{}\",{}\",{}\",{}\"", 2 * pixel_arcsec, pixel_arcsec, 4 * pixel_arcsec, 2 * pixel_arcsec)}}) {
+        SCOPED_TRACE(name);
+        carta::RegionHandler handler;
+        CARTA::ImportRegionAck ack;
+        handler.ImportRegion(0, frame, CARTA::DS9_REG, "fk5\nellipse(" + center + "," + radii + ",30)\n", false, ack);
+        ASSERT_TRUE(ack.success()) << ack.message();
+        ASSERT_EQ(ack.regions_size(), 1);
+        imported[name] = ack.regions().begin()->second;
+    }
+    const auto& pixel = imported["pixel"];
+    ASSERT_EQ(pixel.control_points_size(), 3);
+    EXPECT_FLOAT_EQ(pixel.control_points(1).x(), 4);
+    EXPECT_FLOAT_EQ(pixel.control_points(1).y(), 2);
+    EXPECT_FLOAT_EQ(pixel.control_points(2).x(), 2);
+    EXPECT_FLOAT_EQ(pixel.control_points(2).y(), 1);
+    // The same ellipse given in arcsec, on these square pixels, has the same pixel axes and angle.
+    EXPECT_NEAR(pixel.rotation(), imported["arcsec"].rotation(), 1e-3);
+    EXPECT_NEAR(imported["arcsec"].control_points(1).x(), 4, 1e-3);
+}
+
+// A negative rotation is an angle too: the DS9 pixel export writes it in [0, 360), and it imports as the same angle.
+TEST_F(RegionImportExportTest, TestDs9PixelAnnulusExportKeepsNegativeRotation) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, CARTA::ANNULUS, {5, 5, 3, 1.5, 1.5, 0.75}, -120, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> styles{{region_id, GetRegionStyle(CARTA::ANNULUS)}};
+    std::string filename;
+    CARTA::ExportRegionAck export_ack;
+    handler.ExportRegion(0, frame, CARTA::DS9_REG, CARTA::PIXEL, styles, filename, false, export_ack);
+    ASSERT_TRUE(export_ack.success()) << export_ack.message();
+    std::vector<std::string> contents = {export_ack.contents().begin(), export_ack.contents().end()};
+    EXPECT_THAT(ConcatContents(contents), testing::HasSubstr(", 330)"));
+
+    carta::RegionHandler import_handler;
+    CARTA::ImportRegionAck import_ack;
+    import_handler.ImportRegion(0, frame, CARTA::DS9_REG, ConcatContents(contents), false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 1) << import_ack.message();
+    EXPECT_NEAR(std::fmod(import_ack.regions().begin()->second.rotation() + 360.0, 360.0), 240.0, 1e-3);
 }
 
 TEST_F(RegionImportExportTest, TestInvalidAnnotationAnnulusImportReportsReason) {

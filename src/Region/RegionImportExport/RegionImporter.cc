@@ -66,8 +66,12 @@ bool RegionImporter::IsCommentLine(const std::string& file_line) {
     if (file_line[0] != '#') {
         return false;
     }
-    if (file_line.find("# textbox") == 0 || file_line.find("# circle") == 0 || file_line.find("# segment") == 0 ||
-        file_line.find("# annulus") == 0) {
+    // An annulus annotation has its parameters in parentheses; other lines starting with "# annulus" are comments.
+    const std::string annulus_prefix("# annulus");
+    const size_t after_annulus =
+        file_line.find(annulus_prefix) == 0 ? file_line.find_first_not_of(' ', annulus_prefix.size()) : std::string::npos;
+    const bool is_annulus_annotation = after_annulus != std::string::npos && file_line[after_annulus] == '(';
+    if (file_line.find("# textbox") == 0 || file_line.find("# circle") == 0 || file_line.find("# segment") == 0 || is_annulus_annotation) {
         // not in map, are type RECTANGLE (CRTF "centerbox", DS9 "box"), ELLIPSE ("ellipse"), and POLYLINE
         return false;
     }

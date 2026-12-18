@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-// # RegionConverter.cc: implementation of class for converting a region
+//# RegionConverter.cc: implementation of class for converting a region
 
 #include "RegionConverter.h"
 
@@ -1118,11 +1118,14 @@ casacore::TableRecord RegionConverter::GetAnnulusRecord(std::shared_ptr<casacore
             return record;
         }
 
-        // Exporter-only intermediate record; RegionExporter accepts these ellipse records as region1/region2.
-        // This is not a serialized casacore LCDifference and must not be passed to LCRegion::fromRecord.
+        // The same form as the annulus record of the reference image (Region::GetControlPointsRecord): the outer and the inner
+        // ellipse, in that order, in "regions".
+        casacore::TableRecord regions_record;
+        regions_record.defineRecord(0, outer_record);
+        regions_record.defineRecord(1, inner_record);
+        regions_record.define("nr", 2);
         record.define("name", "LCDifference");
-        record.defineRecord("region1", outer_record);
-        record.defineRecord("region2", inner_record);
+        record.defineRecord("regions", regions_record);
     } catch (const casacore::AipsError& err) {
         spdlog::error("Error converting annulus to image: {}", err.getMesg());
     }

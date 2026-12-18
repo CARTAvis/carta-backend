@@ -341,9 +341,15 @@ void MomentGenerator::SetMomentImageLogger(
         region_info = "Region: annulus[";
     }
 
-    for (auto point : control_points) {
+    // An annulus is not written as CRTF: CRTF gives a circular annulus as [[x, y], [inner, outer]]. Name its points instead.
+    const std::vector<std::string> annulus_labels = {"center ", "outer ", "inner "};
+    for (size_t i = 0; i < control_points.size(); ++i) {
+        const auto& point = control_points[i];
         if (region_info.back() == ']') {
             region_info += ", ";
+        }
+        if (region_state.type == CARTA::RegionType::ANNULUS && i < annulus_labels.size()) {
+            region_info += annulus_labels[i];
         }
         region_info += fmt::format("[{:.4f}pix, {:.4f}pix]", point.x(), point.y());
     }
