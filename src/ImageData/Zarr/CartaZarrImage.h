@@ -64,7 +64,7 @@ public:
     const carta::zarr::Image& ZarrImage() const {
         return *_zarr_image;
     }
-    // The shared context the image reads through. Null for an image opened for ZarrUse::file_info.
+    // The shared context the image reads through. Null for an image opened for ZarrUse::FILE_INFO.
     const carta::zarr::Context* SharedContext() const {
         return _zarr_context.get();
     }
