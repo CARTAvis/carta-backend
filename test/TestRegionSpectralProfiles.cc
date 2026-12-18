@@ -9,41 +9,21 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/TempImage.h>
+#include <chrono>
 #include <cmath>
 #include <functional>
+#include <thread>
 
 #include "CommonTestUtilities.h"
 #include "ExpectedStatistics.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Hdf5Loader.h"
+#include "ReadHookImage.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
 #include "src/Frame/Frame.h"
 
 using namespace carta;
-
-// Image that calls a function when its pixels are read, to change requirements during a calculation.
-class ReadHookImage : public casacore::TempImage<float> {
-public:
-    ReadHookImage(const casacore::IPosition& shape, std::function<void(const casacore::Slicer&)> on_read)
-        : casacore::TempImage<float>(casacore::TiledShape(shape), casacore::CoordinateUtil::defaultCoords3D()), _on_read(on_read) {}
-
-    // Sub-images clone the image; TempImage copies share its pixels.
-    casacore::ImageInterface<float>* cloneII() const override {
-        return new ReadHookImage(*this);
-    }
-
-protected:
-    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
-        if (_on_read) {
-            _on_read(section);
-        }
-        return casacore::TempImage<float>::doGetSlice(buffer, section);
-    }
-
-private:
-    std::function<void(const casacore::Slicer&)> _on_read;
-};
 
 class RegionSpectralProfileTest : public ::testing::Test {
 public:
@@ -378,6 +358,54 @@ TEST_F(RegionSpectralProfileTest, TestDroppedExtraStatisticStopsWhileOtherProfil
     // The incomplete Median profile is not cached: requiring it again calculates it in full.
     ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {mean_and_median}));
     ASSERT_TRUE(handler.FillSpectralProfileData([&data](CARTA::SpectralProfileData response) { data = response; }, region_id, 0, false));
+    ASSERT_EQ(data.profiles_size(), 1);
+    ASSERT_EQ(data.profiles(0).stats_type(), CARTA::StatsType::Median);
+    auto medians = GetSpectralProfileValues<double>(data.profiles(0));
+    ASSERT_EQ(medians.size(), depth);
+    for (int z = 0; z < depth; ++z) {
+        EXPECT_DOUBLE_EQ(medians[z], 16.0 * z + 7.5) << "channel " << z;
+    }
+}
+
+TEST_F(RegionSpectralProfileTest, TestDroppedQuantileNotCachedWhileAnotherQuantileContinues) {
+    // Quantiles are calculated together: after Median is deselected from [Q1, Median], the pass for Q1 still returns Median.
+    // The incomplete Median profile must not be cached.
+    const int depth = 4 * INIT_DELTA_Z;
+    carta::RegionHandler handler;
+    int region_id(-1);
+    std::shared_ptr<Frame> frame;
+    CARTA::SetSpectralRequirements_SpectralConfig q1_only;
+    q1_only.set_coordinate("z");
+    q1_only.add_stats_types(CARTA::StatsType::Q1);
+    bool dropped(false);
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 4, 4, depth));
+    casacore::Array<float> pixels(image->shape());
+    indgen(pixels);
+    image->put(pixels);
+    frame = std::make_shared<Frame>(0, FileLoader::GetLoader(image, "read-hook-test"), "0");
+    image->SetReadHook([&](const casacore::Slicer& section) {
+        // Slow reads keep the chunks small, so that several follow the change.
+        std::this_thread::sleep_for(std::chrono::milliseconds(30));
+        if (!dropped && section.start()(2) >= INIT_DELTA_Z) {
+            dropped = true;
+            ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {q1_only}));
+        }
+    });
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 3, 3, 3, 3, 0}, frame->CoordinateSystem(), false));
+    auto q1_and_median = q1_only;
+    q1_and_median.add_stats_types(CARTA::StatsType::Median);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {q1_and_median}));
+
+    CARTA::SpectralProfileData data;
+    auto receive = [&data](CARTA::SpectralProfileData response) { data = response; };
+    ASSERT_TRUE(handler.FillSpectralProfileData(receive, region_id, 0, false));
+    ASSERT_TRUE(dropped);
+    ASSERT_EQ(data.progress(), 1.0);
+    image->SetReadHook(nullptr);
+
+    // Requiring Median again calculates it in full instead of returning the incomplete profile.
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {q1_and_median}));
+    ASSERT_TRUE(handler.FillSpectralProfileData(receive, region_id, 0, false));
     ASSERT_EQ(data.profiles_size(), 1);
     ASSERT_EQ(data.profiles(0).stats_type(), CARTA::StatsType::Median);
     auto medians = GetSpectralProfileValues<double>(data.profiles(0));

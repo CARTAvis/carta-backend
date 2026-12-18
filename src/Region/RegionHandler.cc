@@ -1614,6 +1614,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     // The extra statistics sort the pixels of each channel. Stop calculating one as soon as it is no longer required, even while
     // other profiles of this request still are; those other profiles still complete.
     std::vector<CARTA::StatsType> requested_extra_stats(extra_stats);
+    // Quantiles are calculated together, so a dropped one can still come back with another; ignore it.
+    std::set<CARTA::StatsType> dropped_extra_stats;
 
     // Get 2D region with original image coordinate to check if inside image and whether to use loader.
     // A computed stokes is calculated from the image's own stokes, so it uses the LCRegion of the image too.
@@ -1828,6 +1830,9 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // Copy partial profile to results and cache_results (all stats)
         for (const auto& profile : partial_profiles) {
             auto stats_type = profile.first;
+            if (dropped_extra_stats.count(stats_type)) {
+                continue;
+            }
             const std::vector<double>& stats_data = profile.second;
             if (profile_start + stats_data.size() > profile_size) {
                 spdlog::error("Spectral profile has more channels than the range {} to {}", z_range.from, z_range.to);
@@ -1891,6 +1896,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             computed_cache_types.erase(type);
             cache_results.erase(type);
             results.erase(type);
+            dropped_extra_stats.insert(type);
             it = requested_extra_stats.erase(it);
         }
 
