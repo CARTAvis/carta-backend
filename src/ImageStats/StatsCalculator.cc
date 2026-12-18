@@ -115,14 +115,20 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
                 statistics.setData(data.begin(), mask.cbegin(), data.size());
                 double median = DOUBLE_NAN, q1 = DOUBLE_NAN, q3 = DOUBLE_NAN, mad = DOUBLE_NAN;
                 if (has_valid) {
-                    if (calculate_quantiles) {
-                        std::map<double, double> quantiles;
-                        median = statistics.getMedianAndQuantiles(quantiles, {0.25, 0.75});
-                        q1 = quantiles.at(0.25);
-                        q3 = quantiles.at(0.75);
-                    }
-                    if (calculate_mad) {
-                        mad = statistics.getMedianAbsDevMed();
+                    try {
+                        if (calculate_quantiles) {
+                            std::map<double, double> quantiles;
+                            median = statistics.getMedianAndQuantiles(quantiles, {0.25, 0.75});
+                            q1 = quantiles.at(0.25);
+                            q3 = quantiles.at(0.75);
+                        }
+                        if (calculate_mad) {
+                            mad = statistics.getMedianAbsDevMed();
+                        }
+                    } catch (const casacore::AipsError& err) {
+                        // As for the basic statistics, a failed calculation gives NaN instead of stopping the others.
+                        spdlog::debug("Error calculating quantile statistics: {}", err.getMesg());
+                        median = q1 = q3 = mad = DOUBLE_NAN;
                     }
                 }
                 if (calculate_quantiles) {
