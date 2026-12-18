@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-* Added median, median absolute deviation, first and third quartiles, and interquartile range for image and region statistics and region spectral profiles ([#1625](https://github.com/CARTAvis/carta-backend/pull/1625)).
+* Added median, median absolute deviation, first and third quartiles, and interquartile range for image and region statistics and region spectral profiles ([#1421](https://github.com/CARTAvis/carta-backend/issues/1421)).
 
 ### Fixed
 * Fixed incorrect scientic notation parsing ([#1632](https://github.com/CARTAvis/carta-backend/issues/1632)).
