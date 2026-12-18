@@ -210,9 +210,8 @@ bool PvPreviewCube::DoRebin() {
 void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel) {
     // Cache preview image data in memory
     // First check if user cancelled.
-    if (_stop_cube) {
+    if (_stop_cube.exchange(false)) {
         cancel = true;
-        _stop_cube = false; // reset for next preview
         return;
     }
 
@@ -250,10 +249,9 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
         auto t_start = std::chrono::high_resolution_clock::now();
         for (auto ichan = 0; ichan < nchan; ichan += rebin_z) {
             // Check for cancel
-            if (_stop_cube) {
+            if (_stop_cube.exchange(false)) {
                 cancel = true;
                 _cube_data.resize();
-                _stop_cube = false; // reset for next preview
                 return;
             }
 

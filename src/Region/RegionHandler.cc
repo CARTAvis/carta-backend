@@ -1280,16 +1280,17 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
             frame, pv_data, pv_shape, pos_axis_type, offset_increment, start_chan, stokes_index, reverse, pv_image, message);
         cancelled &= PvStopped(file_id);
 
-        // Cleanup
-        std::unique_lock<std::mutex> pv_lock(_pv_mutex);
-        _stop_pv.erase(file_id);
-        pv_lock.unlock();
-
         // Close source image if on disk and not used elsewhere
         if (!source_filename.empty()) {
             frame->CloseCachedImage(source_filename);
         }
         frame_lock.unlock();
+    }
+
+    // Cleanup stop flag even when GetLineProfiles() cancelled or failed
+    {
+        std::lock_guard<std::mutex> pv_lock(_pv_mutex);
+        _stop_pv.erase(file_id);
     }
 
     if (cancelled) {
@@ -1336,11 +1337,18 @@ bool RegionHandler::UpdatePvPreviewImage(
         if (preview_cut->HasPreviewFileRegionIds(file_id, region_id)) {
             auto preview_id = pv_preview_cut.first;
 
-            if (_pv_preview_cubes.find(preview_id) == _pv_preview_cubes.end()) {
+            std::shared_ptr<PvPreviewCube> preview_cube;
+            {
+                std::shared_lock pv_cube_lock(_pv_cube_mutex);
+                auto it = _pv_preview_cubes.find(preview_id);
+                if (it != _pv_preview_cubes.end()) {
+                    preview_cube = it->second;
+                }
+            }
+            if (!preview_cube) {
                 spdlog::debug("No preview cube found");
                 return preview_updated;
             }
-            auto preview_cube = _pv_preview_cubes.at(preview_id);
 
             auto frame_id = GetPvPreviewFrameId(preview_id);
             if (!GetFrame(frame_id)) {
