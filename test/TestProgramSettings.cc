@@ -15,6 +15,9 @@
 
 #include <fstream>
 #include <iostream>
+#include <string>
+#include <utility>
+#include <vector>
 
 #define GTEST_COUT std::cerr << "[          ] [ DEBUG ]"
 
@@ -414,7 +417,7 @@ TEST_F(ProgramSettingsTest, AnIntegerOutOfRangeInAFileIsIgnored) {
     EXPECT_EQ(settings.zarr_data_copy_concurrency, 0);
     EXPECT_EQ(settings.zarr_file_io_concurrency, 0);
     EXPECT_EQ(settings.verbosity, 2);
-    EXPECT_EQ(settings.warning_msgs.size(), 2);
+    EXPECT_EQ(settings.warning_msgs.size(), 1);
 }
 
 // A user value out of range does not replace a valid system value. The files are merged as ApplyJSONSettings merges them.
@@ -431,13 +434,58 @@ TEST_F(ProgramSettingsTest, AUserIntegerOutOfRangeKeepsTheSystemValue) {
     fs::remove(user_path);
     EXPECT_EQ(settings.zarr_data_copy_concurrency, 2);
     EXPECT_EQ(settings.omp_thread_count, 3);
-    EXPECT_EQ(settings.warning_msgs.size(), 2);
+    EXPECT_EQ(settings.warning_msgs.size(), 1);
 }
 
 // A port out of range is ignored, whether it is one number or in a list
 TEST_F(ProgramSettingsTest, APortOutOfRangeInAFileIsIgnored) {
     const auto path = fs::temp_directory_path() / fmt::format("carta-port-range-{}.json", ::getpid());
     for (const auto* text : {R"({"port": 4294967297})", R"({"port": [3003, 4294967297]})"}) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_TRUE(settings.port.empty()) << text;
+        EXPECT_EQ(settings.warning_msgs.size(), 1) << text;
+    }
+    fs::remove(path);
+}
+
+// The bounds of an integer setting are kept, and a value near 2^64 is not read as a negative number
+TEST_F(ProgramSettingsTest, IntegerSettingsKeepTheirBounds) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-int-bounds-{}.json", ::getpid());
+    const std::vector<std::pair<std::string, int>> kept = {
+        {R"({"zarr_io": 2147483647})", 2147483647}, {R"({"zarr_io": -2147483648})", -2147483648}};
+    for (const auto& [text, value] : kept) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_EQ(settings.zarr_file_io_concurrency, value) << text;
+        EXPECT_TRUE(settings.warning_msgs.empty()) << text;
+    }
+    for (const auto* text : {R"({"zarr_io": 2147483648})", R"({"zarr_io": -2147483649})", R"({"zarr_io": 18446744073709551615})"}) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_EQ(settings.zarr_file_io_concurrency, 0) << text;
+        EXPECT_EQ(settings.warning_msgs.size(), 1) << text;
+    }
+    fs::remove(path);
+}
+
+// A port is from 0 to 65535. The end of a range of ports can also be -1.
+TEST_F(ProgramSettingsTest, PortsKeepTheirBounds) {
+    const auto path = fs::temp_directory_path() / fmt::format("carta-port-bounds-{}.json", ::getpid());
+    const std::vector<std::pair<std::string, std::vector<int>>> kept = {
+        {R"({"port": 65535})", {65535}}, {R"({"port": 0})", {0}}, {R"({"port": [3003, -1]})", {3003, -1}}};
+    for (const auto& [text, ports] : kept) {
+        std::ofstream(path) << text;
+        carta::ProgramSettings settings;
+        settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
+        EXPECT_EQ(settings.port, ports) << text;
+        EXPECT_TRUE(settings.warning_msgs.empty()) << text;
+    }
+    for (const auto* text :
+        {R"({"port": 65536})", R"({"port": -1})", R"({"port": [3003, 65536]})", R"({"port": [18446744073709551615]})"}) {
         std::ofstream(path) << text;
         carta::ProgramSettings settings;
         settings.SetSettingsFromJSON(settings.JSONSettingsFromFile(path));
