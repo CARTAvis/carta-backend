@@ -108,17 +108,23 @@ void RegionHandler::RemoveRegion(int region_id) {
     }
 
     // Disconnect region(s)
-    // Copy pointers first: a running task may need the region mutex to finish
-    std::vector<std::pair<int, std::shared_ptr<Region>>> regions;
+    // Copy pointers first: a running task may need the region mutex to finish.
+    // Record which call disconnected each region so only that call removes its requirements, caches, and map entry.
+    struct DisconnectedRegion {
+        int id;
+        std::shared_ptr<Region> region;
+        bool disconnected;
+    };
+    std::vector<DisconnectedRegion> regions;
     std::unique_lock<std::mutex> region_lock(_region_mutex);
     for (auto& region : _regions) {
         if (region_id == ALL_REGIONS || region.first == region_id) {
-            regions.push_back(region);
+            regions.push_back({region.first, region.second, region.second->Disconnect()});
         }
     }
     region_lock.unlock();
-    for (auto& region : regions) {
-        region.second->WaitForTaskCancellation();
+    for (auto& entry : regions) {
+        entry.region->WaitForTaskCancellation();
     }
 
     // Remove the data of these regions only, now that no task uses it and before their ids can be used again. A region set
@@ -129,10 +135,13 @@ void RegionHandler::RemoveRegion(int region_id) {
         frames.push_back(frame.second);
     }
     frame_lock.unlock();
-    for (auto& region : regions) {
-        RemoveRegionRequirementsCache(region.first);
+    for (auto& entry : regions) {
+        if (!entry.disconnected) {
+            continue;
+        }
+        RemoveRegionRequirementsCache(entry.id);
         for (auto& frame : frames) {
-            frame->RemoveLoaderSpectralData(region.first);
+            frame->RemoveLoaderSpectralData(entry.id);
         }
     }
     if (region_id == ALL_REGIONS) {
@@ -141,9 +150,12 @@ void RegionHandler::RemoveRegion(int region_id) {
 
     // Erase these region(s)
     region_lock.lock();
-    for (auto& region : regions) {
-        auto it = _regions.find(region.first);
-        if (it != _regions.end() && it->second == region.second) {
+    for (auto& entry : regions) {
+        if (!entry.disconnected) {
+            continue;
+        }
+        auto it = _regions.find(entry.id);
+        if (it != _regions.end() && it->second == entry.region) {
             _regions.erase(it);
         }
     }
@@ -584,10 +596,14 @@ bool RegionHandler::SetStatsRequirements(
 }
 
 void RegionHandler::RemovePvPreviews() {
-    std::unique_lock pv_cut_lock(_pv_cut_mutex);
-    _pv_preview_cuts.clear();
-    std::unique_lock pv_cube_lock(_pv_cube_mutex);
-    _pv_preview_cubes.clear();
+    {
+        std::unique_lock pv_cut_lock(_pv_cut_mutex);
+        _pv_preview_cuts.clear();
+    }
+    {
+        std::unique_lock pv_cube_lock(_pv_cube_mutex);
+        _pv_preview_cubes.clear();
+    }
 }
 
 void RegionHandler::RemoveRegionRequirementsCache(int region_id) {

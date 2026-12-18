@@ -1004,7 +1004,8 @@ TEST_F(RegionTest, SetRegionDuringRemoveRegionIsNotUndone) {
         task_lock.unlock();
         remover.join();
 
-        if (set_ok) {
+        if (remove_id == ALL_REGIONS) {
+            ASSERT_TRUE(set_ok);
             auto new_region = region_handler.GetRegion(new_id);
             ASSERT_TRUE(new_region) << "remove " << remove_id << ": region " << new_id << " was set, then erased";
             ASSERT_NE(new_region, old_region);
@@ -1012,7 +1013,68 @@ TEST_F(RegionTest, SetRegionDuringRemoveRegionIsNotUndone) {
             int num_stats(0);
             region_handler.FillRegionStatsData([&](CARTA::RegionStatsData) { ++num_stats; }, new_id, file_id);
             ASSERT_EQ(num_stats, 1) << "remove " << remove_id << ": requirements of region " << new_id << " were removed";
+        } else {
+            EXPECT_FALSE(set_ok);
+            int reuse_id = old_id;
+            ASSERT_TRUE(SetRegion(region_handler, file_id, reuse_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys));
+            ASSERT_TRUE(region_handler.GetRegion(reuse_id));
         }
         ASSERT_FALSE(region_handler.GetRegion(old_id) == old_region);
     }
+}
+
+TEST_F(RegionTest, ConcurrentRemoveRegionDoesNotClearRecreatedRegion) {
+    // A concurrent RemoveRegion(ALL_REGIONS) that sees a region already being removed by RemoveRegion(id) must still wait
+    // for its tasks, but must not clear requirements/caches after RemoveRegion(id) frees the id for recreation (#1699).
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    auto csys = frame->CoordinateSystem();
+    int file_id(0);
+    CARTA::SetStatsRequirements_StatsConfig stats_config;
+    stats_config.set_coordinate("z");
+    stats_config.add_stats_types(CARTA::StatsType::NumPixels);
+
+    carta::RegionHandler region_handler;
+    int id1(-1), id2(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, id1, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 4.0, 3.0}, 0.0, csys));
+    ASSERT_TRUE(SetRegion(region_handler, file_id, id2, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys));
+    ASSERT_EQ(id1, 1);
+    auto region1 = region_handler.GetRegion(id1);
+    auto region2 = region_handler.GetRegion(id2);
+    ASSERT_TRUE(region1);
+    ASSERT_TRUE(region2);
+
+    std::shared_lock task_lock_1(region1->GetActiveTaskMutex());
+    std::shared_lock task_lock_2(region2->GetActiveTaskMutex());
+
+    // Thread A removes region 1 and disconnects it first
+    std::thread remover_one([&]() { region_handler.RemoveRegion(id1); });
+    while (region1->IsConnected()) {
+        std::this_thread::yield();
+    }
+
+    // Thread B removes all regions while region 1 is still in _regions (disconnected)
+    std::thread remover_all([&]() { region_handler.RemoveRegion(ALL_REGIONS); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+
+    // Finish Thread A while Thread B is still waiting on region 2
+    task_lock_1.unlock();
+    remover_one.join();
+    while (region2->IsConnected()) {
+        std::this_thread::yield();
+    }
+
+    // Recreate region 1 and set stats requirements while Thread B is still waiting
+    int recreated_id = id1;
+    ASSERT_TRUE(SetRegion(region_handler, file_id, recreated_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys));
+    ASSERT_TRUE(region_handler.SetStatsRequirements(recreated_id, file_id, frame, {stats_config}));
+
+    task_lock_2.unlock();
+    remover_all.join();
+
+    auto recreated_region = region_handler.GetRegion(recreated_id);
+    ASSERT_TRUE(recreated_region);
+    ASSERT_NE(recreated_region, region1);
+    int num_stats(0);
+    region_handler.FillRegionStatsData([&](CARTA::RegionStatsData) { ++num_stats; }, recreated_id, file_id);
+    ASSERT_EQ(num_stats, 1);
 }
