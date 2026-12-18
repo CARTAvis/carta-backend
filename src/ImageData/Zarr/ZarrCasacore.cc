@@ -7,6 +7,7 @@
 #include "ZarrCasacore.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -70,13 +71,28 @@ casacore::MDirection::Types DirectionReferenceFrame(const std::string& frame) {
     return result;
 }
 
-casacore::MFrequency::Types SpectralReferenceFrame(const std::string& frame) {
+// Returns `text` in upper case. Frame names are compared without case, as casacore compares them.
+std::string UpperCase(std::string text) {
+    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::toupper(c); });
+    return text;
+}
+
+casacore::MFrequency::Types SpectralReferenceFrame(const std::string& name) {
+    const auto frame = UpperCase(name);
     if (frame.empty()) {
         return casacore::MFrequency::LSRK;
     }
     // casacore has no heliocentric frame. BARY is the barycentric frame, which differs by less than 0.02 km/s.
     if (frame == HELIOCENTRIC) {
         return casacore::MFrequency::BARY;
+    }
+    // FITS SPECSYS names that casacore names differently. casacore takes the other FITS names, such as TOPOCENT,
+    // because its own name, such as TOPO, is the start of them.
+    if (frame == "SOURCE") {
+        return casacore::MFrequency::REST;
+    }
+    if (frame == "LOCALGRP") {
+        return casacore::MFrequency::LGROUP;
     }
 
     casacore::MFrequency::Types result = casacore::MFrequency::DEFAULT;
@@ -347,7 +363,7 @@ ZarrCoordinates MakeZarrCoordinateSystem(const carta::zarr::ImageDescriptor& des
         made.coordinates.addCoordinate(MakeDirectionCoordinate(*descriptor.direction));
     }
     made.coordinates.addCoordinate(MakeSpectralCoordinate(*descriptor.spectral));
-    if (descriptor.spectral->reference_frame == HELIOCENTRIC) {
+    if (UpperCase(descriptor.spectral->reference_frame) == HELIOCENTRIC) {
         made.notes.push_back(ZarrNote{ZarrNoteTopic::SPECTRAL_FRAME, "HELIOCEN read as BARY",
             "spectral frame HELIOCEN is one casacore cannot hold; it is read as BARY, the barycentric frame"});
     }
@@ -474,6 +490,14 @@ ZarrBeams MakeZarrBeamSet(const std::vector<carta::zarr::Beam>& table, casacore:
             result.notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "beam table ignored",
                 "beam table gives channel " + std::to_string(beam.channel) + " polarization " + std::to_string(beam.polarization) +
                     " a beam casacore refuses (" + std::string(error.getMesg()) + "); ignoring the beams"});
+            return result;
+        }
+        // casacore makes a beam with a zero axis, as a table writes for a flagged plane, without an error. Such a
+        // null beam makes casacore refuse the image, so the beams are ignored as for an invalid beam.
+        if (beam_matrix(static_cast<casacore::uInt>(beam.channel), static_cast<casacore::uInt>(beam.polarization)).isNull()) {
+            result.notes.push_back(ZarrNote{ZarrNoteTopic::NONE, "beam table ignored",
+                "beam table gives channel " + std::to_string(beam.channel) + " polarization " + std::to_string(beam.polarization) +
+                    " a beam with a zero axis; ignoring the beams"});
             return result;
         }
         // carta-zarr reports each plane exactly once, so this counts the planes that have a beam.

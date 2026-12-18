@@ -24,7 +24,7 @@ namespace carta {
 // Builds the casacore coordinate system and beams of a Zarr image from carta-zarr's descriptors. Notes
 // are returned rather than logged, so that the caller can name the file and show them in the file info.
 
-// The file info value that a note is about. A note with topic `none` is only logged.
+// The file info value that a note is about. A note with topic `NONE` is only logged.
 enum class ZarrNoteTopic { NONE, REFERENCE_PIXELS, PIXEL_INCREMENT, CELESTIAL_FRAME, SPECTRAL_FRAME, FREQUENCY, BEAM };
 
 // Something the user should know about a Zarr image's values, for example that a value is approximate

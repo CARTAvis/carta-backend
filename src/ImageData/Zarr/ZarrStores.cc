@@ -366,7 +366,7 @@ std::optional<ZarrOpenedImage> ZarrStoreProbe::OpenImage(const std::string& id, 
     if (!shape) {
         return std::nullopt;
     }
-    return ZarrOpenedImage{std::move(image.value()), std::move(context), *shape};
+    return ZarrOpenedImage{std::move(context), std::move(image.value()), *shape};
 }
 
 void ZarrStores::Clear() {

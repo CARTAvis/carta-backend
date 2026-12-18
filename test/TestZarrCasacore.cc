@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <casacore/casa/Exceptions/Error.h>
@@ -478,6 +479,34 @@ TEST(ZarrCasacore, AHeliocentricFrameIsReadAsBarycentric) {
     ASSERT_EQ(made.notes.size(), 1u);
     EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::SPECTRAL_FRAME);
     EXPECT_EQ(made.notes.front().brief, "HELIOCEN read as BARY");
+}
+
+// A beam with a zero axis, as a table writes for a flagged plane, is a null beam that casacore refuses in an image
+TEST(ZarrCasacore, ABeamWithAZeroAxisIsIgnored) {
+    auto table = EveryPlane(2.0e-5);
+    table[3].minor = 0.0;
+    const auto made = MakeZarrBeamSet(table, 3, 2);
+    EXPECT_FALSE(made.beams.has_value());
+    ASSERT_EQ(made.notes.size(), 1u);
+    EXPECT_NE(made.notes.front().detail.find("zero axis; ignoring the beams"), std::string::npos) << made.notes.front().detail;
+}
+
+// FITS SPECSYS names and casacore names, in any case
+TEST(ZarrCasacore, SpectralFramesHaveFitsAndCasacoreNames) {
+    const std::vector<std::pair<std::string, casacore::MFrequency::Types>> frames = {{"SOURCE", casacore::MFrequency::REST},
+        {"LOCALGRP", casacore::MFrequency::LGROUP}, {"TOPOCENT", casacore::MFrequency::TOPO}, {"BARYCENT", casacore::MFrequency::BARY},
+        {"lsrk", casacore::MFrequency::LSRK}, {"heliocen", casacore::MFrequency::BARY}};
+    for (const auto& [name, frame] : frames) {
+        auto descriptor = Described();
+        descriptor.spectral->reference_frame = name;
+        carta::ZarrCoordinates made;
+        ASSERT_NO_THROW(made = MakeZarrCoordinateSystem(descriptor)) << name;
+        EXPECT_EQ(made.coordinates.spectralCoordinate().frequencySystem(), frame) << name;
+        if (name == "heliocen") {
+            ASSERT_EQ(made.notes.size(), 1u);
+            EXPECT_EQ(made.notes.front().topic, carta::ZarrNoteTopic::SPECTRAL_FRAME);
+        }
+    }
 }
 
 TEST(ZarrCasacore, ATableNamingPlanesTheImageLacksIsIgnored) {

@@ -76,9 +76,10 @@ enum class ZarrUse {
 
 // An image of a store, opened as CARTA displays it
 struct ZarrOpenedImage {
-    carta::zarr::Image image;
     // The shared context the image was opened with; see GetZarrContext. Null for ZarrUse::FILE_INFO.
+    // It is declared before the image, so that the image is destroyed first, as in CartaZarrImage.
     std::shared_ptr<const carta::zarr::Context> context;
+    carta::zarr::Image image;
     // In CARTA's order; see CartaShape
     casacore::IPosition shape;
 };
