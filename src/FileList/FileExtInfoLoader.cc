@@ -1523,7 +1523,10 @@ void FileExtInfoLoader::AddCoordRanges(
             Message::AddComputedEntry(extended_info, name, value);
         }
 
-        if ((spectral_coord.restFrequency() != 0.0) && spectral_coord.pixelToVelocity(start_velocity, start_pixel)) {
+        // RATIO and GAMMA are not velocities
+        auto doppler = spectral_coord.velocityDoppler();
+        bool is_velocity = (doppler != casacore::MDoppler::RATIO) && (doppler != casacore::MDoppler::GAMMA);
+        if (is_velocity && (spectral_coord.restFrequency() != 0.0) && spectral_coord.pixelToVelocity(start_velocity, start_pixel)) {
             // For a single channel image
             auto name = "Velocity";
             auto value = fmt::format("{:.4f} ({})", start_velocity, velocity_units);
@@ -1601,6 +1604,11 @@ bool FileExtInfoLoader::GetFITSHeader(std::shared_ptr<casacore::ImageInterface<f
     casacore::ImageFITSHeaderInfo& fhi, casacore::String& error_string) {
     bool prefer_velocity, optical_velocity, prefer_wavelength, air_wavelength;
     GetSpectralCoordPreferences(image.get(), prefer_velocity, optical_velocity, prefer_wavelength, air_wavelength);
+    // Write the velocity cards in the image's velocity definition, as the velocity range in the computed entries
+    if (image->coordinates().hasSpectralAxis()) {
+        auto doppler = image->coordinates().spectralCoordinate().velocityDoppler();
+        optical_velocity = optical_velocity || (doppler == casacore::MDoppler::Z) || (doppler == casacore::MDoppler::OPTICAL);
+    }
 
     casacore::String origin_string;
     bool stokes_last(false), degenerate_last(false), verbose(true), allow_append(false), history(true);
