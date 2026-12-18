@@ -396,7 +396,8 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
         // check stokes coordinate
         std::string profile_coordinate(profile.coordinate());
         int stokes_index;
-        if (!frame->GetStokesTypeIndex(profile_coordinate, stokes_index)) {
+        // Only checks the coordinate. This runs in the event loop, so do not wait for a channel change.
+        if (!frame->GetStokesTypeIndex(profile_coordinate, stokes_index, frame->RequestedChannel().stokes)) {
             continue;
         }
 
@@ -1356,8 +1357,9 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     // Save frame pointer
     _frames[file_id] = frame;
 
-    AxisRange z_range(frame->CurrentZ());
-    int stokes_index = frame->CurrentStokes();
+    const auto current = frame->CurrentChannel();
+    AxisRange z_range(current.z);
+    int stokes_index = current.stokes;
     StokesSource stokes_source(stokes_index, z_range);
 
     auto region = GetRegion(region_id);
@@ -1677,7 +1679,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 if (region->GetRegionState() != initial_region_state) {
                     return false;
                 }
-                if (use_current_stokes && (stokes_index != frame->CurrentStokes())) {
+                if (use_current_stokes && (stokes_index != frame->RequestedChannel().stokes)) {
                     return false;
                 }
                 if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
@@ -1820,7 +1822,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         if (region->GetRegionState() != initial_region_state) {
             return false;
         }
-        if (use_current_stokes && (stokes_index != _frames.at(file_id)->CurrentStokes())) {
+        if (use_current_stokes && (stokes_index != _frames.at(file_id)->RequestedChannel().stokes)) {
             return false;
         }
         if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {

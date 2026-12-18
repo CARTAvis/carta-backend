@@ -14,6 +14,7 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 
@@ -76,39 +77,10 @@ static std::unordered_map<CARTA::FileType, string> FileTypeString{{CARTA::FileTy
     {CARTA::FileType::DS9_REG, "DS9"}, {CARTA::FileType::FITS, "FITS"}, {CARTA::FileType::HDF5, "HDF5"},
     {CARTA::FileType::MIRIAD, "MIRIAD"}, {CARTA::FileType::UNKNOWN, "Unknown"}};
 
-struct DataWrapper {
-    DataWrapper() {}
-    virtual ~DataWrapper() = default;
-    virtual float* data() {
-        return nullptr;
-    }
-    virtual void TryUnlock() {}
-};
-
-struct CachePointerWrapper : public DataWrapper {
-    CachePointerWrapper(float* data, std::unique_ptr<LockWrapper>&& lock_wrapper) : _data(data), _lock_wrapper(std::move(lock_wrapper)) {}
-    float* data() override {
-        return _data;
-    };
-    void TryUnlock() override {
-        if (_lock_wrapper) {
-            _lock_wrapper->Unlock();
-        }
-    }
-
-protected:
-    float* _data;
-    std::unique_ptr<LockWrapper> _lock_wrapper;
-};
-
-struct VectorWrapper : public DataWrapper {
-    VectorWrapper(std::vector<float>&& data_vector) : _data_vector(std::move(data_vector)) {}
-    float* data() override {
-        return _data_vector.data();
-    };
-
-protected:
-    std::vector<float> _data_vector;
+// Z and Stokes indices, which must be read and changed together
+struct ImageChannel {
+    int z;
+    int stokes;
 };
 
 class Frame {
@@ -132,8 +104,12 @@ public:
     size_t Height();    // length of y axis
     size_t Depth();     // length of z axis
     size_t NumStokes(); // if no stokes axis, nstokes=1
+    // Wait while a channel is loaded, because a failed load restores the previous channel
+    ImageChannel CurrentChannel();
     int CurrentZ();
     int CurrentStokes();
+    // Do not wait. Returns the new channel while it is loaded. For tiles, and for tasks that stop when the channel changes.
+    ImageChannel RequestedChannel();
     int SpectralAxis();
     int StokesAxis();
     int XAxis();
@@ -156,7 +132,7 @@ public:
     };
 
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
-    bool SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message);
+    bool SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message);
 
     // Cursor
     bool SetCursor(float x, float y);
@@ -167,17 +143,17 @@ public:
 
     // Functions used for smoothing and contouring
     bool SetContourParameters(const CARTA::SetContourParameters& message);
-    inline ContourSettings& GetContourParameters() {
-        return _contour_settings;
-    };
-    bool ContourImage(ContourCallback& partial_contour_callback, int z);
+    ContourSettings GetContourParameters();
+    bool ContourImage(ContourCallback& partial_contour_callback, int z, int stokes, const ContourSettings& settings);
 
     // Histograms: image and cube
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> region_histogram_callback, int region_id,
         int file_id, bool channel_changed);
-    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats);
-    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist);
+    // Also return the channel data in `channel_data`, if it was read. The current channel then stays in the cache.
+    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data = nullptr);
+    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
+        SharedAlignedDataPtr<float> channel = nullptr);
     bool GetCubeHistogramConfig(HistogramConfig& config);
     void CacheCubeStats(int stokes, BasicStats<float>& stats);
     void CacheCubeHistogram(int stokes, Histogram& hist);
@@ -236,7 +212,7 @@ public:
     void SaveFile(const std::string& root_folder, const CARTA::SaveFile& save_file_msg, CARTA::SaveFileAck& save_file_ack,
         std::shared_ptr<Region> image_region);
 
-    bool GetStokesTypeIndex(const string& coordinate, int& stokes_index);
+    bool GetStokesTypeIndex(const string& coordinate, int& stokes_index, std::optional<int> current_stokes = std::nullopt);
     std::string GetStokesType(int stokes_index);
 
     std::shared_mutex& GetActiveTaskMutex();
@@ -263,13 +239,15 @@ protected:
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
 
-    std::unique_ptr<DataWrapper> GetChannel(int z_index, int stokes_index);
-    std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
+    // Get data from the cache or the loader. The data does not change while the pointer is held. Returns a null pointer on failure.
+    SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index);
+    SharedAlignedDataPtr<float> GetAndKeepChannel(int z_index, int stokes_index); // keeps only the current channel
+    SharedAlignedDataPtr<float> GetSlice(const StokesSlicer& stokes_slicer);
 
     // Downsampled data from image cache if current z
     bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
-    bool GetRasterTileData(
-        int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+    bool GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height,
+        bool& error, bool is_current_z = false);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
@@ -291,7 +269,7 @@ protected:
         casacore::IPosition region_shape, casacore::LattRegionHolder& latt_region_holder);
 
     // For vector field calculation
-    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
+    bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, const ImageChannel& current);
 
     // Setup
     uint32_t _session_id;
@@ -313,8 +291,9 @@ protected:
     casacore::IPosition _image_shape;
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
-    int _z_index, _stokes_index; // current index
+    std::atomic<ImageChannel> _requested_channel;
     std::set<int> _channel_map_z;
+    std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;
@@ -336,6 +315,9 @@ protected:
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
+
+    // For the histogram and statistics requirements, and the cache maps. Do not hold it during a calculation.
+    std::mutex _stats_mutex;
 
     // Requirements
     std::vector<HistogramConfig> _image_histogram_configs;

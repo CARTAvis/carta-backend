@@ -38,7 +38,7 @@ public:
     using Key = TileKey;
 
     /** @brief Default constructor */
-    TileCache() {}
+    TileCache() : _capacity(0) {}
 
     /** @brief Main constructor
      *  @param loader The image loader to use to load chunk data
@@ -62,7 +62,7 @@ public:
 
     /** @brief Retrieve a tile from the cache.
      *  @param key The tile key
-     *  @details This function locks the cache because it modifies the cache state.
+     *  @details This function locks the cache because it modifies the cache state. It returns a null pointer if the cache has no capacity.
      */
     TilePtr GetTile(Key key);
 

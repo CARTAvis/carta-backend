@@ -14,8 +14,11 @@
 namespace carta {
 
 using TilePtr = std::shared_ptr<std::vector<float>>;
-using LockPtr = std::unique_ptr<LockWrapper>;
 
+/** @brief The image caches of a frame.
+ *  @details The functions which change the cached channels must not be called at the same time as each other. The getters can be called at
+ * any time, and return nothing if the data is not cached.
+ */
 class CacheGroup {
 public:
     CacheGroup() {}
@@ -23,15 +26,24 @@ public:
 
     static std::shared_ptr<CacheGroup> GetCache(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool);
 
-    virtual bool Initialise();
-    virtual void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index);
-    virtual void InvalidateChannelMap(int new_z_index);
-    virtual void SetContoursEnabled(bool enable);
+    /** @brief Change the current channel, load the data that it needs, and disable the channel map cache. */
+    virtual bool SetChannel(int z_index, int stokes_index) = 0;
 
-    virtual LockPtr HasChannel(int z_index, int stokes_index);
-    virtual LockPtr GetChannel(int z_index, int stokes_index, float*& data);
-    virtual bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
-    virtual TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min);
+    /** @brief Enable the channel map cache, and load the data that it needs for this channel. */
+    virtual bool SetChannelMapChannel(int z_index, int stokes_index) = 0;
+    virtual void DisableChannelMap() = 0;
+
+    virtual void SetContoursEnabled(bool enable) {}
+
+    /** @brief Keep the full data of the current channel until the channel changes. Does nothing for other channels. */
+    virtual void KeepChannel(int z_index, int stokes_index) {}
+
+    virtual bool HasChannel(int z_index, int stokes_index) = 0;
+    virtual SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index) = 0;
+    virtual bool GetSlice(const StokesSlicer& stokes_slicer, float* data) = 0;
+    virtual TilePtr GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {
+        return nullptr;
+    }
 };
 
 } // namespace carta
