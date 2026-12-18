@@ -1254,7 +1254,8 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
     std::string message;
 
     if (GetLineProfiles(file_id, region_id, width, spectral_range, stokes_index, "", progress_callback, pv_data, offset_increment,
-            cancelled, message, reverse)) {
+            cancelled, message, reverse) &&
+        !PvStopped(file_id)) {
         auto pv_shape = pv_data.shape();
         PvGenerator::PositionAxisType pos_axis_type = (cut_region_type == CARTA::LINE ? PvGenerator::OFFSET : PvGenerator::DISTANCE);
         int start_chan(spectral_range.from); // Used for reference value in returned PV image
@@ -1278,7 +1279,6 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
         pv_generator.SetFileName(name_index, source_filename);
         pv_success = pv_generator.GetPvImage(
             frame, pv_data, pv_shape, pos_axis_type, offset_increment, start_chan, stokes_index, reverse, pv_image, message);
-        cancelled &= PvStopped(file_id);
 
         // Close source image if on disk and not used elsewhere
         if (!source_filename.empty()) {
@@ -1290,13 +1290,17 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
     // Cleanup stop flag even when GetLineProfiles() cancelled or failed
     {
         std::lock_guard<std::mutex> pv_lock(_pv_mutex);
-        _stop_pv.erase(file_id);
+        // Consume any stop received after the final profile, including during image generation.
+        auto it = _stop_pv.find(file_id);
+        if (it != _stop_pv.end()) {
+            cancelled = cancelled || it->second;
+            _stop_pv.erase(it);
+        }
     }
 
     if (cancelled) {
         pv_success = false;
         message = "PV image generator cancelled.";
-        cancelled = true;
         spdlog::debug(message);
     }
 

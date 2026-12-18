@@ -796,3 +796,28 @@ TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
     churner.join();
     EXPECT_GT(updates, 0);
 }
+
+TEST_F(PvGeneratorTest, StopPvCalcAtLastProfile) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {0.0, 0.0, 9.0, 9.0};
+    SetPvCut(region_handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+    auto request = PvRequest(file_id, region_id, 1);
+    CARTA::PvResponse response;
+    carta::GeneratedImage image;
+    auto stop = [&](float progress) {
+        if (progress >= 1.0) {
+            region_handler.StopPvCalc(file_id);
+        }
+    };
+    region_handler.CalculatePvImage(request, frame, stop, response, image);
+    EXPECT_TRUE(response.cancel());
+    EXPECT_FALSE(response.success());
+
+    CARTA::PvResponse retry;
+    region_handler.CalculatePvImage(
+        request, frame, [](float) {}, retry, image);
+    EXPECT_FALSE(retry.cancel());
+    EXPECT_TRUE(retry.success());
+}
