@@ -514,3 +514,25 @@ TEST_F(RegionStatsTest, ImageStatsRequirementsReplacedDuringCallback) {
     ASSERT_TRUE(frame->FillRegionStatsData(send, IMAGE_REGION_ID, 0));
     EXPECT_THAT(sent, ::testing::ElementsAre(CARTA::StatsType::Mean, CARTA::StatsType::Max));
 }
+
+TEST_F(RegionStatsTest, IncompleteLoaderStatsFallBackToImage) {
+    auto loader = carta::FileLoader::GetLoader(Hdf5Images() / "noise_iquv.hdf5");
+    Frame frame(0, loader, "0");
+    auto& loaded = loader->GetImageStats(0, 0);
+    ASSERT_TRUE(loaded.full);
+    // Model a requested type absent from the HDF5 basic statistics.
+    double expected = loaded.basic_stats.at(CARTA::NumPixels);
+    ASSERT_GT(expected, 0);
+    loaded.basic_stats.erase(CARTA::NumPixels);
+    CARTA::SetStatsRequirements_StatsConfig config;
+    config.set_coordinate("z");
+    config.add_stats_types(CARTA::Mean);
+    config.add_stats_types(CARTA::NumPixels);
+    ASSERT_TRUE(frame.SetStatsRequirements(IMAGE_REGION_ID, {config}));
+    for (int i = 0; i < 2; ++i) {
+        CARTA::RegionStatsData data;
+        ASSERT_TRUE(frame.FillRegionStatsData([&](CARTA::RegionStatsData result) { data = result; }, IMAGE_REGION_ID, 0));
+        ASSERT_EQ(data.statistics_size(), 2);
+        EXPECT_EQ(data.statistics(1).value(), expected);
+    }
+}

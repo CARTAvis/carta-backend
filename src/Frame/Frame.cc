@@ -1064,7 +1064,9 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
         // Use loader image stats
         auto& image_stats = _loader->GetImageStats(stokes, z);
-        if (image_stats.full) {
+        // A full HDF5 basic statistics table need not include every requested type.
+        if (image_stats.full && std::all_of(required_stats.begin(), required_stats.end(),
+                                    [&](CARTA::StatsType type) { return image_stats.basic_stats.count(type) != 0; })) {
             FillStatistics(stats_data, required_stats, image_stats.basic_stats);
             stats_data_callback(stats_data);
             continue;
