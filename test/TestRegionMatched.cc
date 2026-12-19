@@ -100,6 +100,38 @@ TEST_F(RegionMatchedTest, TestMatchedImageRotboxLCRegion) {
     ASSERT_EQ(lc_region->shape(), casacore::IPosition(2, 5, 5));
 }
 
+TEST_F(RegionMatchedTest, TestMatchedImageExportPreservesMask) {
+    auto path = FitsImages() / "noise_10px_10px.fits";
+    Frame reference(0, FileLoader::GetLoader(path), "0");
+    Frame matched(1, FileLoader::GetLoader(path), "0");
+    auto csys = matched.CoordinateSystem();
+    auto shape = matched.ImageShape();
+
+    // Unequal pixel scales require a polygon approximation for the mask, but export uses the direct ellipse.
+    auto increment = csys->increment();
+    increment[0] *= 2;
+    ASSERT_TRUE(csys->setIncrement(increment));
+
+    carta::RegionHandler handler;
+    int id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, id, CARTA::RegionType::ELLIPSE, {5, 5, 4, 2}, 30, reference.CoordinateSystem()));
+    auto region = handler.GetRegion(id);
+    ASSERT_TRUE(region);
+    auto mask = region->GetLCRegion(1, csys, shape);
+    ASSERT_TRUE(mask);
+
+    for (int file_id : {1, 2}) {
+        // Export after and before the first mask lookup, respectively.
+        auto record = region->GetImageRegionRecord(file_id, csys, shape);
+        ASSERT_FALSE(record.empty());
+        auto after = region->GetLCRegion(file_id, csys, shape);
+        ASSERT_TRUE(after);
+        EXPECT_EQ(after->boundingBox().start(), mask->boundingBox().start()) << file_id;
+        ASSERT_EQ(after->shape(), mask->shape()) << file_id;
+        EXPECT_TRUE(casacore::allEQ(after->get(), mask->get())) << file_id;
+    }
+}
+
 TEST_F(RegionMatchedTest, TestMatchedImageEllipseLCRegion) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";
