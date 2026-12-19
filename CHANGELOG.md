@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+* When scripting is enabled, the backend writes a runtime file with its URL, token and sessions to the runtime folder in the user folder, so that scripts on the same computer can connect to it. It is not written with --controller_deployment or --read_only_mode ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
+
 ### Fixed
 * Fixed key clash affecting some cached channel histograms and stats ([#1651](https://github.com/CARTAvis/carta-backend/issues/1651)).
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
@@ -33,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Interim fix for channel histogram and stats cache key clash ([#1651](https://github.com/CARTAvis/carta-backend/issues/1651)).
 * Fixed race condition between region converter creation and cache invalidation during concurrent region conversions ([#1639](https://github.com/CARTAvis/carta-backend/issues/1639)).
 * The backend exits normally on SIGTERM, and no longer ends on a write to a closed output pipe ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
+* The backend no longer reports that it listens on a port which it could not use ([#1705](https://github.com/CARTAvis/carta-backend/issues/1705)).
 
 ## [6.0.0]
 

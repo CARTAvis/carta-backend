@@ -9,10 +9,13 @@
 
 #include <uWebSockets/App.h>
 #include <functional>
+#include <map>
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
 #include "Main/ProgramSettings.h"
+#include "Main/RuntimeFile.h"
 #include "Session.h"
 
 #define MAX_SOCKET_PORT_TRIALS 100
@@ -31,7 +34,10 @@ public:
     void OnDrain(WSType* ws);
     // Forward message requests to session callbacks after parsing message into relevant ProtoBuf message
     void OnMessage(WSType* ws, std::string_view sv_message, uWS::OpCode op_code);
-    void Listen(std::string host, std::vector<int> ports, int default_port, int& port);
+    // Returns false if the backend could not listen on any of the ports
+    bool Listen(std::string host, std::vector<int> ports, int default_port, int& port);
+    // Lists the connected sessions in this runtime file
+    void SetRuntimeFile(std::shared_ptr<RuntimeFile> runtime_file);
     uWS::App& App();
     void RunApp();
     bool SendScriptingRequest(int& session_id, uint32_t& scripting_request_id, std::string& target, std::string& action,
@@ -95,6 +101,11 @@ private:
     std::mutex _sessions_mutex;
     // Map from internal session ID to actual session ID
     std::unordered_map<uint32_t, uint32_t> _real_session_id;
+    // Registered sessions in the runtime file, by key in _sessions, with the time they registered
+    std::shared_ptr<RuntimeFile> _runtime_file;
+    std::map<uint32_t, std::string> _runtime_file_sessions;
+    // Call with _sessions_mutex locked
+    void UpdateRuntimeFileSessions();
     // uWebSockets app
     uWS::App _app;
     // Shared objects

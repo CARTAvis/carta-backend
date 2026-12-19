@@ -17,7 +17,7 @@ void InstallExitHandlers();
 // SIGINT, SIGTERM and SIGALRM. A handler which exits blocks them, so that another of them cannot interrupt the exit.
 sigset_t ExitSignals();
 
-// Stops the event handling threads, flushes the log file and exits the process.
+// Removes the runtime file, stops the event handling threads, flushes the log file and exits the process.
 [[noreturn]] void ExitBackend(int status);
 
 } // namespace carta
