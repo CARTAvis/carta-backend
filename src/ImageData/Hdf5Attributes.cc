@@ -51,7 +51,7 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         herr_t status(0);
 
         // Do not throw through the HDF5 library
-        auto set_error = [&](const std::string& message) {
+        auto set_error = [&](const char* message) noexcept {
             status = -1;
             try {
                 cards->error = message;
@@ -60,14 +60,14 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         };
         try {
             if (attr < 0 || atype < 0 || aspace < 0) {
-                set_error(fmt::format("Cannot open attribute {}", name));
+                throw casacore::HDF5Error(fmt::format("Cannot open attribute {}", name));
             } else if (H5Sget_simple_extent_type(aspace) == H5S_SCALAR) {
                 // Skip arrays and empty (null) attributes, which have no single value
                 std::string value = Hdf5Attributes::ReadScalar(attr, atype, name);
                 cards->cards.push_back({name, value, static_cast<bool>(ainfo->corder_valid), ainfo->corder});
             }
         } catch (const casacore::AipsError& err) {
-            set_error(err.getMesg());
+            set_error(err.getMesg().c_str());
         } catch (const std::exception& err) {
             set_error(err.what());
         } catch (...) {
@@ -91,7 +91,7 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
         if (cards.error.empty()) {
             throw casacore::HDF5Error("Cannot read the attributes of the image header");
         }
-        // The message already says that it is an HDF5 error
+        // The message of an HDF5Error already says that it is an HDF5 error
         throw casacore::AipsError(cards.error);
     }
 

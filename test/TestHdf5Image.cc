@@ -139,6 +139,7 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->StokesAxis(), 2);
 }
 
+// Adds string attributes to group "0" of an HDF5 image
 static void AddStringAttributes(const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes) {
     for (const auto& [name, value] : attributes) {
         hid_t type = H5Tcopy(H5T_C_S1);
@@ -180,7 +181,6 @@ TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
     EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
 }
 
-// Adds string attributes to group "0" of an HDF5 image
 TEST_F(Hdf5ImageTest, StokesWithoutAttributeCreationOrder) {
     auto source_path = Hdf5Images() / "noise_iquv.hdf5";
     auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_iquv_v18.hdf5");
