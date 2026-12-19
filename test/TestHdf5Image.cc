@@ -11,6 +11,8 @@
 #include <thread>
 #include <unordered_set>
 
+#include <unistd.h>
+
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/HDF5Image.h>
 #include <gtest/gtest.h>
@@ -46,8 +48,12 @@ struct TempDirectory {
         }
     }
     ~TempDirectory() {
+        std::error_code error;
         if (!path.empty()) {
-            fs::remove_all(path);
+            fs::remove_all(path, error);
+        }
+        if (error) {
+            ADD_FAILURE() << "Cannot remove " << path << ": " << error.message();
         }
     }
 };
