@@ -7,6 +7,8 @@
 #ifndef CARTA_TEST_COMMONTESTUTILITIES_H_
 #define CARTA_TEST_COMMONTESTUTILITIES_H_
 
+#include <chrono>
+#include <thread>
 #include <unordered_set>
 
 #include <H5Cpp.h>
@@ -20,6 +22,19 @@
 
 #include <filesystem>
 namespace fs = std::filesystem;
+
+// Use nonfatal expectations while a removal thread is waiting for the test to release a task lock.
+template <typename Predicate>
+bool WaitForCondition(Predicate ready) {
+    auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!ready()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::yield();
+    }
+    return true;
+}
 
 fs::path TestRoot();
 fs::path UserDirectory();

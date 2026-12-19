@@ -973,8 +973,7 @@ TEST_F(RegionTest, TestReferenceImagePolygonRecord) {
 }
 
 TEST_F(RegionTest, SetRegionDuringRemoveRegionIsNotUndone) {
-    // RemoveRegion() disconnects a region and waits for its tasks before it erases it. A region set while it waits must not
-    // be erased by it, with its requirements: either SetRegion() fails, or the new region is kept (#1699).
+    // While removal waits, SetRegion rejects the disconnected id. A fresh id and its requirements survive removal (#1699).
     std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
     auto csys = frame->CoordinateSystem();
     int file_id(0);
@@ -992,9 +991,7 @@ TEST_F(RegionTest, SetRegionDuringRemoveRegionIsNotUndone) {
         // A running task of the old region keeps RemoveRegion() waiting
         std::shared_lock task_lock(old_region->GetActiveTaskMutex());
         std::thread remover([&]() { region_handler.RemoveRegion(remove_id); });
-        while (old_region->IsConnected()) {
-            std::this_thread::yield();
-        }
+        EXPECT_TRUE(WaitForCondition([&]() { return !old_region->IsConnected(); }));
 
         // Set a region with the same id, or a new region, while the old one is being removed
         int new_id = (remove_id == ALL_REGIONS) ? -1 : old_id;
@@ -1048,15 +1045,11 @@ TEST_F(RegionTest, ConcurrentRemoveRegionDoesNotClearRecreatedRegion) {
 
     // Thread A removes region 1 and disconnects it first
     std::thread remover_one([&]() { region_handler.RemoveRegion(id1); });
-    while (region1->IsConnected()) {
-        std::this_thread::yield();
-    }
+    EXPECT_TRUE(WaitForCondition([&]() { return !region1->IsConnected(); }));
 
     // Thread B removes all regions while region 1 is still in _regions (disconnected)
     std::thread remover_all([&]() { region_handler.RemoveRegion(ALL_REGIONS); });
-    while (region2->IsConnected()) {
-        std::this_thread::yield();
-    }
+    EXPECT_TRUE(WaitForCondition([&]() { return !region2->IsConnected(); }));
 
     // Finish Thread A while Thread B is still waiting on region 2
     task_lock_1.unlock();
@@ -1064,8 +1057,8 @@ TEST_F(RegionTest, ConcurrentRemoveRegionDoesNotClearRecreatedRegion) {
 
     // Recreate region 1 and set stats requirements while Thread B is still waiting
     int recreated_id = id1;
-    ASSERT_TRUE(SetRegion(region_handler, file_id, recreated_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys));
-    ASSERT_TRUE(region_handler.SetStatsRequirements(recreated_id, file_id, frame, {stats_config}));
+    EXPECT_TRUE(SetRegion(region_handler, file_id, recreated_id, CARTA::RegionType::RECTANGLE, {5.0, 5.0, 6.0, 5.0}, 0.0, csys));
+    EXPECT_TRUE(region_handler.SetStatsRequirements(recreated_id, file_id, frame, {stats_config}));
 
     task_lock_2.unlock();
     remover_all.join();

@@ -651,9 +651,7 @@ TEST_F(PvGeneratorTest, PreviewCreatedDuringRemoveAllRegions) {
     ASSERT_TRUE(old_region);
     std::shared_lock task_lock(old_region->GetActiveTaskMutex());
     std::thread remover([&]() { handler.RemoveRegion(ALL_REGIONS); });
-    while (old_region->IsConnected()) {
-        std::this_thread::yield();
-    }
+    EXPECT_TRUE(WaitForCondition([&]() { return !old_region->IsConnected(); }));
 
     SetPvCut(handler, file_id, new_id, endpoints, frame->CoordinateSystem());
     auto request = PvRequest(file_id, new_id, 3);

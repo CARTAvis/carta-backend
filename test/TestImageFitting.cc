@@ -83,7 +83,7 @@ public:
         }
     }
 
-    void FitImageWithFov(fs::path file_path, int region_id, std::string failed_message = "") {
+    void FitImageWithFov(fs::path file_path, int region_id, std::string failed_message = "", bool overlapping = false) {
         auto loader = carta::FileLoader::GetLoader(file_path);
         std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
 
@@ -101,10 +101,23 @@ public:
 
         CARTA::FittingResponse fitting_response;
         carta::RegionHandler region_handler;
+        // Simulate an earlier fit still using the former fixed FOV id.
+        int other_id(-1000);
+        std::shared_ptr<carta::Region> other;
+        if (overlapping) {
+            carta::RegionState state(0, CARTA::RECTANGLE, {Message::Point(20, 20), Message::Point(10, 10)}, 0);
+            ASSERT_TRUE(region_handler.SetRegion(other_id, state, frame->CoordinateSystem()));
+            other = region_handler.GetRegion(other_id);
+            ASSERT_TRUE(other);
+        }
         GeneratedImage model_image;
         GeneratedImage residual_image;
         auto progress_callback = [&](float progress) {};
         bool success = region_handler.FitImage(fitting_request, fitting_response, frame, model_image, residual_image, progress_callback);
+        if (overlapping) {
+            EXPECT_EQ(region_handler.GetRegion(other_id), other);
+            ASSERT_TRUE(success) << fitting_response.message();
+        }
 
         // TODO: test generated model/residual images
         CompareResults(fitting_response, success, failed_message);
@@ -245,6 +258,13 @@ TEST_F(ImageFittingTest, FittingWithFov) {
     SetFixedParams(fixed_params);
     SetFov(CARTA::RegionType::RECTANGLE, {63.5, 63.5, 96, 96}, 10);
     FitImageWithFov(FitsImages() / "128_128_gaussian_model_one_component.fits", 0);
+}
+
+TEST_F(ImageFittingTest, FovDoesNotReplaceAnotherFit) {
+    SetInitialValues({1, 64, 64, 20, 20, 10, 135});
+    SetFixedParams({false, false, false, false, false, false, true});
+    SetFov(CARTA::RegionType::RECTANGLE, {63.5, 63.5, 96, 96}, 10);
+    FitImageWithFov(FitsImages() / "128_128_gaussian_model_one_component.fits", 0, "", true);
 }
 
 TEST_F(ImageFittingTest, IncorrectRegionId) {
