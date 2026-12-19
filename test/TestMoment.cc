@@ -151,14 +151,14 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     GenerateMoments(image, moment_axis);
 }
 
-TEST_F(MomentTest, VelocityAxisWithoutRestFrequency) {
-    // The coordinate system of this image has no spectral coordinate
-    auto loader = carta::FileLoader::GetLoader(VelocityCubeWithoutRestFrequency());
+// Returns the intensity weighted coordinate of the first pixel over the 5 channels of a generated test cube
+static float IntensityWeightedCoordinate(const fs::path& path) {
+    auto loader = carta::FileLoader::GetLoader(path.string());
     std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
-    ASSERT_TRUE(frame->IsValid());
+    EXPECT_TRUE(frame->IsValid());
 
     StokesRegion stokes_region;
-    ASSERT_TRUE(frame->GetImageRegion(0, AxisRange(0, 4), frame->CurrentStokes(), stokes_region));
+    EXPECT_TRUE(frame->GetImageRegion(0, AxisRange(0, 4), frame->CurrentStokes(), stokes_region));
 
     CARTA::MomentRequest moment_request;
     moment_request.add_moments(CARTA::Moment::INTENSITY_WEIGHTED_COORD);
@@ -173,11 +173,24 @@ TEST_F(MomentTest, VelocityAxisWithoutRestFrequency) {
         0, [](float) {}, stokes_region, moment_request, moment_response, collapse_results);
 
     EXPECT_TRUE(moment_response.success()) << moment_response.message();
-    ASSERT_EQ(collapse_results.size(), 1);
-
-    // Channel i holds the value i + 1 at the velocity -10000 + 5000 i m/s
+    if (collapse_results.size() != 1) {
+        ADD_FAILURE() << "Expected 1 moment image, got " << collapse_results.size();
+        return 0;
+    }
     std::vector<float> data;
-    GetImageData(collapse_results[0].image, data);
-    ASSERT_FALSE(data.empty());
-    EXPECT_NEAR(data[0], 10000.0 / 3.0, 1e-2);
+    MomentTest::GetImageData(collapse_results[0].image, data);
+    if (data.empty()) {
+        ADD_FAILURE() << "The moment image has no data";
+        return 0;
+    }
+    return data[0];
+}
+
+// The coordinate systems of these images have no spectral coordinate. Channel i holds the value i + 1 at -10000 + 5000 i.
+TEST_F(MomentTest, VelocityAxisWithoutRestFrequency) {
+    EXPECT_NEAR(IntensityWeightedCoordinate(VelocityCubeWithoutRestFrequency()), 10000.0 / 3.0, 1e-2);
+}
+
+TEST_F(MomentTest, FaradayDepthAxis) {
+    EXPECT_NEAR(IntensityWeightedCoordinate(FaradayDepthCube()), 10000.0 / 3.0, 1e-2);
 }

@@ -35,6 +35,9 @@ fs::path Issues(std::string issue);
 // The spectral axis is CTYPE3 VELO-LSR, and the file has no RESTFRQ or SPECSYS.
 fs::path VelocityCubeWithoutRestFrequency();
 
+// Writes the same cube with a Faraday depth axis, CTYPE3 FDEP in rad/m2, if it is not there, and returns its path
+fs::path FaradayDepthCube();
+
 // Copies a FITS or HDF5 image to the generated folder, sets its BUNIT to `unit` and its pixels to FLUX_TEST_PIXEL_ARCSEC
 // arcsec square. Removes BMAJ, BMIN and BPA unless `keep_beam`. Returns the path of the copy.
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam = true);
