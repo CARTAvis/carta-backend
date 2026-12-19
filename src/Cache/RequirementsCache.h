@@ -99,6 +99,7 @@ struct SpectralConfig {
     std::string coordinate;
     std::vector<CARTA::StatsType> all_stats;
     std::vector<CARTA::StatsType> new_stats;
+    std::map<CARTA::StatsType, size_t> last_task; // latest region profile task to take each statistic
 
     SpectralConfig(std::string& coordinate, std::vector<CARTA::StatsType>& stats)
         : coordinate(coordinate), all_stats(stats), new_stats(stats) {}
@@ -109,6 +110,7 @@ struct SpectralConfig {
 
     void SetAllNewStats() {
         // When region changes, all stats must be sent
+        last_task.clear();
         new_stats = all_stats;
     }
 

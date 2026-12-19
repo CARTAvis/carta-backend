@@ -391,7 +391,7 @@ public:
     }
 
     casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& slicer) override {
-        std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms * slicer.length()(2)));
+        std::this_thread::sleep_for(std::chrono::milliseconds(delay_ms * slicer.length()(slicer.length().size() - 1)));
         return casacore::TempImage<float>::doGetSlice(buffer, slicer);
     }
 
@@ -1101,4 +1101,44 @@ TEST_F(RegionSpectralProfileTest, SplitRequirementsForSameCoordinate) {
     ASSERT_TRUE(region_handler.SetSpectralRequirements(
         region_id, file_id, frame, {ProfileConfig({CARTA::StatsType::Sum, CARTA::StatsType::Mean})}));
     EXPECT_TRUE(CompleteProfilesSent(region_handler, region_id, file_id, 1).empty());
+}
+
+TEST_F(RegionSpectralProfileTest, RetryCancelledProfileAfterRequirementsChange) {
+    // Pause at the first partial result. Switch Stokes without dispatching the usual Stokes task, as when animation stops.
+    auto image = std::make_shared<SlowImage>(casacore::IPosition(4, 10, 10, 4, 40), casacore::CoordinateUtil::defaultCoords4D());
+    image->set(2.0f);
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image, "slow_stokes"), "0");
+    ASSERT_EQ(frame->Depth(), 40);
+    carta::RegionHandler handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, file_id, region_id, {1, 1, 1, 4, 4, 4, 4, 1}, frame->CoordinateSystem(), false));
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, file_id, frame, {ProfileConfig({CARTA::Mean, CARTA::Max})}));
+
+    std::promise<void> partial, resume;
+    auto ready = resume.get_future();
+    SlowImage::delay_ms = 100;
+    auto task = std::async(std::launch::async, [&]() {
+        bool paused(false);
+        return handler.FillSpectralProfileData(
+            [&](CARTA::SpectralProfileData data) {
+                if (!paused && data.progress() < 1.0) {
+                    paused = true;
+                    partial.set_value();
+                    ready.wait_for(std::chrono::seconds(10));
+                }
+            },
+            region_id, file_id, false);
+    });
+    auto status = partial.get_future().wait_for(std::chrono::seconds(10));
+    SlowImage::delay_ms = 0;
+    std::string message;
+    EXPECT_TRUE(frame->SetImageChannels(0, 1, message)) << message;
+    EXPECT_TRUE(handler.SetSpectralRequirements(region_id, file_id, frame, {ProfileConfig({CARTA::Mean, CARTA::Sum})}));
+    resume.set_value();
+    EXPECT_FALSE(task.get());
+    ASSERT_EQ(status, std::future_status::ready);
+    auto sent = CompleteProfilesSent(handler, region_id, file_id, 2);
+    EXPECT_EQ(sent.size(), 2);
+    EXPECT_EQ(sent[CARTA::Mean], 1);
+    EXPECT_EQ(sent[CARTA::Sum], 1);
 }

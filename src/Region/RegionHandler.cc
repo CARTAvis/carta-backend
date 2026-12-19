@@ -480,6 +480,8 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
                                          current_config.new_stats.end();
                         if (!was_required || not_taken) {
                             new_stats_types.push_back(new_stat);
+                        } else if (auto it = current_config.last_task.find(new_stat); it != current_config.last_task.end()) {
+                            new_config.last_task.insert(*it);
                         }
                     }
                     new_config.SetNewRequirements(new_stats_types);
@@ -1581,17 +1583,22 @@ bool RegionHandler::FillSpectralProfileData(
                ((config_id.file_id == file_id) && (region_id == ALL_REGIONS));
     };
 
-    // Copy the matching requirements, and take the new stats that this call sends: a later task sends only stats that become
-    // new after this. Requirements replaced before this keep the new stats that are still required (SetSpectralRequirements).
+    // Claim each statistic under the requirements lock. A cancelled task can retry only statistics that
+    // remain required and have not been claimed again by a newer task (including a Stokes update).
+    size_t task_id;
     std::unordered_map<ConfigId, RegionSpectralConfig> region_configs;
     {
         std::lock_guard<std::mutex> guard(_spectral_mutex);
+        task_id = ++_spectral_task_id;
         for (auto& [config_id, region_config] : _spectral_req) {
             if (config_matches(config_id)) {
                 region_configs.emplace(config_id, region_config);
                 for (auto& spectral_config : region_config.configs) {
                     if (!stokes_changed || (spectral_config.coordinate == "z")) {
-                        spectral_config.ClearNewStats(); // sent below, as new stats or with all stats
+                        for (auto type : stokes_changed ? spectral_config.all_stats : spectral_config.new_stats) {
+                            spectral_config.last_task[type] = task_id;
+                        }
+                        spectral_config.ClearNewStats();
                     }
                 }
             }
@@ -1608,10 +1615,6 @@ bool RegionHandler::FillSpectralProfileData(
 
         int config_region_id(region_config.first.region_id);
         int config_file_id(region_config.first.file_id);
-
-        if (!RegionFileIdsValid(config_region_id, config_file_id)) { // check specific ids
-            continue;
-        }
 
         for (auto& spectral_config : region_config.second.configs) {
             // Determine which profiles to send
@@ -1634,9 +1637,29 @@ bool RegionHandler::FillSpectralProfileData(
                 continue;
             }
 
+            auto restore = [&]() {
+                std::lock_guard<std::mutex> guard(_spectral_mutex);
+                auto current = _spectral_req.find(region_config.first);
+                if (current == _spectral_req.end()) {
+                    return;
+                }
+                for (auto& config : current->second.configs) {
+                    if (config.coordinate == coordinate) {
+                        for (auto type : required_stats) {
+                            auto it = config.last_task.find(type);
+                            if (it != config.last_task.end() && it->second == task_id) {
+                                config.new_stats.push_back(type);
+                                config.last_task.erase(it);
+                            }
+                        }
+                        break;
+                    }
+                }
+            };
             auto frame = GetFrame(config_file_id);
             int stokes_index;
             if (!frame || !frame->GetStokesTypeIndex(coordinate, stokes_index)) {
+                restore();
                 continue;
             }
 
@@ -1659,6 +1682,9 @@ bool RegionHandler::FillSpectralProfileData(
 
                     cb(profile_message); // send (partial profile) data
                 });
+            if (!profile_ok) {
+                restore();
+            }
         }
     }
 
