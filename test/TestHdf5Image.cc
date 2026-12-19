@@ -139,28 +139,6 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->StokesAxis(), 2);
 }
 
-TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
-    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
-    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_image.hdf5");
-
-    // Open another image first: the backend crashed then, instead of failing (#1732)
-    auto source_loader = carta::FileLoader::GetLoader(source_path);
-    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
-    ASSERT_TRUE(source_frame->IsValid());
-
-    auto copy_loader = carta::FileLoader::GetLoader(copy_path);
-    std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
-    ASSERT_TRUE(copy_frame->IsValid());
-
-    auto source_csys = source_frame->CoordinateSystem();
-    auto copy_csys = copy_frame->CoordinateSystem();
-    EXPECT_EQ(copy_frame->ImageShape(), source_frame->ImageShape());
-    EXPECT_TRUE(allNear(copy_csys->referenceValue(), source_csys->referenceValue(), 1e-12));
-    EXPECT_TRUE(allNear(copy_csys->increment(), source_csys->increment(), 1e-12));
-    EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
-}
-
-// Adds string attributes to group "0" of an HDF5 image
 static void AddStringAttributes(const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes) {
     for (const auto& [name, value] : attributes) {
         hid_t type = H5Tcopy(H5T_C_S1);
@@ -180,6 +158,29 @@ static int AttributesWithoutCreationOrder(const fs::path& path) {
     return CountAttributesWithoutCreationOrder(reader.GroupId());
 }
 
+TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_image.hdf5");
+    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+
+    // Open another image first: the backend crashed then, instead of failing (#1732)
+    auto source_loader = carta::FileLoader::GetLoader(source_path);
+    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
+    ASSERT_TRUE(source_frame->IsValid());
+
+    auto copy_loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
+    ASSERT_TRUE(copy_frame->IsValid());
+
+    auto source_csys = source_frame->CoordinateSystem();
+    auto copy_csys = copy_frame->CoordinateSystem();
+    EXPECT_EQ(copy_frame->ImageShape(), source_frame->ImageShape());
+    EXPECT_TRUE(allNear(copy_csys->referenceValue(), source_csys->referenceValue(), 1e-12));
+    EXPECT_TRUE(allNear(copy_csys->increment(), source_csys->increment(), 1e-12));
+    EXPECT_TRUE(allEQ(copy_csys->worldAxisNames(), source_csys->worldAxisNames()));
+}
+
+// Adds string attributes to group "0" of an HDF5 image
 TEST_F(Hdf5ImageTest, StokesWithoutAttributeCreationOrder) {
     auto source_path = Hdf5Images() / "noise_iquv.hdf5";
     auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_iquv_v18.hdf5");
@@ -220,11 +221,13 @@ TEST_F(Hdf5ImageTest, DateWithoutAttributeCreationOrder) {
     EXPECT_EQ(misc_info.asString("h5date"), "2026-01-02T03:04:05");
 }
 
-TEST_F(Hdf5ImageTest, Hdf5DateBeforeDateWithoutAttributeCreationOrder) {
-    auto copy_path = CopyHdf5ImageToV18Format(Hdf5Images() / "noise_10px_10px.hdf5", "noise_10px_10px_v18_hdf5_date.hdf5");
-    // DATE sorts before HDF5_DATE by name
-    AddStringAttributes(copy_path, {{"DATE", "2000-01-01T00:00:00"}, {"HDF5_DATE", "2026-01-02T03:04:05"}});
-    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+TEST_F(Hdf5ImageTest, Hdf5DateBeforeDate) {
+    // With a valid creation order, so that HDF5_DATE comes before DATE
+    fs::create_directory(TestRoot() / "data" / "generated");
+    auto copy_path = TestRoot() / "data" / "generated" / "noise_10px_10px_hdf5_date.hdf5";
+    fs::copy_file(Hdf5Images() / "noise_10px_10px.hdf5", copy_path, fs::copy_options::overwrite_existing);
+    AddStringAttributes(copy_path, {{"HDF5_DATE", "2026-01-02T03:04:05"}, {"DATE", "2000-01-01T00:00:00"}});
+    ASSERT_EQ(AttributesWithoutCreationOrder(copy_path), 0);
 
     auto loader = carta::FileLoader::GetLoader(copy_path);
     std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));

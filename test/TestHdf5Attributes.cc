@@ -106,6 +106,18 @@ TEST_F(Hdf5AttributesTest, StringAndEmptyAttributes) {
     AddHdf5Attribute(path, "VARASCII", type, &variable_ascii);
     H5Tset_cset(type, H5T_CSET_UTF8);
     AddHdf5Attribute(path, "VARUTF8", type, &variable_utf8);
+    // Characters of more than one byte, which FITS does not allow: the cards stay 80 bytes long, and the image opens
+    const char* object = "caf\xc3\xa9";
+    AddHdf5Attribute(path, "OBJECT", type, &object);
+    const char* unit = "\xc2\xb5Jy/beam";
+    {
+        hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+        hid_t group = H5Gopen2(file, "0", H5P_DEFAULT);
+        EXPECT_GE(H5Adelete(group, "BUNIT"), 0);
+        H5Gclose(group);
+        H5Fclose(file);
+    }
+    AddHdf5Attribute(path, "BUNIT", type, &unit);
     H5Tclose(type);
     type = H5Tcopy(H5T_C_S1);
     H5Tset_size(type, fixed_utf8.size() + 1);
@@ -125,12 +137,34 @@ TEST_F(Hdf5AttributesTest, StringAndEmptyAttributes) {
     EXPECT_TRUE(has_card(padded("VARASCII= 'variable ascii'")));
     EXPECT_TRUE(has_card(padded("VARUTF8 = 'variable utf-8'")));
     EXPECT_TRUE(has_card(padded("FIXUTF8 = 'fixed utf-8'")));
+    EXPECT_TRUE(has_card(std::string("OBJECT  = 'caf\xc3\xa9'") + std::string(63, ' ')));
     for (const auto& card : cards) {
         EXPECT_NE(card.rfind("EMPTY", 0), 0) << card;
+        if (card != "END") {
+            EXPECT_EQ(card.size(), 80) << card;
+        }
     }
 
     // The image opens
     auto loader = carta::FileLoader::GetLoader(path);
     std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
     EXPECT_TRUE(frame->IsValid());
+}
+
+TEST_F(Hdf5AttributesTest, UnknownAttributeType) {
+    auto path = CopyHdf5ImageToV18Format(Hdf5Images() / "noise_10px_10px.hdf5", "noise_10px_10px_v18_enum.hdf5");
+    hid_t type = H5Tenum_create(H5T_NATIVE_INT);
+    int value(1);
+    H5Tenum_insert(type, "ONE", &value);
+    AddHdf5Attribute(path, "ENUM", type, &value);
+    H5Tclose(type);
+
+    casacore::Vector<casacore::String> headers;
+    Hdf5DataReader reader(path);
+    try {
+        Hdf5Attributes::ReadAttributes(reader.GroupId(), headers);
+        FAIL() << "No error for an attribute of unknown type";
+    } catch (const casacore::AipsError& err) {
+        EXPECT_EQ(err.getMesg(), "HDF5 error: Unknown data type of scalar attribute ENUM");
+    }
 }
