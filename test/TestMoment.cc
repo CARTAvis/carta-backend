@@ -169,8 +169,7 @@ static float IntensityWeightedCoordinate(const fs::path& path) {
 
     CARTA::MomentResponse moment_response;
     std::vector<GeneratedImage> collapse_results;
-    frame->CalculateMoments(
-        0, [](float) {}, stokes_region, moment_request, moment_response, collapse_results);
+    frame->CalculateMoments(0, [](float) {}, stokes_region, moment_request, moment_response, collapse_results);
 
     EXPECT_TRUE(moment_response.success()) << moment_response.message();
     if (collapse_results.size() != 1) {
