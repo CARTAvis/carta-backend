@@ -203,7 +203,8 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
 }
 
 double MomentGenerator::GetImageRestFrequency() {
-    // casacore makes no spectral coordinate for a velocity axis without a rest frequency, so there is no rest frequency to keep
+    // casacore makes no spectral coordinate for a velocity axis without a rest frequency or for a Faraday depth axis. Such an image
+    // has no rest frequency to keep.
     auto csys = _image->coordinates();
     return csys.hasSpectralAxis() ? csys.spectralCoordinate().restFrequency() : 0.0;
 }
