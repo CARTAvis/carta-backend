@@ -8,6 +8,7 @@
 
 #include "RegionHandler.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -73,8 +74,8 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
         valid_region = region->IsValid();
 
         if (region->RegionChanged()) {
-            UpdateNewSpectralRequirements(region_id); // set all req "new"
             ClearRegionCache(region_id);
+            UpdateNewSpectralRequirements(region_id); // set all req "new"
         }
     } else {
         std::unique_lock<std::mutex> region_lock(_region_mutex);
@@ -434,7 +435,6 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     }
 
     // Create RegionSpectralConfig for new requirements
-    int nstokes = frame->NumStokes();
     std::vector<SpectralConfig> new_configs;
     for (auto& profile : spectral_profiles) {
         // check stokes coordinate
@@ -444,40 +444,44 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
             continue;
         }
 
-        // Create stats vector
-        std::vector<CARTA::StatsType> required_stats;
-        for (size_t i = 0; i < profile.stats_types_size(); ++i) {
-            required_stats.push_back(profile.stats_types(i));
+        // A coordinate may be split across profiles. Diff and cancellation both look up one config per coordinate.
+        auto config = std::find_if(new_configs.begin(), new_configs.end(),
+            [&](const SpectralConfig& candidate) { return candidate.coordinate == profile_coordinate; });
+        if (config == new_configs.end()) {
+            std::vector<CARTA::StatsType> empty_stats;
+            new_configs.emplace_back(profile_coordinate, empty_stats);
+            config = std::prev(new_configs.end());
         }
-
-        // Add SpectralConfig to vector
-        SpectralConfig spec_config(profile_coordinate, required_stats);
-        new_configs.push_back(spec_config);
+        for (int i = 0; i < profile.stats_types_size(); ++i) {
+            auto type = profile.stats_types(i);
+            if (!config->HasStat(type)) {
+                config->all_stats.push_back(type);
+            }
+        }
+        config->SetAllNewStats();
     }
 
     if (new_configs.empty()) { // no valid requirements
         return false;
     }
 
-    auto current_configs = GetSpectralConfigs(config_id);
-    if (!current_configs.empty()) {
-        // Diff existing requirements to set new_stats in new_configs
-        // Find matching requirement to set new_stats in new configs
+    // Diff with the current requirements and replace them under one lock, so no task takes the new stats in between
+    std::lock_guard<std::mutex> guard(_spectral_mutex);
+    auto current = _spectral_req.find(config_id);
+    if (current != _spectral_req.end()) {
         for (auto& new_config : new_configs) {
-            for (auto& current_config : current_configs) {
+            for (auto& current_config : current->second.configs) {
                 if (new_config.coordinate == current_config.coordinate) {
-                    // Found current requirement that matches new requirement; determine new stats types
+                    // New stats are those not required before, and those still required that no task has taken yet
                     std::vector<CARTA::StatsType> new_stats_types;
                     for (auto new_stat : new_config.all_stats) {
-                        bool found_stat(false);
-                        for (auto current_stat : current_config.all_stats) {
-                            if (current_stat == new_stat) {
-                                found_stat = true;
-                                break;
-                            }
-                        }
-                        if (!found_stat) {
+                        bool was_required = current_config.HasStat(new_stat);
+                        bool not_taken = std::find(current_config.new_stats.begin(), current_config.new_stats.end(), new_stat) !=
+                                         current_config.new_stats.end();
+                        if (!was_required || not_taken) {
                             new_stats_types.push_back(new_stat);
+                        } else if (auto it = current_config.last_task.find(new_stat); it != current_config.last_task.end()) {
+                            new_config.last_task.insert(*it);
                         }
                     }
                     new_config.SetNewRequirements(new_stats_types);
@@ -490,9 +494,7 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     // Update region config in spectral req map
     RegionSpectralConfig region_config;
     region_config.configs = new_configs;
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
     _spectral_req[config_id] = region_config;
-    ulock.unlock();
 
     return true;
 }
@@ -1576,10 +1578,32 @@ bool RegionHandler::FillSpectralProfileData(
         return false;
     }
 
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    auto config_matches = [&](const ConfigId& config_id) {
+        return ((config_id.region_id == region_id) && ((config_id.file_id == file_id) || (file_id == ALL_FILES))) ||
+               ((config_id.file_id == file_id) && (region_id == ALL_REGIONS));
+    };
+
+    // Claim each statistic under the requirements lock. A cancelled task can retry only statistics that
+    // remain required and have not been claimed again by a newer task (including a Stokes update).
+    size_t task_id;
     std::unordered_map<ConfigId, RegionSpectralConfig> region_configs;
-    region_configs.insert(_spectral_req.begin(), _spectral_req.end());
-    ulock.unlock();
+    {
+        std::lock_guard<std::mutex> guard(_spectral_mutex);
+        task_id = ++_spectral_task_id;
+        for (auto& [config_id, region_config] : _spectral_req) {
+            if (config_matches(config_id)) {
+                region_configs.emplace(config_id, region_config);
+                for (auto& spectral_config : region_config.configs) {
+                    if (!stokes_changed || (spectral_config.coordinate == "z")) {
+                        for (auto type : stokes_changed ? spectral_config.all_stats : spectral_config.new_stats) {
+                            spectral_config.last_task[type] = task_id;
+                        }
+                        spectral_config.ClearNewStats();
+                    }
+                }
+            }
+        }
+    }
 
     bool profile_ok(false);
     // Fill spectral profile for region with file requirement
@@ -1592,60 +1616,74 @@ bool RegionHandler::FillSpectralProfileData(
         int config_region_id(region_config.first.region_id);
         int config_file_id(region_config.first.file_id);
 
-        if (((config_region_id == region_id) && ((config_file_id == file_id) || (file_id == ALL_FILES))) ||
-            ((config_file_id == file_id) && (region_id == ALL_REGIONS))) {
-            // Found matching requirement
+        for (auto& spectral_config : region_config.second.configs) {
+            // Determine which profiles to send
+            std::string coordinate(spectral_config.coordinate);
+            std::vector<CARTA::StatsType> required_stats;
+            if (stokes_changed) {
+                if (coordinate != "z") { // Do not update when stokes changes for fixed stokes
+                    continue;
+                }
+                // Update all profiles for current stokes
+                required_stats = spectral_config.all_stats;
+            } else {
+                // Update only new profiles
+                required_stats = spectral_config.new_stats;
+            }
 
-            if (!RegionFileIdsValid(config_region_id, config_file_id)) { // check specific ids
+            if (required_stats.empty()) {
+                // no requirements for this config or no new stats to send
+                profile_ok = true;
                 continue;
             }
 
-            for (auto& spectral_config : region_config.second.configs) {
-                // Determine which profiles to send
-                std::string coordinate(spectral_config.coordinate);
-                std::vector<CARTA::StatsType> required_stats;
-                if (stokes_changed) {
-                    if (coordinate != "z") { // Do not update when stokes changes for fixed stokes
-                        continue;
-                    }
-                    // Update all profiles for current stokes
-                    required_stats = spectral_config.all_stats;
-                } else {
-                    // Update only new profiles
-                    required_stats = spectral_config.new_stats;
+            auto restore = [&]() {
+                std::lock_guard<std::mutex> guard(_spectral_mutex);
+                auto current = _spectral_req.find(region_config.first);
+                if (current == _spectral_req.end()) {
+                    return;
                 }
-
-                if (required_stats.empty()) {
-                    // no requirements for this config or no new stats to send
-                    profile_ok = true;
-                    continue;
-                }
-
-                auto frame = GetFrame(config_file_id);
-                int stokes_index;
-                if (!frame || !frame->GetStokesTypeIndex(coordinate, stokes_index)) {
-                    continue;
-                }
-
-                // Return spectral profile for this requirement
-                bool report_error(true);
-                AxisRange z_range(0, frame->Depth() - 1); // all channels
-                profile_ok = GetRegionSpectralData(config_region_id, config_file_id, z_range, coordinate, stokes_index, required_stats,
-                    report_error, [&](std::map<CARTA::StatsType, std::vector<double>> results, float progress) {
-                        auto profile_message = Message::SpectralProfileData(stokes_index, progress, config_file_id, config_region_id);
-
-                        std::vector<double> nan_value = {DOUBLE_NAN};
-
-                        for (auto stats_type : required_stats) {
-                            if (results.find(stats_type) == results.end()) { // stat not provided
-                                Message::AddProfile(profile_message, coordinate, stats_type, nan_value);
-                            } else {
-                                Message::AddProfile(profile_message, coordinate, stats_type, results[stats_type]);
+                for (auto& config : current->second.configs) {
+                    if (config.coordinate == coordinate) {
+                        for (auto type : required_stats) {
+                            auto it = config.last_task.find(type);
+                            if (it != config.last_task.end() && it->second == task_id) {
+                                config.new_stats.push_back(type);
+                                config.last_task.erase(it);
                             }
                         }
+                        break;
+                    }
+                }
+            };
+            auto frame = GetFrame(config_file_id);
+            int stokes_index;
+            if (!frame || !frame->GetStokesTypeIndex(coordinate, stokes_index)) {
+                restore();
+                continue;
+            }
 
-                        cb(profile_message); // send (partial profile) data
-                    });
+            // Return spectral profile for this requirement
+            bool report_error(true);
+            AxisRange z_range(0, frame->Depth() - 1); // all channels
+            profile_ok = GetRegionSpectralData(config_region_id, config_file_id, z_range, coordinate, stokes_index, required_stats,
+                report_error, [&](std::map<CARTA::StatsType, std::vector<double>> results, float progress) {
+                    auto profile_message = Message::SpectralProfileData(stokes_index, progress, config_file_id, config_region_id);
+
+                    std::vector<double> nan_value = {DOUBLE_NAN};
+
+                    for (auto stats_type : required_stats) {
+                        if (results.find(stats_type) == results.end()) { // stat not provided
+                            Message::AddProfile(profile_message, coordinate, stats_type, nan_value);
+                        } else {
+                            Message::AddProfile(profile_message, coordinate, stats_type, results[stats_type]);
+                        }
+                    }
+
+                    cb(profile_message); // send (partial profile) data
+                });
+            if (!profile_ok) {
+                restore();
             }
         }
     }
