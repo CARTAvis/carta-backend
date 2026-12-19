@@ -7,9 +7,11 @@
 #include <gtest/gtest.h>
 
 #include <fitsio.h>
+#include <omp.h>
 
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
+#include "ImageData/Fits/FitsLoader.h"
 #include "Util/Message.h"
 #include "src/Frame/Frame.h"
 
@@ -169,4 +171,168 @@ TEST(FitsCursorSpectralProfileFallbackTest, IntegerImageIsRefused) {
         EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, {}));
     }
     fs::remove(path);
+}
+
+namespace {
+// Writes a FITS image with the given header cards and pixels, and returns its path in the generated folder
+fs::path WriteFits(const std::string& name, int bitpix, const std::vector<long>& shape, const std::vector<double>& pixels,
+    const std::vector<std::pair<std::string, std::string>>& string_cards = {},
+    const std::vector<std::pair<std::string, double>>& number_cards = {}) {
+    auto path = TestRoot() / "data" / "generated" / name;
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    std::vector<long> naxes(shape);
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, bitpix, naxes.size(), naxes.data(), &status);
+    for (const auto& [key, value] : string_cards) {
+        fits_update_key(fptr, TSTRING, key.c_str(), (void*)value.c_str(), nullptr, &status);
+    }
+    for (auto [key, value] : number_cards) {
+        fits_update_key(fptr, TDOUBLE, key.c_str(), &value, nullptr, &status);
+    }
+    std::vector<double> values(pixels);
+    fits_write_img(fptr, TDOUBLE, 1, values.size(), values.data(), &status);
+    EXPECT_EQ(status, 0);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    return path;
+}
+} // namespace
+
+TEST(FitsCursorSpectralProfileStepsTest, LongSpectrumIsReadInSteps) {
+    // More than 1024 channels: the first step reads 1024 channels in parallel, and the rest are NaN until they are read
+    auto path = CopyFitsWithShape(FitsImages() / "noise_3d.fits", 2, 2, 1500);
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    ASSERT_EQ(frame.Depth(), 1500);
+    const auto expected = FitsCursorSpectralProfileTest::SliceProfile(frame, loader, 1, 1, 0, AxisRange(0, 1499));
+
+    std::mutex image_mutex;
+    std::vector<float> data;
+    std::vector<std::size_t> done;
+    ASSERT_TRUE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, [&](std::size_t channels_done, std::size_t) {
+        if (done.empty()) {
+            EXPECT_EQ(channels_done, 1024);
+            for (size_t z = 0; z < data.size(); ++z) {
+                if (z < channels_done) {
+                    EXPECT_EQ(data[z], expected[z]) << "channel " << z;
+                } else {
+                    EXPECT_TRUE(std::isnan(data[z])) << "channel " << z;
+                }
+            }
+        }
+        done.push_back(channels_done);
+        return true;
+    }));
+    ASSERT_GE(done.size(), 2);
+    EXPECT_EQ(done.back(), 1500);
+    FitsCursorSpectralProfileTest::ExpectSameValues(data, expected);
+
+    // A read that stops at the first step gives no profile
+    done.clear();
+    EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, [&](std::size_t channels_done, std::size_t) {
+        done.push_back(channels_done);
+        return false;
+    }));
+    EXPECT_EQ(done, std::vector<std::size_t>{1024});
+    EXPECT_TRUE(data.empty());
+}
+
+TEST(FitsCursorSpectralProfileFallbackTest, LeadingStokesAxisIsLeftToTheImage) {
+    // The render axes are the second and third axes, so the loader does not read the pixels itself
+    std::vector<double> pixels(2 * 5 * 4 * 3);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = i;
+    }
+    auto path = WriteFits("leading_stokes.fits", FLOAT_IMG, {2, 5, 4, 3}, pixels,
+        {{"CTYPE1", "STOKES"}, {"CTYPE2", "RA---SIN"}, {"CTYPE3", "DEC--SIN"}, {"CTYPE4", "FREQ"}, {"CUNIT2", "deg"}, {"CUNIT3", "deg"},
+            {"CUNIT4", "Hz"}},
+        {{"CRVAL1", 1}, {"CDELT1", 1}, {"CRPIX1", 1}, {"CRVAL2", 180}, {"CDELT2", -1e-4}, {"CRPIX2", 1}, {"CRVAL3", -30}, {"CDELT3", 1e-4},
+            {"CRPIX3", 1}, {"CRVAL4", 1e9}, {"CDELT4", 1e5}, {"CRPIX4", 1}});
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    ASSERT_EQ(frame.Width(), 5);
+    ASSERT_EQ(frame.Height(), 4);
+
+    std::mutex image_mutex;
+    std::vector<float> data;
+    // (1, 1) is inside the first two axes too, so a loader that took them as x and y would read the wrong pixels
+    EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, {}));
+    EXPECT_FALSE(loader->GetCursorSpectralData(data, 1, 3, 1, 2, 1, image_mutex, {}));
+    EXPECT_FALSE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2)));
+
+    // The cursor profile comes from the image
+    std::vector<CARTA::SetSpectralRequirements_SpectralConfig> configs(1);
+    configs[0].set_coordinate("z");
+    configs[0].add_stats_types(CARTA::StatsType::Sum);
+    ASSERT_TRUE(frame.SetSpectralRequirements(CURSOR_REGION_ID, configs));
+    frame.SetCursor(3, 2);
+    std::vector<float> actual;
+    ASSERT_TRUE(frame.FillSpectralProfileData(
+        [&](CARTA::SpectralProfileData data) {
+            if (data.progress() >= 1.0) {
+                actual = GetSpectralProfileValues<float>(data.profiles(0));
+            }
+        },
+        CURSOR_REGION_ID, false));
+    // Pixel (stokes 0, x 3, y 2, z) is at 0 + 2 * (3 + 5 * (2 + 4 * z))
+    ASSERT_EQ(actual.size(), 3);
+    for (int z = 0; z < 3; ++z) {
+        EXPECT_EQ(actual[z], 2 * (3 + 5 * (2 + 4 * z))) << "channel " << z;
+    }
+}
+
+TEST(FitsCursorSpectralProfileFallbackTest, DoublePixelsBecomeFloats) {
+    // 1 + 2^-26 is not a float. The loader gives the float that casacore gives, 1.
+    const double not_a_float = 1.0 + std::ldexp(1.0, -26);
+    auto path = WriteFits("double_pixels.fits", DOUBLE_IMG, {2, 2, 2}, {not_a_float, -1, 3, 0.5, 2, not_a_float, -1, 0.25});
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    std::mutex image_mutex;
+    std::vector<float> data;
+    ASSERT_TRUE(loader->GetCursorSpectralData(data, 0, 0, 1, 0, 1, image_mutex, {}));
+    EXPECT_EQ(data, (std::vector<float>{1.0f, 2.0f}));
+    FitsCursorSpectralProfileTest::ExpectSameValues(
+        data, FitsCursorSpectralProfileTest::SliceProfile(frame, loader, 0, 0, 0, AxisRange(0, 1)));
+}
+
+TEST(FitsIoThreadsTest, SettingGivesTheThreadCount) {
+    FitsLoader::SetIoThreads(0, 8);
+    EXPECT_EQ(FitsLoader::IoThreads(), 4);
+    FitsLoader::SetIoThreads(-1, 2);
+    EXPECT_EQ(FitsLoader::IoThreads(), 2);
+    FitsLoader::SetIoThreads(0, 0);
+    EXPECT_EQ(FitsLoader::IoThreads(), 1);
+    FitsLoader::SetIoThreads(6, 2);
+    EXPECT_EQ(FitsLoader::IoThreads(), 6);
+    FitsLoader::SetIoThreads(1000, 8);
+    EXPECT_EQ(FitsLoader::IoThreads(), FITS_MAX_THREADS);
+    FitsLoader::SetIoThreads(0, omp_get_max_threads());
+}
+
+TEST(FitsCursorSpectralProfileFallbackTest, ReplacedFileIsLeftToTheImage) {
+    // The loader's descriptor still reads the old file after another file is moved to its path
+    auto path = TestRoot() / "data" / "generated" / "replaced.fits";
+    auto other = TestRoot() / "data" / "generated" / "replacement.fits";
+    fs::remove(path);
+    fs::copy_file(CopyFitsWithShape(FitsImages() / "noise_3d.fits", 4, 4, 3), path);
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    std::mutex image_mutex;
+    std::vector<float> data;
+    ASSERT_TRUE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, {}));
+    ASSERT_TRUE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2)));
+
+    fs::remove(other);
+    fs::copy_file(path, other);
+    fs::rename(other, path);
+    EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, {}));
+    EXPECT_FALSE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2)));
 }

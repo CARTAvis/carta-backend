@@ -11,6 +11,7 @@
 
 #include "FileList/FileListHandler.h"
 #include "HttpServer/HttpServer.h"
+#include "ImageData/Fits/FitsLoader.h"
 #include "ImageData/Zarr/ZarrContext.h"
 #include "Logger/CartaLogSink.h"
 #include "Logger/Logger.h"
@@ -122,6 +123,11 @@ int main(int argc, char* argv[]) {
         // The thread limit has just been applied, so this is the OpenMP thread count in use
         carta::ConfigureZarrContext(
             settings.zarr_file_io_concurrency, settings.zarr_data_copy_concurrency, settings.zarr_cache_pool_gib, omp_get_max_threads());
+        if (settings.fits_io_thread_count > carta::FITS_MAX_THREADS) {
+            spdlog::warn("fits_io is {}, which is more than {} threads; using {}", settings.fits_io_thread_count, carta::FITS_MAX_THREADS,
+                carta::FITS_MAX_THREADS);
+        }
+        carta::FitsLoader::SetIoThreads(settings.fits_io_thread_count, omp_get_max_threads());
 
         // One FileListHandler works for all sessions.
         file_list_handler = std::make_shared<FileListHandler>(settings.top_level_folder, settings.starting_folder);

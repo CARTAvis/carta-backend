@@ -645,8 +645,141 @@ public:
     bool PaceIsAt(int region_id, const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& range) {
         return _region_spectral_paces.Of(region_id)->IsOf(carta::RegionSpectralKey(origin, mask.shape(), range), mask);
     }
+    void ReadFor(std::chrono::milliseconds time) {
+        _region_spectral_time = time;
+    }
 };
+
+// The Sum, NumPixels, Min and Max of each channel of a box of the image, from image slices
+std::map<CARTA::StatsType, std::vector<double>> SliceStats(
+    Frame& frame, carta::FileLoader& loader, const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask) {
+    std::map<CARTA::StatsType, std::vector<double>> stats;
+    const int width = mask.shape()(0), height = mask.shape()(1);
+    for (int z = 0; z < frame.Depth(); ++z) {
+        auto slicer = frame.GetImageSlicer(
+            AxisRange(origin(0), origin(0) + width - 1), AxisRange(origin(1), origin(1) + height - 1), AxisRange(z), 0);
+        std::vector<float> pixels(slicer.slicer.length().product());
+        casacore::Array<float> tmp(slicer.slicer.length(), pixels.data(), casacore::StorageInitPolicy::SHARE);
+        EXPECT_TRUE(loader.GetSlice(tmp, slicer));
+        double sum(0), n(0), lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                const float pixel = pixels[x + y * width];
+                if (mask(casacore::IPosition(2, x, y)) && std::isfinite(pixel)) {
+                    sum += pixel;
+                    ++n;
+                    lowest = std::min(lowest, (double)pixel);
+                    highest = std::max(highest, (double)pixel);
+                }
+            }
+        }
+        stats[CARTA::StatsType::Sum].push_back(sum);
+        stats[CARTA::StatsType::NumPixels].push_back(n);
+        stats[CARTA::StatsType::Min].push_back(lowest);
+        stats[CARTA::StatsType::Max].push_back(highest);
+    }
+    return stats;
+}
 } // namespace
+
+// A region as wide as the image reads its rows in parts too
+TEST_F(RegionSpectralProfileTest, FullWidthFitsRegionMatchesImageSlices) {
+    auto path = CopyFitsWithShape(FitsImages() / "noise_3d.fits", 12, 9, 4);
+    auto loader = std::make_shared<CountingFitsLoader>(path.string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 12, 5), true);
+    mask(casacore::IPosition(2, 0, 0)) = false;
+    mask(casacore::IPosition(2, 11, 4)) = false;
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    const casacore::IPosition origin(2, 0, 2);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(loader->GetRegionSpectralData(1, AxisRange(0, 3), 0, lattice, origin, image_mutex, profile, progress, {}));
+    ASSERT_EQ(progress, 1.0f);
+
+    auto expected = SliceStats(*frame, *loader, origin, mask);
+    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::NumPixels, CARTA::StatsType::Min, CARTA::StatsType::Max}) {
+        ASSERT_EQ(profile[stat].size(), 4) << stat;
+        for (size_t z = 0; z < 4; ++z) {
+            EXPECT_NEAR(profile[stat][z], expected[stat][z], 1e-9) << "stat " << stat << " channel " << z;
+        }
+    }
+}
+
+// A read that stops at its time limit keeps the channels read, and the next calls continue from there
+TEST_F(RegionSpectralProfileTest, FitsRegionProfileContinuesInLaterCalls) {
+    auto path = CopyFitsWithShape(FitsImages() / "noise_3d.fits", 8, 8, 10000);
+    auto loader = std::make_shared<CountingFitsLoader>(path.string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    loader->ReadFor(std::chrono::milliseconds(0));
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 4, 4), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    const casacore::IPosition origin(2, 1, 1);
+    const AxisRange range(0, 9999);
+    std::mutex image_mutex;
+
+    std::vector<float> progresses;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    while (progress < 1.0f && progresses.size() < 100) {
+        ASSERT_TRUE(loader->GetRegionSpectralData(2, range, 0, lattice, origin, image_mutex, profile, progress, {}));
+        if (progress < 1.0f) {
+            // The channels not read yet are NaN
+            const auto& sums = profile[CARTA::StatsType::Sum];
+            const size_t read = progress * 10000 + 0.5;
+            ASSERT_EQ(sums.size(), 10000);
+            EXPECT_FALSE(std::isnan(sums[read - 1]));
+            EXPECT_TRUE(std::isnan(sums[read]));
+        }
+        progresses.push_back(progress);
+    }
+    ASSERT_GE(progresses.size(), 2);
+    EXPECT_TRUE(std::is_sorted(progresses.begin(), progresses.end()));
+    EXPECT_EQ(progresses.back(), 1.0f);
+
+    auto expected = SliceStats(*frame, *loader, origin, mask);
+    for (auto stat : {CARTA::StatsType::Sum, CARTA::StatsType::NumPixels, CARTA::StatsType::Min, CARTA::StatsType::Max}) {
+        ASSERT_EQ(profile[stat].size(), 10000) << stat;
+        for (size_t z = 0; z < 10000; ++z) {
+            ASSERT_NEAR(profile[stat][z], expected[stat][z], 1e-9) << "stat " << stat << " channel " << z;
+        }
+    }
+}
+
+// The loader sums 64-bit pixels as floats, as casacore does. 1 + 2^-26 is not a float, and becomes 1.
+TEST_F(RegionSpectralProfileTest, FitsRegionSumsDoublePixelsAsFloats) {
+    auto path = TestRoot() / "data" / "generated" / "double_region.fits";
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {2, 2, 1};
+    std::vector<double> pixels = {1.0 + std::ldexp(1.0, -26), -1, 3, 0.5};
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, DOUBLE_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TDOUBLE, 1, pixels.size(), pixels.data(), &status);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    auto loader = std::make_shared<CountingFitsLoader>(path.string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 2, 2), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(
+        loader->GetRegionSpectralData(3, AxisRange(0, 0), 0, lattice, casacore::IPosition(2, 0, 0), image_mutex, profile, progress, {}));
+    ASSERT_EQ(profile[CARTA::StatsType::Sum].size(), 1);
+    EXPECT_EQ(profile[CARTA::StatsType::Sum][0], 3.5);
+    EXPECT_EQ(profile[CARTA::StatsType::Max][0], 3.0);
+}
 
 // A call that is no longer wanted, such as one for the region before an edit, keeps the region's FITS profile
 TEST_F(RegionSpectralProfileTest, AnUnwantedCallKeepsTheRegionsFitsProfile) {

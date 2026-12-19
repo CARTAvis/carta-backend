@@ -8,11 +8,15 @@
 
 #include <arpa/inet.h>
 #include <fcntl.h>
+#include <omp.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <new>
 
 #include <casacore/casa/OS/HostInfo.h>
 #include <casacore/images/Images/FITSImage.h>
@@ -50,7 +54,37 @@ float FilePixel(const unsigned char* bytes) {
 float FilePixel(const unsigned char* bytes, int pixel_bytes) {
     return (pixel_bytes == 8) ? FilePixel<8>(bytes) : FilePixel<4>(bytes);
 }
+
+// Reads `count` bytes at `offset`. One pread can read less than asked, such as more than 2 GiB on Linux, or stop on a
+// signal, so it reads again until it has all the bytes.
+bool ReadFully(int fd, unsigned char* data, size_t count, off_t offset) {
+    constexpr size_t max_read = size_t(1) << 30;
+    while (count > 0) {
+        const ssize_t done = pread(fd, data, std::min(count, max_read), offset);
+        if ((done < 0) && (errno == EINTR)) {
+            continue;
+        }
+        if (done <= 0) {
+            return false;
+        }
+        data += done;
+        count -= done;
+        offset += done;
+    }
+    return true;
+}
 } // namespace
+
+std::atomic<int> FitsLoader::_io_threads{0};
+
+void FitsLoader::SetIoThreads(int fits_io, int omp_threads) {
+    _io_threads = (fits_io > 0) ? std::min(fits_io, FITS_MAX_THREADS) : std::min(4, std::max(1, omp_threads));
+}
+
+int FitsLoader::IoThreads() {
+    const int threads = _io_threads;
+    return (threads > 0) ? threads : std::min(4, std::max(1, omp_get_max_threads()));
+}
 
 FitsLoader::FitsLoader(const std::string& filename, bool is_gz, bool is_http)
     : FileLoader(filename, "", is_gz, is_http), _is_http(is_http), _pixel_fd(-1), _pixel_offset(0), _pixel_bytes(4) {}
@@ -223,12 +257,13 @@ void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
             usable &= (naxes[i] == _image_shape(i));
         }
 
-        // Missing scale keywords mean no scaling
+        // Missing scale keywords mean no scaling. A keyword that cannot be read leaves the pixels to casacore.
         double bscale(1.0), bzero(0.0);
-        int key_status(0);
-        fits_read_key(fptr, TDOUBLE, "BSCALE", &bscale, nullptr, &key_status);
-        key_status = 0;
-        fits_read_key(fptr, TDOUBLE, "BZERO", &bzero, nullptr, &key_status);
+        for (auto [key, value] : {std::pair{"BSCALE", &bscale}, std::pair{"BZERO", &bzero}}) {
+            int key_status(0);
+            fits_read_key(fptr, TDOUBLE, key, value, nullptr, &key_status);
+            usable &= (key_status == 0) || (key_status == KEY_NO_EXIST);
+        }
         usable &= (bscale == 1.0) && (bzero == 0.0);
 
         fits_get_hduaddrll(fptr, nullptr, &data_start, nullptr, &status);
@@ -238,23 +273,42 @@ void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
     status = 0;
     fits_close_file(fptr, &status);
 
-    if (usable) {
-        std::unique_lock lock(_pixel_mutex);
-        _pixel_fd = open(_filename.c_str(), O_RDONLY);
-        _pixel_offset = data_start;
-        _pixel_bytes = (bitpix == DOUBLE_IMG) ? 8 : 4;
+    if (!usable) {
+        return;
     }
+
+    // The file must hold all the pixels where cfitsio says they start
+    const int pixel_bytes = (bitpix == DOUBLE_IMG) ? 8 : 4;
+    const int fd = open(_filename.c_str(), O_RDONLY | O_CLOEXEC);
+    struct stat file_stat;
+    if ((fd >= 0) && (fstat(fd, &file_stat) == 0) && S_ISREG(file_stat.st_mode) &&
+        (file_stat.st_size >= data_start + (off_t)_image_shape.product() * pixel_bytes)) {
+        std::unique_lock lock(_pixel_mutex);
+        _pixel_fd = fd;
+        _pixel_offset = data_start;
+        _pixel_bytes = pixel_bytes;
+        _pixel_file = {file_stat.st_dev, file_stat.st_ino, file_stat.st_size, file_stat.st_mtime};
+    } else if (fd >= 0) {
+        close(fd);
+    }
+}
+
+bool FitsLoader::PixelFileUnchanged() const {
+    struct stat file_stat;
+    return (stat(_filename.c_str(), &file_stat) == 0) &&
+           (PixelFile{file_stat.st_dev, file_stat.st_ino, file_stat.st_size, file_stat.st_mtime} == _pixel_file);
 }
 
 bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z) {
     // Each channel is one small read far from the next, so reads in parallel are faster when the file is not in memory.
     // pread does not move the file position, so threads can share the descriptor.
     bool ok(true);
-#pragma omp parallel for reduction(&& : ok) if (num_z >= 64)
+    const int threads = std::min(IoThreads(), num_z);
+#pragma omp parallel for num_threads(threads) reduction(&& : ok) if ((num_z >= 64) && (threads > 1))
     for (int i = 0; i < num_z; ++i) {
         unsigned char bytes[8];
         off_t offset = _pixel_offset + (first_pixel + z_step * i) * _pixel_bytes;
-        if (pread(_pixel_fd, bytes, _pixel_bytes, offset) == _pixel_bytes) {
+        if (ReadFully(_pixel_fd, bytes, _pixel_bytes, offset)) {
             data[i] = FilePixel(bytes, _pixel_bytes);
         } else {
             ok = false;
@@ -264,7 +318,7 @@ bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step,
 }
 
 bool FitsLoader::PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step) {
-    if ((_axes.z < 0) || ((_axes.stokes < 0) && (stokes != 0))) {
+    if ((_axes.x != 0) || (_axes.y != 1) || (_axes.z < 0) || ((_axes.stokes < 0) && (stokes != 0))) {
         return false;
     }
 
@@ -297,7 +351,8 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
     std::shared_lock lock(_pixel_mutex);
     // One pixel only. For several pixels, the HDF5 loader puts the channel axis fastest.
     off_t first_pixel(0), z_step(0);
-    if ((_pixel_fd < 0) || (count_x != 1) || (count_y != 1) || !PixelPosition(cursor_x, cursor_y, stokes, first_pixel, z_step)) {
+    if ((_pixel_fd < 0) || (count_x != 1) || (count_y != 1) || !PixelPosition(cursor_x, cursor_y, stokes, first_pixel, z_step) ||
+        !PixelFileUnchanged()) {
         return false;
     }
 
@@ -322,8 +377,12 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
             return false;
         }
 
+        if (z == depth) {
+            break;
+        }
+        // The first step was all the channels up to 1024, so more than 64 channels are left here
         auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
-        step = std::clamp(num_z * TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
+        step = std::clamp(num_z * (double)TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
     }
 
     return true;
@@ -554,8 +613,9 @@ bool FitsLoader::OpenBeamsTable(fitsfile*& fptr) {
 
 bool FitsLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& /*image_mutex*/) {
     std::shared_lock lock(_pixel_mutex);
-    return (_pixel_fd >= 0) && (_axes.z >= 0) && (region_shape.size() >= 2) && (region_shape(0) * region_shape(1) > 1) && _image &&
-           (!_image->imageInfo().hasMultipleBeams() || (_image->imageInfo().getBeamSet().nstokes() <= 1));
+    return (_pixel_fd >= 0) && (_axes.x == 0) && (_axes.y == 1) && (_axes.z >= 0) && (region_shape.size() >= 2) &&
+           (region_shape(0) * region_shape(1) > 1) && _image &&
+           (!_image->imageInfo().hasMultipleBeams() || (_image->imageInfo().getBeamSet().nstokes() <= 1)) && PixelFileUnchanged();
 }
 
 bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
@@ -564,7 +624,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     std::shared_lock pixel_lock(_pixel_mutex);
     const auto& mask_array = mask.asArray();
     const auto mask_shape = mask_array.shape();
-    if ((_pixel_fd < 0) || (mask_shape.size() != 2) || (origin.size() < 2) || !mask_array.contiguousStorage()) {
+    if ((_pixel_fd < 0) || (mask_shape.size() != 2) || (origin.size() < 2) || !mask_array.contiguousStorage() || !PixelFileUnchanged()) {
         return false;
     }
 
@@ -602,32 +662,42 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const size_t box_pixels = (size_t)width * height;
     const size_t pixel_bytes = _pixel_bytes;
     const size_t max_read_bytes = 4 << 20;
-    const int rows_per_read = (width == image_width) ? height : std::clamp((int)(max_read_bytes / (image_width * pixel_bytes)), 1, height);
-    const size_t read_bytes_max = (width == image_width) ? 0 : ((size_t)(rows_per_read - 1) * image_width + width) * pixel_bytes;
+    const int rows_per_read = std::clamp((int)(max_read_bytes / (image_width * pixel_bytes)), 1, height);
+    const size_t read_bytes_max = ((size_t)(rows_per_read - 1) * image_width + width) * pixel_bytes;
     const casacore::Bool* mask_data = mask_array.data();
 
-    // Reads channels [first, first + count) of the range and sets their stats. Each thread has its own buffer.
+    // Reads channels [first, first + count) of the range and sets their stats
     auto read_channels = [&](size_t first, size_t count) {
         bool ok(true);
-#pragma omp parallel reduction(&& : ok)
+        const int threads = (int)std::min<size_t>(IoThreads(), count);
+#pragma omp parallel num_threads(threads) reduction(&& : ok)
         {
-            std::vector<unsigned char> buffer(box_pixels * pixel_bytes), rows(read_bytes_max);
-            std::vector<float> values(box_pixels);
+            // Each thread has its own buffers. If one cannot be allocated, the read fails. No exception leaves the
+            // parallel block, because that would end the program.
+            std::vector<unsigned char> rows;
+            std::vector<float> values;
+            try {
+                rows.resize(read_bytes_max);
+                values.resize(box_pixels);
+            } catch (const std::bad_alloc&) {
+                ok = false;
+            }
 #pragma omp for schedule(dynamic)
             for (size_t i = 0; i < count; ++i) {
+                if (!ok) {
+                    continue;
+                }
                 const size_t z = first + i;
                 const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * pixel_bytes;
-                if (width == image_width) {
-                    const ssize_t box_bytes = box_pixels * pixel_bytes;
-                    ok = ok && (pread(_pixel_fd, buffer.data(), box_bytes, box_offset) == box_bytes);
-                } else {
-                    for (int row = 0; ok && (row < height); row += rows_per_read) {
-                        const int num_rows = std::min(rows_per_read, height - row);
-                        const ssize_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
-                        ok = pread(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * pixel_bytes) == read_bytes;
-                        for (int i = 0; ok && (i < num_rows); ++i) {
-                            memcpy(&buffer[(size_t)(row + i) * width * pixel_bytes], &rows[(size_t)i * image_width * pixel_bytes],
-                                width * pixel_bytes);
+                for (int row = 0; ok && (row < height); row += rows_per_read) {
+                    const int num_rows = std::min(rows_per_read, height - row);
+                    const size_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
+                    ok = ReadFully(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
+                    for (int row_read = 0; ok && (row_read < num_rows); ++row_read) {
+                        const unsigned char* bytes = &rows[(size_t)row_read * image_width * pixel_bytes];
+                        float* pixels = &values[(size_t)(row + row_read) * width];
+                        for (int column = 0; column < width; ++column) {
+                            pixels[column] = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
                         }
                     }
                 }
@@ -635,19 +705,17 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     continue;
                 }
 
-                // Convert the pixels of the region, and count them
+                // Count the pixels of the region
                 double n(0), nans(0), total(0), total_sq(0);
                 double lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
                 for (int row = 0; row < height; ++row) {
-                    const unsigned char* bytes = &buffer[(size_t)row * width * pixel_bytes];
-                    float* pixels = &values[(size_t)row * width];
+                    const float* pixels = &values[(size_t)row * width];
                     const casacore::Bool* in_region = mask_data + (size_t)row * width;
                     for (int column = 0; column < width; ++column) {
                         if (!in_region[column]) {
                             continue;
                         }
-                        const float pixel = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
-                        pixels[column] = pixel;
+                        const float pixel = pixels[column];
                         if (std::isfinite(pixel)) {
                             const double value(pixel);
                             ++n;
@@ -693,8 +761,10 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         // A stokes behind another stokes of the region reads only up to it. It still stops after _region_spectral_time.
         const size_t last = pace.ReadLimit(state, channels);
         const auto deadline = std::chrono::steady_clock::now() + _region_spectral_time;
-        // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted
-        size_t step = std::clamp<size_t>(((size_t)1 << 22) / box_pixels, 1, 4096);
+        // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted. The first
+        // step reads about 16 MiB, with the pixels between the rows of a narrow region in a wide image.
+        const size_t channel_bytes = ((size_t)(height - 1) * image_width + width) * pixel_bytes;
+        size_t step = std::clamp<size_t>(((size_t)1 << 24) / channel_bytes, 1, 4096);
 
         while (state.channels_done < last) {
             const size_t count = std::min(step, last - state.channels_done);

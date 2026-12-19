@@ -7,8 +7,12 @@
 #ifndef CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 #define CARTA_SRC_IMAGEDATA_FITS_FITSLOADER_H_
 
+#include <sys/types.h>
+
+#include <atomic>
 #include <chrono>
 #include <shared_mutex>
+#include <tuple>
 
 #include <fitsio.h>
 
@@ -17,13 +21,21 @@
 
 namespace carta {
 
+// The largest number of threads that the fits_io setting may ask for
+constexpr int FITS_MAX_THREADS = 256;
+
 class FitsLoader : public FileLoader {
 public:
     FitsLoader(const std::string& filename, bool is_gz = false, bool is_http = false);
     ~FitsLoader();
 
-    // Reads the pixel of each channel straight from the file, in parallel, for an uncompressed 32-bit float image.
-    // Returns false for another image, and the caller then reads image slices.
+    // Sets how many threads read a FITS file at once, from the fits_io setting. Zero or less gives min(4, omp_threads).
+    // A count above FITS_MAX_THREADS is capped.
+    static void SetIoThreads(int fits_io, int omp_threads);
+    static int IoThreads();
+
+    // Reads the pixel of each channel straight from the file, in parallel, for an uncompressed 32-bit or 64-bit float
+    // image whose first two axes are the render axes. Returns false for another image, and the caller then reads image slices.
     bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
         std::mutex& image_mutex, const SpectralReadProgress& progress) override;
 
@@ -40,6 +52,8 @@ public:
 protected:
     // How far the profile of each region has got. It is protected, so that a test can count the paces.
     RegionSpectralPaces _region_spectral_paces;
+    // How long one GetRegionSpectralData call reads before it returns. It is protected, so that a test can shorten it.
+    std::chrono::milliseconds _region_spectral_time{250};
 
 private:
     std::string _unzip_file;
@@ -53,17 +67,22 @@ private:
     // 4 or 8
     int _pixel_bytes;
     std::shared_mutex _pixel_mutex;
+    // The device, inode, size and modification time of the file that the descriptor reads
+    using PixelFile = std::tuple<dev_t, ino_t, off_t, time_t>;
+    PixelFile _pixel_file;
+    // The number of threads that read a file at once. Zero until SetIoThreads.
+    static std::atomic<int> _io_threads;
 
     void OpenPixelFile(unsigned int hdu_num);
     void ClosePixelFile();
+    // Whether the path still names the file that the descriptor reads. casacore opens the image again by its path when
+    // the file changes. Then the loader leaves the profiles to the image.
+    bool PixelFileUnchanged() const;
     // Reads channels [first_z, first_z + num_z) of one pixel. The caller holds _pixel_mutex.
     bool ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z);
     // The offset of pixel (x, y, 0, stokes) from the first pixel, in pixels, and the step between channels.
     // Returns false if the image has no channel axis or the pixel is outside it.
     bool PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step);
-
-    // How long one GetRegionSpectralData call reads before it returns
-    static constexpr std::chrono::milliseconds _region_spectral_time{250};
 
     void AllocateImage(const std::string& hdu) override;
     int GetNumImageHeaders(unsigned int hdu_num, std::string& error);
