@@ -9,6 +9,7 @@
 
 #include <signal.h>
 
+#include "Exit.h"
 #include "FileList/FileListHandler.h"
 #include "HttpServer/HttpServer.h"
 #include "Logger/CartaLogSink.h"
@@ -32,19 +33,7 @@ int main(int argc, char* argv[]) {
     std::shared_ptr<SessionManager> session_manager;
 
     try {
-        // set up interrupt signal handler
-        struct sigaction sig_handler;
-
-        sig_handler.sa_handler = [](int s) {
-            spdlog::info("Exiting backend.");
-            ThreadManager::ExitEventHandlingThreads();
-            carta::logger::FlushLogFile();
-            exit(0);
-        };
-
-        sigemptyset(&sig_handler.sa_mask);
-        sig_handler.sa_flags = 0;
-        sigaction(SIGINT, &sig_handler, nullptr);
+        carta::InstallExitHandlers();
 
         // Main
         auto& settings = ProgramSettings::Initialise(argc, argv);
