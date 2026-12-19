@@ -29,8 +29,8 @@ public:
     FitsLoader(const std::string& filename, bool is_gz = false, bool is_http = false);
     ~FitsLoader();
 
-    // Sets how many threads read a FITS file at once, from the fits_io setting. Zero or less gives omp_threads.
-    // A count above FITS_MAX_THREADS is capped.
+    // Sets how many threads read a FITS file at once, from the fits_io setting. Zero or less gives 2 * omp_threads,
+    // because a thread that waits for a read uses no CPU. A count above FITS_MAX_THREADS is capped.
     static void SetIoThreads(int fits_io, int omp_threads);
     static int IoThreads();
 

@@ -79,12 +79,12 @@ bool ReadFully(int fd, unsigned char* data, size_t count, off_t offset) {
 std::atomic<int> FitsLoader::_io_threads{0};
 
 void FitsLoader::SetIoThreads(int fits_io, int omp_threads) {
-    _io_threads = (fits_io > 0) ? std::min(fits_io, FITS_MAX_THREADS) : std::max(1, omp_threads);
+    _io_threads = (fits_io > 0) ? std::min(fits_io, FITS_MAX_THREADS) : std::min(2 * std::max(1, omp_threads), FITS_MAX_THREADS);
 }
 
 int FitsLoader::IoThreads() {
     const int threads = _io_threads;
-    return (threads > 0) ? threads : std::max(1, omp_get_max_threads());
+    return (threads > 0) ? threads : std::min(2 * std::max(1, omp_get_max_threads()), FITS_MAX_THREADS);
 }
 
 FitsLoader::FitsLoader(const std::string& filename, bool is_gz, bool is_http)
