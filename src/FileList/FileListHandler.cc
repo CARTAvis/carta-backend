@@ -16,6 +16,7 @@
 
 #include "../Logger/Logger.h"
 #include "FileInfoLoader.h"
+#include "ImageData/Zarr/ZarrStores.h"
 #include "Timer/ListProgressReporter.h"
 #include "Util/Casacore.h"
 #include "Util/File.h"
@@ -203,7 +204,8 @@ void FileListHandler::GetFileList(CARTA::FileListResponse& file_list_response, c
                                     FillRegionFileInfo(file_info, full_path, file_type, false);
                                 }
                             } else if (cc_file.isDirectory(true) && cc_file.isExecutable() &&
-                                       CasacoreImageType(full_path) == casacore::ImageOpener::UNKNOWN) {
+                                       CasacoreImageType(full_path) == casacore::ImageOpener::UNKNOWN &&
+                                       !ZarrStores::Instance().Probe(full_path)->is_zarr) {
                                 // Add directory: not image type
                                 Message::AddDirectory(
                                     file_list_response, name_only, cc_file.modifyTime(), GetNumItems(cc_file.path().absoluteName()));
@@ -223,7 +225,8 @@ void FileListHandler::GetFileList(CARTA::FileListResponse& file_list_response, c
                                 file_type = FolderImageType(full_path, message);
                                 switch (file_type) {
                                     case CARTA::FileType::CASA:
-                                    case CARTA::FileType::MIRIAD: {
+                                    case CARTA::FileType::MIRIAD:
+                                    case CARTA::FileType::ZARR: {
                                         add_image_file = true;
                                         break;
                                     }
