@@ -749,6 +749,125 @@ TEST_F(RegionSpectralProfileTest, FitsRegionProfileContinuesInLaterCalls) {
     }
 }
 
+// The statistics of a region whose pixels have a large mean and a small spread, against sums in long double.
+// A one-pass formula for the spread would lose most of its digits here.
+TEST_F(RegionSpectralProfileTest, FitsRegionStatsKeepASmallSpreadAboutALargeMean) {
+    const int width(37), height(29), depth(3);
+    std::vector<float> pixels((size_t)width * height * depth);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        // A mean of 10000, a spread of about 0.3, and an outlier in channel 2
+        pixels[i] = 10000.0f + 0.001f * (float)((i * 7919) % 601);
+    }
+    pixels[2 * width * height + 5 * width + 6] = -2.5e5f;
+    auto path = TestRoot() / "data" / "generated" / "large_mean.fits";
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {width, height, depth};
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    auto loader = std::make_shared<CountingFitsLoader>(path.string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    // A mask with holes, which leaves out some pixels at the ends and inside each row
+    const casacore::IPosition origin(2, 2, 1), shape(2, 33, 25);
+    casacore::Array<casacore::Bool> mask(shape, false);
+    for (int y = 0; y < shape(1); ++y) {
+        for (int x = y % 3; x < shape(0) - (y % 5); ++x) {
+            mask(casacore::IPosition(2, x, y)) = ((x + y) % 11) != 0;
+        }
+    }
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(loader->GetRegionSpectralData(4, AxisRange(0, depth - 1), 0, lattice, origin, image_mutex, profile, progress, {}));
+    ASSERT_EQ(progress, 1.0f);
+
+    for (int z = 0; z < depth; ++z) {
+        long double n(0), sum(0), sum_sq(0);
+        float lowest(std::numeric_limits<float>::max()), highest(std::numeric_limits<float>::lowest());
+        std::vector<float> values;
+        for (int y = 0; y < shape(1); ++y) {
+            for (int x = 0; x < shape(0); ++x) {
+                if (mask(casacore::IPosition(2, x, y))) {
+                    const float value = pixels[(size_t)z * width * height + (size_t)(origin(1) + y) * width + origin(0) + x];
+                    values.push_back(value);
+                    ++n;
+                    sum += value;
+                    sum_sq += (long double)value * value;
+                    lowest = std::min(lowest, value);
+                    highest = std::max(highest, value);
+                }
+            }
+        }
+        const long double mean = sum / n;
+        long double sum_sq_dev(0);
+        for (float value : values) {
+            sum_sq_dev += (value - mean) * (value - mean);
+        }
+        const auto where = fmt::format("channel {}", z);
+        EXPECT_EQ(profile[CARTA::StatsType::NumPixels][z], (double)n) << where;
+        EXPECT_EQ(profile[CARTA::StatsType::Min][z], lowest) << where;
+        EXPECT_EQ(profile[CARTA::StatsType::Max][z], highest) << where;
+        ExpectRelativelyNear(profile[CARTA::StatsType::Sum][z], (double)sum, 1e-14, where + " Sum");
+        ExpectRelativelyNear(profile[CARTA::StatsType::SumSq][z], (double)sum_sq, 1e-14, where + " SumSq");
+        ExpectRelativelyNear(profile[CARTA::StatsType::Sigma][z], (double)std::sqrt(sum_sq_dev / (n - 1)), 1e-12, where + " Sigma");
+    }
+}
+
+// The spread is summed about the first pixel. Sigma stays precise when that pixel is far from 12800 others.
+TEST_F(RegionSpectralProfileTest, FitsRegionSigmaWithAFarFirstPixel) {
+    const int width(128), height(100);
+    std::vector<float> pixels((size_t)width * height);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = 10000.0f + 0.001f * (float)((i * 7919) % 601);
+    }
+    pixels[0] = 10200.0f;
+    auto path = TestRoot() / "data" / "generated" / "far_first_pixel.fits";
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {width, height, 1};
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    auto loader = std::make_shared<CountingFitsLoader>(path.string());
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, width, height), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(
+        loader->GetRegionSpectralData(6, AxisRange(0, 0), 0, lattice, casacore::IPosition(2, 0, 0), image_mutex, profile, progress, {}));
+
+    long double sum(0);
+    for (float value : pixels) {
+        sum += value;
+    }
+    const long double mean = sum / pixels.size();
+    long double sum_sq_dev(0);
+    for (float value : pixels) {
+        sum_sq_dev += (value - mean) * (value - mean);
+    }
+    ExpectRelativelyNear(profile[CARTA::StatsType::Sigma][0], (double)std::sqrt(sum_sq_dev / (pixels.size() - 1)), 1e-12, "Sigma");
+}
+
 // The loader sums 64-bit pixels as floats, as casacore does. 1 + 2^-26 is not a float, and becomes 1.
 TEST_F(RegionSpectralProfileTest, FitsRegionSumsDoublePixelsAsFloats) {
     auto path = TestRoot() / "data" / "generated" / "double_region.fits";
