@@ -45,9 +45,17 @@ std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
     return file_ids;
 }
 
-std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source) {
+std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source, int region_version) {
     CacheId cache_id(file_id, _region_id, stokes_source.stokes, stokes_source.z_range.from);
     std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    // UpdateRegion makes the new geometry visible before RegionHandler clears the analysis caches.
+    if (region_version < _cache_version) {
+        return std::make_shared<StatsCache>(); // a delayed reader must not replace the newer cache
+    }
+    if (region_version != _cache_version) {
+        _cache.clear();
+        _cache_version = region_version;
+    }
     auto& cache_entry = _cache[cache_id];
     if (!cache_entry) {
         cache_entry = std::make_shared<StatsCache>();
@@ -67,13 +75,15 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     for (int i = 0; i < config.stats_types_size(); ++i) {
         required_stats.push_back(config.stats_types(i));
     }
+    if (required_stats.empty()) {
+        return true;
+    }
 
-    // Use cached stats if valid (shared lock allows concurrent readers)
+    // Use cached stats if valid and they have every required type (shared lock allows concurrent readers)
     {
         std::shared_lock read_lock(cache->mutex);
-        std::map<CARTA::StatsType, double> stats_results;
-        if (cache->valid && cache->GetStats(stats_results)) {
-            FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
+        if (cache->valid && cache->HasStats(required_stats)) {
+            FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
             return true;
         }
     } // release read lock before requesting write lock
@@ -82,12 +92,9 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     std::unique_lock write_lock(cache->mutex);
 
     // Check again: another thread may have calculated it while this one waited
-    {
-        std::map<CARTA::StatsType, double> stats_results;
-        if (cache->valid && cache->GetStats(stats_results)) {
-            FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
-            return true;
-        }
+    if (cache->valid && cache->HasStats(required_stats)) {
+        FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
+        return true;
     }
 
     if (!stokes_region.image_region.isLCRegion()) {
@@ -104,26 +111,36 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         return true;
     }
 
-    // Calculate stats
+    // Calculate the stats types that are not cached
+    std::vector<CARTA::StatsType> missing_stats;
+    for (const auto& type : required_stats) {
+        if (!cache->valid || (cache->stats.find(type) == cache->stats.end())) {
+            missing_stats.push_back(type);
+        }
+    }
+
     bool per_z(false);
     std::map<CARTA::StatsType, std::vector<double>> stats_map;
-    if (frame->GetRegionStats(stokes_region, required_stats, per_z, stats_map)) {
-        // convert vector to single value in map
-        std::map<CARTA::StatsType, double> stats_results;
-        for (const auto& [type, statistic] : stats_map) {
-            stats_results[type] = statistic[0];
+    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map)) {
+        // cache results with the types cached before; on failure the entry is unchanged and the next thread recalculates
+        if (!cache->valid) {
+            cache->stats.clear();
         }
+        for (const auto& [type, statistic] : stats_map) {
+            cache->stats[type] = statistic[0];
+        }
+        cache->valid = true;
 
         // add values to message
-        FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
-
-        // cache results; on failure the entry stays invalid and the next thread recalculates
-        cache->stats = stats_results;
-        cache->valid = true;
+        FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
         return true;
     }
 
     return false;
+}
+
+std::mutex& RegionStatistics::GetSendMutex() {
+    return _send_mutex;
 }
 
 void RegionStatistics::ClearCache() {

@@ -1023,6 +1023,7 @@ bool Frame::SetStatsRequirements(int region_id, const std::vector<CARTA::SetStat
         return false;
     }
 
+    std::lock_guard<std::mutex> guard(_image_stats_mutex);
     _image_required_stats = configs;
     return true;
 }
@@ -1032,13 +1033,17 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    if (_image_required_stats.empty()) {
+    // Callbacks can replace requirements. Finish this request with a consistent snapshot.
+    std::unique_lock<std::mutex> stats_lock(_image_stats_mutex);
+    auto configs = _image_required_stats;
+    stats_lock.unlock();
+    if (configs.empty()) {
         return false; // not requested
     }
 
     int z(CurrentZ()); // Use current channel
 
-    for (auto stats_config : _image_required_stats) {
+    for (const auto& stats_config : configs) {
         // Get stokes index
         int stokes;
         if (!GetStokesTypeIndex(stats_config.coordinate(), stokes)) {
@@ -1053,42 +1058,57 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         for (int i = 0; i < stats_config.stats_types_size(); ++i) {
             required_stats.push_back(stats_config.stats_types(i));
         }
+        if (required_stats.empty()) {
+            continue;
+        }
 
         // Use loader image stats
         auto& image_stats = _loader->GetImageStats(stokes, z);
-        if (image_stats.full) {
+        // A full HDF5 basic statistics table need not include every requested type.
+        if (image_stats.full && std::all_of(required_stats.begin(), required_stats.end(),
+                                    [&](CARTA::StatsType type) { return image_stats.basic_stats.count(type) != 0; })) {
             FillStatistics(stats_data, required_stats, image_stats.basic_stats);
             stats_data_callback(stats_data);
             continue;
         }
 
-        // Use cached stats
+        // Use cached stats if they have every required type; otherwise calculate only the missing ones
         ChannelKey cache_key(stokes, z);
-        if (_image_stats.count(cache_key)) {
-            auto stats_map = _image_stats[cache_key];
-            FillStatistics(stats_data, required_stats, stats_map);
+        std::vector<CARTA::StatsType> missing_stats;
+        {
+            std::lock_guard<std::mutex> guard(_image_stats_mutex);
+            auto& cached = _image_stats[cache_key];
+            for (const auto& type : required_stats) {
+                if (cached.count(type) == 0) {
+                    missing_stats.push_back(type);
+                }
+            }
+            if (missing_stats.empty()) {
+                FillStatistics(stats_data, required_stats, cached);
+            }
+        }
+        if (missing_stats.empty()) {
             stats_data_callback(stats_data);
             continue;
         }
 
         Timer t;
-        // Calculate stats map using slicer
+        // Calculate missing stats map using slicer
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
         bool per_z(false);
         std::map<CARTA::StatsType, std::vector<double>> stats_vector_map;
-        if (GetSlicerStats(stokes_slicer, required_stats, per_z, stats_vector_map)) {
-            // convert vector to single value in map
-            std::map<CARTA::StatsType, double> stats_map;
-            for (auto& value : stats_vector_map) {
-                stats_map[value.first] = value.second[0];
+        if (GetSlicerStats(stokes_slicer, missing_stats, per_z, stats_vector_map)) {
+            // Merge with any results added while the slicer ran.
+            stats_lock.lock();
+            auto& cached_stats = _image_stats[cache_key];
+            for (const auto& [type, statistic] : stats_vector_map) {
+                cached_stats[type] = statistic[0];
             }
 
             // complete message
-            FillStatistics(stats_data, required_stats, stats_map);
+            FillStatistics(stats_data, required_stats, cached_stats);
+            stats_lock.unlock();
             stats_data_callback(stats_data);
-
-            // cache results
-            _image_stats[cache_key] = stats_map;
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }

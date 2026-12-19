@@ -54,14 +54,13 @@ public:
     std::vector<int> GetConfigFileIds(int file_id);
 
     /**
-     * @brief Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this,
-     * ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the
-     * order of these calls; there is no check that the entry is still in the map when results are stored.
+     * @brief Look up statistics for the region version observed before getting its geometry.
      * @param file_id File id for image frame
      * @param stokes_source Struct describing stokes and z range
+     * @param region_version Geometry version from Region::GetRegionVersion()
      * @return Cache entry
      */
-    std::shared_ptr<StatsCache> GetCacheEntry(int file_id, const StokesSource& stokes_source);
+    std::shared_ptr<StatsCache> GetCacheEntry(int file_id, const StokesSource& stokes_source, int region_version);
 
     /**
      * @brief Add cached or calculated statistics to message.
@@ -75,6 +74,12 @@ public:
      */
     bool GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
         StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message);
+
+    /**
+     * @brief Mutex to hold while checking that the region is unchanged and sending a result, so a result for an old region state
+     * is not sent after one for the new state.
+     */
+    std::mutex& GetSendMutex();
 
     /** @brief Clear cache when region changes. */
     void ClearCache();
@@ -92,7 +97,10 @@ private:
 
     /** @brief Cache to hold calculations. Entries are shared so a thread can finish using one after the cache is cleared. */
     std::unordered_map<CacheId, std::shared_ptr<StatsCache>> _cache;
+    int _cache_version = 0;
     std::mutex _cache_mutex; // protects the map only; entries have their own mutex
+
+    std::mutex _send_mutex;
 };
 
 } // namespace carta

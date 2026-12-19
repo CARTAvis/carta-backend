@@ -165,12 +165,14 @@ struct StatsCache {
         stats = stats_;
     }
 
-    bool GetStats(std::map<CARTA::StatsType, double>& stats_) {
-        if (!stats.empty()) {
-            stats_ = stats;
-            return true;
+    bool HasStats(const std::vector<CARTA::StatsType>& types) const {
+        // Whether every type is cached: a cache filled for other types must not be used
+        for (const auto& type : types) {
+            if (stats.find(type) == stats.end()) {
+                return false;
+            }
         }
-        return false;
+        return !types.empty();
     }
 };
 

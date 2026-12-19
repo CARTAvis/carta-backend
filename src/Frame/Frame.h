@@ -319,6 +319,7 @@ protected:
     std::vector<CARTA::SetSpatialRequirements_SpatialConfig> _cursor_spatial_configs;
     std::vector<SpectralConfig> _cursor_spectral_configs;
     std::mutex _spectral_mutex;
+    std::mutex _image_stats_mutex; // protects image statistics requirements and cache
 
     // Cache maps
     // For image, key is cache key (z/stokes); for cube, key is stokes.
