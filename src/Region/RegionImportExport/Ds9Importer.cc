@@ -231,9 +231,8 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
         } else {
-            // Add a syntax error only if parsing the region did not add a more specific error
-            bool is_annulus = (region_name == "ellipse" || region_name == "box") && parameters.size() > 6;
-            if (!is_annulus && (_errors.size() == errors_size)) {
+            // Add a syntax error only if parsing the region did not add a more specific error, such as for an annulus
+            if (_errors.size() == errors_size) {
                 _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
             }
         }
@@ -839,11 +838,11 @@ bool Ds9Importer::Ds9ToCasacoreUnit(const std::string& region_name, std::string&
     double val(0.0);
     try {
         val = stod(parameter, &idx); // string to double
-    } catch (std::invalid_argument& err) {
+    } catch (const std::invalid_argument& err) {
         std::string invalid_arg(error_prefix + parameter + ", not a numeric value.\n");
         _errors.append(invalid_arg);
         return valid;
-    } catch (std::out_of_range& err) {
+    } catch (const std::out_of_range& err) {
         _errors.append(error_prefix + parameter + ", out of range.\n");
         return valid;
     }
