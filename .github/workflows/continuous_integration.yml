@@ -10,14 +10,17 @@ jobs:
 
 
   format-check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install clang-format 14
-        run: sudo apt-get install clang-format-14
+      - name: Install clang-format 23.1.2
+        run: pipx install clang-format==23.1.2
       - name: Run format check
-        run: ./scripts/style.py --clang-format clang-format-14 all check
+        run: |
+          CLANG_FORMAT="$(pipx environment --value PIPX_BIN_DIR)/clang-format"
+          "$CLANG_FORMAT" --version
+          ./scripts/style.py --clang-format "$CLANG_FORMAT" all check
 
 
   doxygen-check:
