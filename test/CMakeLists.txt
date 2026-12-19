@@ -50,6 +50,7 @@ set(TEST_SOURCES
         TestExprImage.cc
         TestFileInfo.cc
         TestFileList.cc
+        TestFitsCursorSpectralProfiles.cc
         TestFitsImage.cc
         TestFitsTable.cc
         TestHdf5Attributes.cc
