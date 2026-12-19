@@ -519,8 +519,9 @@ casacore::CoordinateSystem CartaFitsImage::SetCoordinateSystem(
 
     // Parse header string into wcsprm struct; removes used keyrecords
     // inputs:
-    char header[header_str.size()];
-    std::strcpy(header, header_str.c_str());
+    // The buffer holds the terminating null too.
+    std::vector<char> header_buffer(header_str.c_str(), header_str.c_str() + header_str.size() + 1);
+    char* header = header_buffer.data();
     int relax(WCSHDR_all); // allow informal extensions of WCS standard
     int ctrl(-2);          // report rejected keys and remove
     // outputs:
