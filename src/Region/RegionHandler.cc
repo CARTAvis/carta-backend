@@ -962,8 +962,11 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     }
 
     auto preview_cube = _pv_preview_cubes.at(preview_id);
-    bool preview_cube_loaded = preview_cube->CubeLoaded();
     pv_cube_lock.unlock();
+
+    // Serialize both initial loads and retries with profile reads, without blocking StopPvPreview on the map.
+    std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
+    bool preview_cube_loaded = preview_cube->CubeLoaded();
 
     // Set frame for preview image if needed
     Timer t;
@@ -982,7 +985,6 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         if (!preview_image) {
             // Apply preview region or slicer to get SubImage, and set preview region origin.
             casacore::SubImage<float> sub_image;
-            std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
 
             if (is_image_region) {
                 // Apply slicer to source image to get SubImage
@@ -1030,7 +1032,6 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
                 pv_response.set_message(message);
                 return false;
             }
-            profile_lock.unlock();
         }
 
         // Preview image is now set, make frame to access it.
@@ -1047,13 +1048,13 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     spdlog::performance("PV preview cube and frame in {:.3f} ms", t.Elapsed().ms());
 
     bool quick_update(false);
-    return CalculatePvPreviewImage(
-        preview_frame_id, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
+    return CalculatePvPreviewImage(preview_frame_id, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response,
+        pv_image, std::move(profile_lock));
 }
 
 bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
     std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
-    GeneratedImage& pv_image) {
+    GeneratedImage& pv_image, std::unique_lock<std::mutex> profile_lock) {
     // Calculate PV preview data using pv cut RegionState (in source image) and PvPreviewCube.
     // This method is the entry point for pv preview updates, where only the pv cut changed.
     // Get initial parameters to ensure cube did not change
@@ -1120,8 +1121,6 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
     casacore::Matrix<float> preview_data_matrix(data_shape, preview_data.data(), casacore::StorageInitPolicy::SHARE);
     preview_data_matrix = FLOAT_NAN;
 
-    // Do not collide with line spatial profile (coord sys copy crash)
-    std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
     for (size_t iregion = 0; iregion < num_regions; ++iregion) {
         // Set box region with next temp region id
         int box_region_id(TEMP_REGION_ID);
@@ -1183,10 +1182,10 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
     int start_channel(0);                    // spectral range applied in preview image
     int stokes_index(preview_cube->GetStokes());
     PvGenerator pv_generator;
-    pv_generator.SetFileName(preview_id, preview_cube->GetSourceFileName(), true);
 
     if (pv_generator.GetPvImage(
             preview_frame, no_preview_data, data_shape, pos_axis_type, increment, start_channel, stokes_index, reverse, pv_image, error)) {
+        pv_image.name = PvGenerator::GetPvImageName(preview_cube->GetSourceFileName(), preview_id, true);
         int width = data_shape(0);
         int height = data_shape(1);
 
@@ -1243,8 +1242,17 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
     }
     auto cut_region_type = region->GetRegionState().type;
 
-    // Reset stop flag
-    SetPvStopped(file_id, false);
+    // Overlapping calculations on a file share a stop flag. A request after StopPvCalc gets a fresh flag.
+    std::shared_ptr<std::atomic<bool>> stop;
+    {
+        std::lock_guard<std::mutex> guard(_pv_mutex);
+        auto& active = _stop_pv[file_id];
+        if (!active) {
+            active = std::make_shared<std::atomic<bool>>(false);
+        }
+        stop = active;
+    }
+    std::string source_filename;
 
     // Common parameters for PV and preview
     bool pv_success(false), cancelled(false);
@@ -1253,30 +1261,18 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
     casacore::Matrix<float> pv_data;
     std::string message;
 
-    if (GetLineProfiles(file_id, region_id, width, spectral_range, stokes_index, "", progress_callback, pv_data, offset_increment,
+    if (GetLineProfiles(file_id, region_id, width, spectral_range, stokes_index, *stop, progress_callback, pv_data, offset_increment,
             cancelled, message, reverse) &&
-        !PvStopped(file_id)) {
+        !stop->load()) {
         auto pv_shape = pv_data.shape();
         PvGenerator::PositionAxisType pos_axis_type = (cut_region_type == CARTA::LINE ? PvGenerator::OFFSET : PvGenerator::DISTANCE);
         int start_chan(spectral_range.from); // Used for reference value in returned PV image
 
-        // Set PV index suffix (_pv1, _pv2, etc) to keep previously opened PV image
-        int name_index(0);
-        {
-            std::lock_guard<std::mutex> pv_guard(_pv_mutex);
-            auto it = _pv_name_index.find(file_id);
-            if (keep && (it != _pv_name_index.end())) {
-                name_index = it->second + 1;
-            }
-            _pv_name_index[file_id] = name_index;
-        }
-
         std::shared_lock frame_lock(frame->GetActiveTaskMutex());
-        auto source_filename = frame->GetFileName();
+        source_filename = frame->GetFileName();
 
         // Create GeneratedImage in PvGenerator
         PvGenerator pv_generator;
-        pv_generator.SetFileName(name_index, source_filename);
         pv_success = pv_generator.GetPvImage(
             frame, pv_data, pv_shape, pos_axis_type, offset_increment, start_chan, stokes_index, reverse, pv_image, message);
 
@@ -1287,14 +1283,19 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
         frame_lock.unlock();
     }
 
-    // Cleanup stop flag even when GetLineProfiles() cancelled or failed
+    // Finish under the stop lock so only successful, uncancelled images consume a name.
     {
-        std::lock_guard<std::mutex> pv_lock(_pv_mutex);
-        // Consume any stop received after the final profile, including during image generation.
-        auto it = _stop_pv.find(file_id);
-        if (it != _stop_pv.end()) {
-            cancelled = cancelled || it->second;
-            _stop_pv.erase(it);
+        std::lock_guard<std::mutex> guard(_pv_mutex);
+        cancelled = cancelled || stop->load();
+        if (!stop->load() && stop.use_count() == 2) {
+            _stop_pv.erase(file_id); // only this task and the map still hold the flag
+        }
+        stop.reset();
+        if (pv_success && !cancelled) {
+            auto it = _pv_name_index.find(file_id);
+            int index = keep && it != _pv_name_index.end() ? it->second + 1 : 0;
+            pv_image.name = PvGenerator::GetPvImageName(source_filename, index, false);
+            _pv_name_index[file_id] = index;
         }
     }
 
@@ -1332,47 +1333,44 @@ bool RegionHandler::UpdatePvPreviewImage(
     // Update all previews using the pv cut described by file and region IDs
     bool preview_updated(false);
 
-    // Lock settings to prevent removal/replacement until queue is complete
-    std::shared_lock pv_cut_lock(_pv_cut_mutex);
-
-    for (auto& pv_preview_cut : _pv_preview_cuts) {
-        // Find and update pv preview settings with input file and region
-        auto preview_cut = pv_preview_cut.second;
-        if (preview_cut->HasPreviewFileRegionIds(file_id, region_id)) {
-            auto preview_id = pv_preview_cut.first;
-
-            std::shared_ptr<PvPreviewCube> preview_cube;
-            {
-                std::shared_lock pv_cube_lock(_pv_cube_mutex);
-                auto it = _pv_preview_cubes.find(preview_id);
-                if (it != _pv_preview_cubes.end()) {
-                    preview_cube = it->second;
-                }
-            }
-            if (!preview_cube) {
-                spdlog::debug("No preview cube found");
-                return preview_updated;
-            }
-
-            auto frame_id = GetPvPreviewFrameId(preview_id);
-            if (!GetFrame(frame_id)) {
-                spdlog::debug("No preview cube frame found");
-                return preview_updated;
-            }
-
-            if (preview_cut->HasQueuedRegion() && preview_cube->CubeLoaded()) {
-                // Generate preview for one region state in queue
-                spdlog::debug("Updating pv preview {} for region {}", preview_id, region_id);
-                GeneratorProgressCallback progress_callback = [](float progress) {}; // no progress for preview update
-                CARTA::PvResponse pv_response;
-                GeneratedImage pv_image;
-                preview_updated = CalculatePvPreviewImage(
-                    frame_id, preview_id, no_histogram, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
-                cb(pv_response, pv_image);
-            } else {
-                spdlog::debug("PV preview {} failed: cube data not loaded or no preview regions queued", preview_id);
+    // Never wait for a cube load while holding the cut lock. A writer queued behind this update
+    // would prevent the session thread from clearing the queue or closing another preview.
+    std::vector<int> preview_ids;
+    {
+        std::shared_lock cut_lock(_pv_cut_mutex);
+        for (const auto& [id, cut] : _pv_preview_cuts) {
+            if (cut->HasPreviewFileRegionIds(file_id, region_id) && cut->HasQueuedRegion()) {
+                preview_ids.push_back(id);
             }
         }
+    }
+
+    for (int id : preview_ids) {
+        std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
+        std::shared_lock cut_lock(_pv_cut_mutex);
+        auto it = _pv_preview_cuts.find(id);
+        if (it == _pv_preview_cuts.end() || !it->second->HasPreviewFileRegionIds(file_id, region_id) || !it->second->HasQueuedRegion()) {
+            continue;
+        }
+        std::shared_ptr<PvPreviewCube> cube;
+        {
+            std::shared_lock cube_lock(_pv_cube_mutex);
+            auto entry = _pv_preview_cubes.find(id);
+            if (entry != _pv_preview_cubes.end()) {
+                cube = entry->second;
+            }
+        }
+        int frame_id = GetPvPreviewFrameId(id);
+        if (!cube || !cube->CubeLoaded() || !GetFrame(frame_id)) {
+            continue;
+        }
+        CARTA::PvResponse response;
+        GeneratedImage image;
+        bool updated = CalculatePvPreviewImage(
+            frame_id, id, no_histogram, it->second, cube, [](float) {}, response, image, std::move(profile_lock));
+        cut_lock.unlock();
+        cb(response, image);
+        preview_updated |= updated;
     }
 
     return preview_updated;
@@ -1383,20 +1381,12 @@ int RegionHandler::GetPvPreviewFrameId(int preview_id) {
 }
 
 void RegionHandler::StopPvCalc(int file_id) {
-    // Cancel any PV calculations in progress
-    SetPvStopped(file_id, true);
-}
-
-void RegionHandler::SetPvStopped(int file_id, bool stopped) {
-    std::lock_guard<std::mutex> pv_guard(_pv_mutex);
-    _stop_pv[file_id] = stopped;
-}
-
-bool RegionHandler::PvStopped(int file_id) {
-    // Find, not operator[], which would insert
-    std::lock_guard<std::mutex> pv_guard(_pv_mutex);
+    std::lock_guard<std::mutex> guard(_pv_mutex);
     auto it = _stop_pv.find(file_id);
-    return (it != _stop_pv.end()) && it->second;
+    if (it != _stop_pv.end()) {
+        it->second->store(true);
+        _stop_pv.erase(it);
+    }
 }
 
 void RegionHandler::StopPvPreview(int preview_id) {
@@ -1432,8 +1422,8 @@ void RegionHandler::StopPvPreviewUpdates(int preview_id) {
 
 void RegionHandler::ClosePvPreview(int preview_id) {
     // Cancel PV calculations and remove preview settings, frame, and stop flag
-    StopPvPreviewUpdates(preview_id);
     StopPvPreview(preview_id);
+    StopPvPreviewUpdates(preview_id);
 
     std::unique_lock pv_cut_lock(_pv_cut_mutex);
     if (_pv_preview_cuts.find(preview_id) != _pv_preview_cuts.end()) {
@@ -2249,7 +2239,7 @@ bool RegionHandler::IsClosedRegion(int region_id) {
 }
 
 bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const AxisRange& z_range, int stokes_index,
-    const std::string& coordinate, std::function<void(float)>& progress_callback, casacore::Matrix<float>& profiles,
+    const std::atomic<bool>& stopped, std::function<void(float)>& progress_callback, casacore::Matrix<float>& profiles,
     casacore::Quantity& increment, bool& cancelled, std::string& message, bool reverse) {
     // Generate box regions to approximate a line with a width (pixels), and get mean of each box (per z else current z).
     // Input parameters: file_id, region_id, width, z_range. z_range must be valid channel numbers, not CURRENT_Z or ALL_Z.
@@ -2300,7 +2290,7 @@ bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const
             }
 
             // Check if user canceled
-            if (PvStopped(file_id)) {
+            if (stopped.load()) {
                 spdlog::debug("Stopping line profiles: PV generator cancelled");
                 cancelled = true;
                 profiles.resize();
@@ -2310,7 +2300,7 @@ bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const
             // Get mean profile for requested file_id and log number of pixels in region
             double num_pixels(0.0);
             casacore::Vector<float> region_profile =
-                GetTemporaryRegionProfile(file_id, box_regions[iprofile], line_coord_sys, z_range, stokes_index, num_pixels);
+                GetTemporaryRegionProfile(file_id, box_regions[iprofile], line_coord_sys, z_range, stokes_index, num_pixels, stopped);
             // spdlog::debug(
             //     "File {} region {} line profile {} of {} max num pixels={}", file_id, region_id, iprofile, num_profiles, num_pixels);
 
@@ -2361,7 +2351,8 @@ bool RegionHandler::CancelLineProfiles(int region_id, int file_id, RegionState& 
 }
 
 casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, RegionState& region_state,
-    std::shared_ptr<casacore::CoordinateSystem> reference_csys, const AxisRange& z_range, int stokes_index, double& num_pixels) {
+    std::shared_ptr<casacore::CoordinateSystem> reference_csys, const AxisRange& z_range, int stokes_index, double& num_pixels,
+    const std::atomic<bool>& stopped) {
     // Initialize return values
     auto profile_size = z_range.to - z_range.from + 1;
     casacore::Vector<float> profile(profile_size, FLOAT_NAN);
@@ -2391,7 +2382,7 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
     ulock.unlock();
 
     // Check cancel: currently temp per-z profile is only for PV image generator
-    if (PvStopped(file_id)) {
+    if (stopped.load()) {
         RemoveRegion(temp_region_id);
         return profile;
     }

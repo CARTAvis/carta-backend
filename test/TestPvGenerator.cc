@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <future>
 #include <thread>
 
 #include "CommonTestUtilities.h"
@@ -652,9 +653,9 @@ TEST_F(PvGeneratorTest, StopPvCalcDuringPvCalculations) {
     SetPvCut(region_handler, file_id, region_id, endpoints, frame->CoordinateSystem());
 
     std::atomic<bool> stop(false);
-    std::atomic<int> calculations(0), failures(0);
+    int calculations(0), failures(0);
     std::thread calculator([&]() {
-        while (!stop) {
+        while (!stop || calculations < 3) {
             auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 1);
             CARTA::PvResponse pv_response;
             carta::GeneratedImage pv_image;
@@ -665,7 +666,7 @@ TEST_F(PvGeneratorTest, StopPvCalcDuringPvCalculations) {
         }
     });
 
-    // Stop calculations of other files, which adds their flags while the calculation reads its own
+    // Stop requests for other files must not affect the active calculation.
     std::vector<std::thread> stoppers;
     for (int t = 0; t < 4; ++t) {
         stoppers.emplace_back([&, t]() {
@@ -676,9 +677,6 @@ TEST_F(PvGeneratorTest, StopPvCalcDuringPvCalculations) {
     }
     for (auto& stopper : stoppers) {
         stopper.join();
-    }
-    while (calculations < 3) {
-        std::this_thread::yield();
     }
     stop = true;
     calculator.join();
@@ -700,7 +698,7 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
         threads.emplace_back([&, t]() {
             for (int round = 0; round < 15; ++round) {
                 // Several previews at once, so the maps grow and shrink; distinct spectral ranges avoid sharing one PvPreviewCube
-                for (int preview_id = t * 100; preview_id < t * 100 + 8; ++preview_id) {
+                for (int preview_id = t * 8; preview_id < t * 8 + 8; ++preview_id) {
                     auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 1, 0, 9 - t);
                     auto preview_settings = pv_request.mutable_preview_settings();
                     preview_settings->set_preview_id(preview_id);
@@ -715,7 +713,7 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
                     region_handler.CalculatePvImage(
                         pv_request, frame, [](float) {}, pv_response, pv_image);
                 }
-                for (int preview_id = t * 100; preview_id < t * 100 + 8; ++preview_id) {
+                for (int preview_id = t * 8; preview_id < t * 8 + 8; ++preview_id) {
                     region_handler.ClosePvPreview(preview_id);
                 }
             }
@@ -723,7 +721,7 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
     }
     std::thread stopper([&]() {
         while (!stop) {
-            for (int preview_id = 0; preview_id < 108; ++preview_id) {
+            for (int preview_id = 0; preview_id < 16; ++preview_id) {
                 region_handler.StopPvPreviewUpdates(preview_id);
                 region_handler.StopPvPreview(preview_id);
             }
@@ -734,6 +732,20 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
     }
     stop = true;
     stopper.join();
+
+    // A stopped and closed preview can be created again, with a usable frame.
+    auto request = PvRequest(file_id, region_id, 1);
+    auto settings = request.mutable_preview_settings();
+    settings->set_preview_id(0);
+    settings->set_region_id(-1);
+    settings->set_rebin_xy(1);
+    settings->set_rebin_z(1);
+    CARTA::PvResponse response;
+    GeneratedImage image;
+    EXPECT_TRUE(region_handler.CalculatePvImage(
+        request, frame, [](float) {}, response, image));
+    EXPECT_FALSE(response.cancel());
+    EXPECT_GT(response.preview_data().width(), 0);
 }
 
 TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
@@ -771,14 +783,14 @@ TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
     std::atomic<bool> stop(false);
     std::thread churner([&]() {
         for (int round = 0; round < 10; ++round) {
-            for (int preview_id = 100; preview_id < 132; ++preview_id) {
+            for (int preview_id = 1; preview_id <= 32; ++preview_id) {
                 auto pv_request = make_preview_request(other_region_id, preview_id, 8);
                 CARTA::PvResponse pv_response;
                 carta::GeneratedImage pv_image;
                 region_handler.CalculatePvImage(
                     pv_request, frame, [](float) {}, pv_response, pv_image);
             }
-            for (int preview_id = 100; preview_id < 132; ++preview_id) {
+            for (int preview_id = 1; preview_id <= 32; ++preview_id) {
                 region_handler.ClosePvPreview(preview_id);
             }
         }
@@ -788,7 +800,7 @@ TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
     int updates(0);
     RegionState updated_state(file_id, CARTA::RegionType::LINE, {Message::Point(0.0, 1.0), Message::Point(9.0, 8.0)}, 0.0);
     while (!stop) {
-        ASSERT_TRUE(region_handler.UpdatePvPreviewRegion(region_id, updated_state));
+        EXPECT_TRUE(region_handler.UpdatePvPreviewRegion(region_id, updated_state));
         if (region_handler.UpdatePvPreviewImage(file_id, region_id, true, [](CARTA::PvResponse&, GeneratedImage&) {})) {
             ++updates;
         }
@@ -820,4 +832,60 @@ TEST_F(PvGeneratorTest, StopPvCalcAtLastProfile) {
         request, frame, [](float) {}, retry, image);
     EXPECT_FALSE(retry.cancel());
     EXPECT_TRUE(retry.success());
+}
+
+TEST_F(PvGeneratorTest, StopOverlappingPvCalculationsForOneFile) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {0, 0, 9, 9};
+    SetPvCut(handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+    auto request = PvRequest(file_id, region_id, 1);
+    request.set_keep(true);
+    CARTA::PvResponse first, second, retry;
+    GeneratedImage first_image, second_image, retry_image;
+    // Hold the first calculation at its final callback until the second has consumed the stop and returned.
+    auto overlap = [&](float progress) {
+        if (progress == 1.0) {
+            handler.CalculatePvImage(
+                request, frame, [&](float) { handler.StopPvCalc(file_id); }, second, second_image);
+        }
+    };
+    handler.CalculatePvImage(request, frame, overlap, first, first_image);
+    EXPECT_TRUE(second.cancel());
+    EXPECT_TRUE(first.cancel());
+    EXPECT_FALSE(first.success());
+    ASSERT_TRUE(handler.CalculatePvImage(
+        request, frame, [](float) {}, retry, retry_image));
+    EXPECT_EQ(retry_image.name, "noise_3d_pv.fits");
+}
+
+TEST_F(PvGeneratorTest, ClosePreviewWhileSendingUpdate) {
+    auto frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {0, 0, 9, 9};
+    SetPvCut(handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+    auto request = PvRequest(file_id, region_id, 1);
+    auto settings = request.mutable_preview_settings();
+    settings->set_preview_id(1);
+    settings->set_region_id(-1);
+    settings->set_rebin_xy(1);
+    settings->set_rebin_z(1);
+    CARTA::PvResponse response;
+    GeneratedImage image;
+    ASSERT_TRUE(handler.CalculatePvImage(
+        request, frame, [](float) {}, response, image));
+    auto state = handler.GetRegion(region_id)->GetRegionState();
+    ASSERT_TRUE(handler.UpdatePvPreviewRegion(region_id, state));
+
+    std::future<void> close;
+    auto send = [&](CARTA::PvResponse&, GeneratedImage&) {
+        close = std::async(std::launch::async, [&]() { handler.ClosePvPreview(1); });
+        EXPECT_EQ(close.wait_for(std::chrono::seconds(2)), std::future_status::ready);
+    };
+    EXPECT_TRUE(handler.UpdatePvPreviewImage(file_id, region_id, false, send));
+    ASSERT_TRUE(close.valid());
+    close.get();
+    EXPECT_FALSE(handler.UpdatePvPreviewRegion(region_id, state));
 }
