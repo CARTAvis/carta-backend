@@ -245,6 +245,9 @@ public:
     // The extended file info of `file` in `directory`, as the file browser asks for it
     bool BrowseFileInfo(const std::string& directory, const std::string& file) {
         CARTA::FileInfo file_info;
+        return BrowseFileInfo(directory, file, file_info);
+    }
+    bool BrowseFileInfo(const std::string& directory, const std::string& file, CARTA::FileInfo& file_info) {
         std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
         std::string message;
         return FillExtendedFileInfo(extended_info_map, file_info, directory, file, "", false, message);
@@ -267,6 +270,24 @@ public:
                 FileExtInfoLoaderTest::CheckHeaderEntry(computed_entries, expect_shape, CARTA::EntryType::STRING);
             }
         }
+    }
+
+    // Opens `file` in `directory` and returns the acknowledgement that the session sends
+    CARTA::OpenFileAck OpenFile(const std::string& directory, const std::string& file, int file_id) {
+        OnOpenFile(Message::OpenFile(directory, file, false, "", file_id, false), 0);
+        CARTA::OpenFileAck ack;
+        std::pair<std::vector<char>, bool> msg;
+        while (_out_msgs.try_pop(msg)) {
+            auto header = reinterpret_cast<const EventHeader*>(msg.first.data());
+            if (header->type == CARTA::EventType::OPEN_FILE_ACK) {
+                ack.ParseFromArray(msg.first.data() + sizeof(EventHeader), msg.first.size() - sizeof(EventHeader));
+            }
+        }
+        return ack;
+    }
+
+    void CloseFiles() {
+        DeleteFrame(ALL_FILES);
     }
 
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
@@ -615,4 +636,32 @@ TEST(ZarrFileBrowser, TheFileInfoOfAZarrImageDoesNotKeepTheSharedContext) {
     ASSERT_TRUE(session.BrowseFileInfo(store.parent_path().string(), store.filename().string()));
     std::weak_ptr<const carta::zarr::Context> context = GetZarrContext();
     EXPECT_TRUE(context.expired());
+}
+
+// A store whose bytes on disk cannot be measured has its declared size, in the file info and in the open file acknowledgement
+TEST(ZarrFileBrowser, TheOpenFileAckSaysTheSizeIsDeclared) {
+    const std::filesystem::path fixture{ZARR_PIXEL_FIXTURE};
+    if (!std::filesystem::exists(fixture)) {
+        GTEST_SKIP() << "carta-zarr pixel fixture not found at " << fixture;
+    }
+    // A link to nothing makes the walk over the files fail
+    auto folder = TestRoot() / "data" / "generated" / "zarr_declared_size";
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    std::filesystem::copy(fixture, folder / "declared", std::filesystem::copy_options::recursive);
+    std::filesystem::create_symlink("not-present", folder / "declared" / "unknown-entry");
+    ZarrStores::Instance().Clear();
+
+    TestSession session;
+    CARTA::FileInfo file_info;
+    ASSERT_TRUE(session.BrowseFileInfo(folder.string(), "declared", file_info));
+    ASSERT_TRUE(file_info.size_is_declared());
+
+    auto ack = session.OpenFile(folder.string(), "declared", 0);
+    ASSERT_TRUE(ack.success()) << ack.message();
+    EXPECT_EQ(ack.file_info().size(), file_info.size());
+    EXPECT_TRUE(ack.file_info().size_is_declared());
+    session.CloseFiles();
+    ZarrStores::Instance().Clear();
+    std::filesystem::remove_all(folder);
 }
