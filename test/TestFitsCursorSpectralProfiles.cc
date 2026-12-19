@@ -336,3 +336,44 @@ TEST(FitsCursorSpectralProfileFallbackTest, ReplacedFileIsLeftToTheImage) {
     EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 1, 1, image_mutex, {}));
     EXPECT_FALSE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2)));
 }
+
+TEST(FitsCursorSpectralProfileStepsTest, SpectralAxisBeforeASpatialAxis) {
+    // A cube in the order RA, FREQ, DEC renders RA and FREQ, and its profile is along DEC
+    std::vector<double> pixels(6 * 5 * 4);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = i;
+    }
+    auto path = WriteFits("ra_freq_dec.fits", FLOAT_IMG, {6, 5, 4}, pixels,
+        {{"CTYPE1", "RA---SIN"}, {"CTYPE2", "FREQ"}, {"CTYPE3", "DEC--SIN"}, {"CUNIT1", "deg"}, {"CUNIT2", "Hz"}, {"CUNIT3", "deg"}},
+        {{"CRVAL1", 180}, {"CDELT1", -1e-4}, {"CRPIX1", 1}, {"CRVAL2", 1e9}, {"CDELT2", 1e5}, {"CRPIX2", 1}, {"CRVAL3", -30},
+            {"CDELT3", 1e-4}, {"CRPIX3", 1}});
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "0");
+    ASSERT_TRUE(frame.IsValid());
+    ASSERT_EQ(frame.Width(), 6);
+    ASSERT_EQ(frame.Height(), 5);
+    ASSERT_EQ(frame.Depth(), 4);
+
+    std::mutex image_mutex;
+    std::vector<float> data;
+    ASSERT_TRUE(loader->GetCursorSpectralData(data, 0, 2, 1, 3, 1, image_mutex, {}));
+    ASSERT_EQ(data.size(), 4);
+    for (int z = 0; z < 4; ++z) {
+        EXPECT_EQ(data[z], 2 + 6 * (3 + 5 * z)) << "channel " << z;
+    }
+    FitsCursorSpectralProfileTest::ExpectSameValues(
+        data, FitsCursorSpectralProfileTest::SliceProfile(frame, loader, 2, 3, 0, AxisRange(0, 3)));
+    ASSERT_TRUE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2)));
+
+    // The 2 x 2 box at (1, 1) holds x + 6 * (y + 5 * z) for x and y of 1 and 2
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 2, 2), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(
+        loader->GetRegionSpectralData(1, AxisRange(0, 3), 0, lattice, casacore::IPosition(2, 1, 1), image_mutex, profile, progress, {}));
+    ASSERT_EQ(profile[CARTA::StatsType::Sum].size(), 4);
+    for (int z = 0; z < 4; ++z) {
+        EXPECT_EQ(profile[CARTA::StatsType::Sum][z], 42 + 120 * z) << "channel " << z;
+    }
+}
