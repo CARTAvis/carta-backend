@@ -1011,61 +1011,17 @@ TEST_F(ImageCacheTest, CloseFileDuringChannelMap) {
     image->set(1.0);
     CacheTestSession session(FileLoader::GetLoader(image, "channel_map"));
 
+    // A channel map requests the tiles of one channel that is not the current channel
     CARTA::SetImageChannels message;
     message.set_file_id(CacheTestSession::FILE_ID);
-    message.mutable_channel_range()->set_max(19);
-    message.mutable_current_range()->set_max(19);
+    message.set_channel(5);
+    message.set_channel_map_enabled(true);
+    message.mutable_required_tiles()->set_file_id(CacheTestSession::FILE_ID);
     message.mutable_required_tiles()->add_tiles(0);
-    message.mutable_required_tiles()->add_current_tiles(0);
-
-    // The frontend has received only channel 0, so the backend stops sending after a few channels
-    CARTA::ChannelMapFlowControl received;
-    received.set_file_id(CacheTestSession::FILE_ID);
-    session.HandleChannelMapFlowControlEvt(received);
-    session.AddToSetChannelQueue(message, 1);
-    auto send = std::async(std::launch::async, [&]() { session.OnSetImageChannels(message); });
-    EXPECT_EQ(send.wait_for(std::chrono::seconds(2)), std::future_status::timeout);
-
+    auto send = std::async(std::launch::async, [&]() { session.OnSetImageChannels(message, 1); });
     auto close = std::async(std::launch::async, [&]() { session.DeleteFrame(CacheTestSession::FILE_ID); });
     EXPECT_EQ(close.wait_for(std::chrono::seconds(10)), std::future_status::ready);
     EXPECT_EQ(send.wait_for(std::chrono::seconds(10)), std::future_status::ready);
-
-    // End the test if the file could not be closed
-    received.set_received_channel(19);
-    session.HandleChannelMapFlowControlEvt(received);
-}
-
-TEST_F(ImageCacheTest, ReopenedFileStartsChannelMapWithoutFlowControl) {
-    auto image =
-        std::make_shared<casacore::TempImage<float>>(casacore::IPosition(3, 10, 10, 10), casacore::CoordinateUtil::defaultCoords3D());
-    image->set(1.0);
-    CacheTestSession session(FileLoader::GetLoader(image, "channel_map"));
-
-    // The frontend received channel 0 of the file that is then closed, and reports it before and after the close.
-    // Channels 6 to 9 are more than the allowed gap after channel 0.
-    CARTA::ChannelMapFlowControl received;
-    received.set_file_id(CacheTestSession::FILE_ID);
-    session.HandleChannelMapFlowControlEvt(received);
-    session.DeleteFrame(CacheTestSession::FILE_ID);
-    session.HandleChannelMapFlowControlEvt(received);
-    CARTA::OpenFileAck ack;
-    ASSERT_TRUE(session.OnOpenFile(CacheTestSession::FILE_ID, "channel_map", image, &ack));
-
-    CARTA::SetImageChannels message;
-    message.set_file_id(CacheTestSession::FILE_ID);
-    message.mutable_channel_range()->set_min(6);
-    message.mutable_channel_range()->set_max(9);
-    message.mutable_current_range()->set_min(6);
-    message.mutable_current_range()->set_max(9);
-    message.mutable_required_tiles()->add_tiles(0);
-    message.mutable_required_tiles()->add_current_tiles(0);
-    session.AddToSetChannelQueue(message, 1);
-    auto send = std::async(std::launch::async, [&]() { session.OnSetImageChannels(message); });
-    EXPECT_EQ(send.wait_for(std::chrono::seconds(5)), std::future_status::ready);
-
-    // End the test if the backend waits for the frontend
-    received.set_received_channel(9);
-    session.HandleChannelMapFlowControlEvt(received);
 }
 
 TEST_F(ImageCacheTest, ImageStatsForMoreTypes) {
