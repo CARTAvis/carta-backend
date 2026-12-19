@@ -5,17 +5,15 @@
 */
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <future>
 #include <thread>
 #include <unordered_set>
 
-#include <unistd.h>
-
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/HDF5Image.h>
 #include <gtest/gtest.h>
-#include <spdlog/fmt/fmt.h>
 
 #include "FileList/FileInfoLoader.h"
 #include "ImageData/CartaHdf5Image.h"
@@ -37,6 +35,22 @@ public:
 };
 
 class Hdf5ImageTest : public ::testing::Test {};
+
+// Creates an empty folder with a new name, and removes it at the end of the test
+struct TempDirectory {
+    fs::path path;
+    TempDirectory() {
+        std::string name = (fs::temp_directory_path() / "carta-hdf5-test-XXXXXX").string();
+        if (::mkdtemp(name.data()) != nullptr) {
+            path = name;
+        }
+    }
+    ~TempDirectory() {
+        if (!path.empty()) {
+            fs::remove_all(path);
+        }
+    }
+};
 
 TEST_F(Hdf5ImageTest, BasicLoadingTest) {
     auto path = Hdf5Images() / "10x10.hdf5";
@@ -262,8 +276,9 @@ TEST_F(Hdf5ImageTest, MaskOfSectionIsFinitePixels) {
 // An expression opens only IDIA HDF5 images. casacore would otherwise open another HDF5 file with its own HDF5Image, which reads
 // without the HDF5 lock.
 TEST_F(Hdf5ImageTest, AnExpressionRefusesAnHdf5FileThatIsNotIdia) {
-    const auto directory = fs::temp_directory_path() / fmt::format("carta-hdf5-not-idia-{}", ::getpid());
-    fs::create_directories(directory);
+    TempDirectory temp;
+    ASSERT_FALSE(temp.path.empty());
+    const auto& directory = temp.path;
     {
         casacore::HDF5Image<float> image(casacore::TiledShape(casacore::IPosition(2, 4, 4)), casacore::CoordinateUtil::defaultCoords2D(),
             (directory / "casacore.hdf5").string());
@@ -274,12 +289,12 @@ TEST_F(Hdf5ImageTest, AnExpressionRefusesAnHdf5FileThatIsNotIdia) {
     auto loader = carta::FileLoader::GetLoader("'casacore.hdf5' * 2", directory.string());
     ASSERT_NE(loader, nullptr);
     EXPECT_THROW(loader->OpenFile(""), casacore::AipsError);
-    loader.reset();
-    fs::remove_all(directory);
 }
 
 // The image type of a folder does not use the HDF5 library, so it does not wait while another thread holds the HDF5 lock
 TEST_F(Hdf5ImageTest, TheTypeOfAFolderDoesNotWaitForTheHdf5Lock) {
+    TempDirectory temp;
+    ASSERT_FALSE(temp.path.empty());
     std::promise<void> locked;
     std::promise<void> release;
     std::thread holder([&]() {
@@ -288,7 +303,7 @@ TEST_F(Hdf5ImageTest, TheTypeOfAFolderDoesNotWaitForTheHdf5Lock) {
         release.get_future().wait();
     });
     locked.get_future().wait();
-    auto type = std::async(std::launch::async, []() { return CasacoreImageType(fs::temp_directory_path().string()); });
+    auto type = std::async(std::launch::async, [&]() { return CasacoreImageType(temp.path.string()); });
     const auto status = type.wait_for(std::chrono::seconds(5));
     release.set_value();
     holder.join();
