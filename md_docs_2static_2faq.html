@@ -122,12 +122,13 @@ Building with ASAN flags</h1>
 <div class="fragment"><div class="line">ASAN_OPTIONS=suppressions=../debug/asan/myasan.supp LSAN_OPTIONS=suppressions=../debug/asan/myasan-leaks.supp ASAN_SYMBOLIZER_PATH=llvm-symbolizer ./carta_backend</div>
 </div><!-- fragment --><h1><a class="anchor" id="autotoc_md2"></a>
 Checking and fixing code format</h1>
+<p>The code format is checked with clang-format 23.1.2. Other versions format some code differently, so use this one. It can be installed from PyPI, for example with <code>uv tool install clang-format==23.1.2</code> or <code>pipx install clang-format==23.1.2</code>, or run once on some files with <code>uvx clang-format==23.1.2 -i &lt;files&gt;</code>. If another <code>clang-format</code> comes first on your <code>PATH</code>, pass the path of this one to the script with <code>--clang-format</code>.</p>
 <p>To check the code format (from the repository root):</p>
 <div class="fragment"><div class="line">./scripts/style.py all check</div>
 </div><!-- fragment --><p>To fix code format issues:</p>
 <div class="fragment"><div class="line">./scripts/style.py all fix</div>
 </div><!-- fragment --><p>See <code>./scripts/style.py --help</code> for a list of options (e.g. selecting specific checks).</p>
-<p>Currently the script can check: the code format (using <code>clang-format</code>), the copyright header, and the newline at the end ofthe file. A more extensive code style check (using <code>clang-tidy</code>) is planned but not yet fully implemented. </p>
+<p>Currently the script can check: the code format (using <code>clang-format</code>), the copyright header, and the newline at the end of the file. A more extensive code style check (using <code>clang-tidy</code>) is planned but not yet fully implemented. </p>
 </div></div><!-- contents -->
 </div><!-- PageDoc -->
 </div><!-- doc-content -->
