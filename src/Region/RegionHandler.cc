@@ -71,7 +71,7 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
     if (region) {
         // An invalid state is rejected and the region keeps its old state: report the failure
         bool region_changed(false);
-        valid_region = region->UpdateRegion(region_state, &region_changed);
+        valid_region = region->UpdateRegion(region_state, &region_changed, csys);
 
         if (region_changed) {
             UpdateNewSpectralRequirements(region_id); // set all req "new"
@@ -1749,6 +1749,9 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     if (frame->UseLoaderSpectralData(lc_region->shape())) {
         // Use cursor spectral profile for point region
         if (initial_region_state.type == CARTA::RegionType::POINT) {
+            if (region->GetRegionState() != initial_region_state) {
+                return false;
+            }
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
@@ -1779,6 +1782,9 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 }
             }
 
+            if (region->GetRegionState() != initial_region_state) {
+                return false;
+            }
             partial_results_callback(results, 1.0);
             return true;
         }

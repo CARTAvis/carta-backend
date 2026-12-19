@@ -33,9 +33,10 @@ public:
         return _valid;
     };
 
-    // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid.
-    // If region_changed is given, it is set to whether the control points or rotation changed, for this update.
-    bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr);
+    // Set new region parameters. Returns false, and keeps the existing state, if the new state is not valid or if the reference file
+    // changed without a coordinate system.
+    // If region_changed is given, it is set to whether the reference file, type, control points or rotation changed, for this update.
+    bool UpdateRegion(const RegionState& state, bool* region_changed = nullptr, std::shared_ptr<casacore::CoordinateSystem> csys = nullptr);
 
     // RegionState accessors, including region type information
     inline RegionState GetRegionState() {
@@ -62,6 +63,7 @@ public:
     }
 
     inline std::shared_ptr<casacore::CoordinateSystem> CoordinateSystem() {
+        std::lock_guard<std::mutex> guard(_region_state_mutex);
         return _coord_sys;
     }
 
@@ -81,7 +83,8 @@ public:
         int file_id, std::shared_ptr<casacore::CoordinateSystem> csys, const casacore::IPosition& shape);
 
 private:
-    // Check points: number required for region type, and values are finite
+    // Check region state: number of points for region type, finite values, and finite rotation
+    bool CheckRegionState(const RegionState& state);
     bool CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionType type);
     bool PointsFinite(const std::vector<CARTA::Point>& points);
 
@@ -94,7 +97,7 @@ private:
     casacore::TableRecord GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& shape);
     void CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape);
 
-    // Coordinate system of reference image
+    // Coordinate system of reference image (guarded by _region_state_mutex)
     std::shared_ptr<casacore::CoordinateSystem> _coord_sys;
 
     // Region parameters
@@ -106,8 +109,9 @@ private:
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
-    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set and _lcregion_version
+    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set, _lcregion_file_id and _lcregion_version
     bool _lcregion_set;         // may be nullptr if outside image
+    int _lcregion_file_id = -1; // reference_file_id for which _lcregion was cached
     int _lcregion_version = 0;  // incremented when region changes
 
     // Converter to handle region applied to matched image
