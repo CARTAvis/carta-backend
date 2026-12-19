@@ -70,6 +70,7 @@ public:
 
     // Communication
     bool IsConnected();
+    bool Disconnect();
     void WaitForTaskCancellation();
     std::shared_mutex& GetActiveTaskMutex();
 

@@ -86,6 +86,12 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
             region_id = GetNextTemporaryRegionId();
         }
 
+        if (_regions.find(region_id) != _regions.end()) {
+            // The region with this id is being removed (disconnected). RemoveRegion() erases the id with its requirements and
+            // caches once the region's tasks finish, so a new region must not take it before then.
+            return false;
+        }
+
         region = std::make_shared<Region>(region_state, csys);
         if (region->IsValid()) {
             _regions[region_id] = std::move(region);
@@ -96,43 +102,63 @@ bool RegionHandler::SetRegion(int& region_id, RegionState& region_state, std::sh
 }
 
 void RegionHandler::RemoveRegion(int region_id) {
-    // Call destructor and erase from map
-    if (!RegionSet(region_id)) {
-        return;
-    }
-
     // Disconnect region(s)
-    // Copy pointers first: a running task may need the region mutex to finish
-    std::vector<std::shared_ptr<Region>> regions;
-    std::unique_lock<std::mutex> region_lock(_region_mutex);
-    for (auto& region : _regions) {
-        if (region_id == ALL_REGIONS || region.first == region_id) {
-            regions.push_back(region.second);
+    // Copy pointers first: a running task may need the region mutex to finish.
+    // Record which call disconnected each region so only that call removes its requirements, caches, and map entry.
+    struct DisconnectedRegion {
+        int id;
+        std::shared_ptr<Region> region;
+        bool disconnected;
+    };
+    std::vector<DisconnectedRegion> regions;
+    if (region_id == ALL_REGIONS) {
+        // Clear previews at the same time as disconnecting their regions. A new region can start a preview while we wait.
+        std::scoped_lock lock(_region_mutex, _pv_cut_mutex, _pv_cube_mutex);
+        _pv_preview_cuts.clear();
+        _pv_preview_cubes.clear();
+        for (auto& [id, region] : _regions) {
+            regions.push_back({id, region, region->Disconnect()});
         }
+    } else {
+        std::lock_guard<std::mutex> lock(_region_mutex);
+        auto it = _regions.find(region_id);
+        if (it == _regions.end() || !it->second->Disconnect()) {
+            return;
+        }
+        regions.push_back({region_id, it->second, true});
     }
-    region_lock.unlock();
-    for (auto& region : regions) {
-        region->WaitForTaskCancellation();
+    for (auto& entry : regions) {
+        entry.region->WaitForTaskCancellation();
     }
 
-    // Remove the data of the region(s), now that no task uses it and before the id can be used again
-    RemoveRegionRequirementsCache(region_id);
+    // Remove the data of these regions only, now that no task uses it and before their ids can be used again. A region set
+    // during the wait has another id (SetRegion() refuses an id that is being removed), and keeps its data.
     std::vector<std::shared_ptr<Frame>> frames;
     std::unique_lock<std::mutex> frame_lock(_frame_mutex);
     for (auto& frame : _frames) {
         frames.push_back(frame.second);
     }
     frame_lock.unlock();
-    for (auto& frame : frames) {
-        frame->RemoveLoaderSpectralData(region_id);
+    for (auto& entry : regions) {
+        if (!entry.disconnected) {
+            continue;
+        }
+        RemoveRegionRequirementsCache(entry.id);
+        for (auto& frame : frames) {
+            frame->RemoveLoaderSpectralData(entry.id);
+        }
     }
 
-    // Erase region(s)
-    region_lock.lock();
-    if (region_id == ALL_REGIONS) {
-        _regions.clear();
-    } else {
-        _regions.erase(region_id);
+    // Erase these region(s)
+    std::lock_guard<std::mutex> region_lock(_region_mutex);
+    for (auto& entry : regions) {
+        if (!entry.disconnected) {
+            continue;
+        }
+        auto it = _regions.find(entry.id);
+        if (it != _regions.end() && it->second == entry.region) {
+            _regions.erase(it);
+        }
     }
 }
 
@@ -346,7 +372,8 @@ bool RegionHandler::SetHistogramRequirements(
         return true;
     }
 
-    if (!RegionSet(region_id, true)) {
+    auto region = GetRegion(region_id);
+    if (!region || region->IsAnnotation()) {
         spdlog::error("Histogram requirements failed: no region with id {} or is annotation only", region_id);
         return false;
     }
@@ -360,6 +387,9 @@ bool RegionHandler::SetHistogramRequirements(
     SetFrame(file_id, frame);
 
     std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+    if (!region->IsConnected()) {
+        return false;
+    }
     if (_region_histograms.find(region_id) == _region_histograms.end()) {
         _region_histograms[region_id] = std::make_shared<RegionHistogram>(region_id, file_id, configs);
     } else {
@@ -378,7 +408,8 @@ bool RegionHandler::SetSpatialRequirements(
         return true;
     }
 
-    if (!RegionSet(region_id, true)) {
+    auto region = GetRegion(region_id);
+    if (!region || region->IsAnnotation()) {
         spdlog::error("Spatial requirements failed: no region with id {} or is annotation only", region_id);
         return false;
     }
@@ -392,6 +423,9 @@ bool RegionHandler::SetSpatialRequirements(
     SetFrame(file_id, frame);
 
     std::unique_lock<std::mutex> ulock(_spatial_mutex);
+    if (!region->IsConnected()) {
+        return false;
+    }
     if (_region_spatial_profiles.find(region_id) == _region_spatial_profiles.end()) {
         _region_spatial_profiles[region_id] = std::make_shared<RegionSpatialProfile>(region_id, file_id, configs);
     } else {
@@ -410,7 +444,8 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
         return true;
     }
 
-    if (!RegionSet(region_id, true)) {
+    auto region = GetRegion(region_id);
+    if (!region || region->IsAnnotation()) {
         spdlog::error("Spectral requirements failed: no region with id {} or is annotation only", region_id);
         return false;
     }
@@ -427,6 +462,9 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     ConfigId config_id(file_id, region_id);
     if (spectral_profiles.empty()) {
         std::lock_guard<std::mutex> guard(_spectral_mutex);
+        if (!region->IsConnected()) {
+            return false;
+        }
         if (_spectral_req.count(config_id)) {
             _spectral_req[config_id].configs.clear();
         }
@@ -491,6 +529,9 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
     RegionSpectralConfig region_config;
     region_config.configs = new_configs;
     std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    if (!region->IsConnected()) {
+        return false;
+    }
     _spectral_req[config_id] = region_config;
     ulock.unlock();
 
@@ -547,7 +588,8 @@ bool RegionHandler::SetStatsRequirements(
         return true;
     }
 
-    if (!RegionSet(region_id, true)) {
+    auto region = GetRegion(region_id);
+    if (!region || region->IsAnnotation()) {
         spdlog::error("Statistics requirements failed: no region with id {} or is annotation only", region_id);
         return false;
     }
@@ -562,6 +604,9 @@ bool RegionHandler::SetStatsRequirements(
 
     // Set configurations
     std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+    if (!region->IsConnected()) {
+        return false;
+    }
     if (_region_statistics.find(region_id) == _region_statistics.end()) {
         _region_statistics[region_id] = std::make_shared<RegionStatistics>(region_id, file_id, configs);
     } else {
@@ -571,72 +616,48 @@ bool RegionHandler::SetStatsRequirements(
 }
 
 void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
-    // Clear requirements and cache for all regions or a specific region
-    if (region_id == ALL_REGIONS) {
-        {
-            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
-            _region_histograms.clear();
-            _region_statistics.clear();
-        }
+    // Remove region analysis for region_id
+    {
+        std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+        _region_histograms.erase(region_id);
+        _region_statistics.erase(region_id);
+    }
 
-        std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
-        _region_spatial_profiles.clear();
-        spatial_lock.unlock();
+    std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
+    if (_region_spatial_profiles.find(region_id) != _region_spatial_profiles.end()) {
+        _region_spatial_profiles.erase(region_id);
+    }
+    spatial_lock.unlock();
 
-        {
-            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
-            _spectral_req.clear();
-            _spectral_cache.clear();
-        }
-
-        std::unique_lock pv_cut_lock(_pv_cut_mutex);
-        _pv_preview_cuts.clear();
-        std::unique_lock pv_cube_lock(_pv_cube_mutex);
-        _pv_preview_cubes.clear();
-    } else {
-        // Remove region analysis for region_id
-        {
-            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
-            _region_histograms.erase(region_id);
-            _region_statistics.erase(region_id);
-        }
-
-        std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
-        if (_region_spatial_profiles.find(region_id) != _region_spatial_profiles.end()) {
-            _region_spatial_profiles.erase(region_id);
-        }
-        spatial_lock.unlock();
-
-        // Remove spectral requirements and cache for region_id
-        {
-            std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
-            for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
-                if ((*it).first.region_id == region_id) {
-                    it = _spectral_req.erase(it);
-                } else {
-                    ++it;
-                }
-            }
-
-            for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
-                if ((*it).first.region_id == region_id) {
-                    it = _spectral_cache.erase(it);
-                } else {
-                    ++it;
-                }
+    // Remove spectral requirements and cache for region_id
+    {
+        std::scoped_lock spectral_lock(_spectral_mutex, _spectral_cache_mutex);
+        for (auto it = _spectral_req.begin(); it != _spectral_req.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_req.erase(it);
+            } else {
+                ++it;
             }
         }
 
-        // Remove PV preview cuts for region_id
-        if (region_id > 0) {
-            // Needed only for pv cut region in source image.
-            std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
-            for (auto it = _pv_preview_cuts.begin(); it != _pv_preview_cuts.end();) {
-                if ((*it).second->HasPreviewFileRegionIds(ALL_FILES, region_id)) {
-                    it = _pv_preview_cuts.erase(it);
-                } else {
-                    ++it;
-                }
+        for (auto it = _spectral_cache.begin(); it != _spectral_cache.end();) {
+            if ((*it).first.region_id == region_id) {
+                it = _spectral_cache.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    // Remove PV preview cuts for region_id
+    if (region_id > 0) {
+        // Needed only for pv cut region in source image.
+        std::unique_lock<std::shared_mutex> pv_cut_lock(_pv_cut_mutex);
+        for (auto it = _pv_preview_cuts.begin(); it != _pv_preview_cuts.end();) {
+            if ((*it).second->HasPreviewFileRegionIds(ALL_FILES, region_id)) {
+                it = _pv_preview_cuts.erase(it);
+            } else {
+                ++it;
             }
         }
     }
@@ -928,6 +949,10 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     // Update cut and/or cube settings for existing preview ID.
     // Set unique locks so in-progress preview images are completed before update.
     std::unique_lock pv_cut_lock(_pv_cut_mutex);
+    if (!cut_region->IsConnected() || (preview_region && !preview_region->IsConnected())) {
+        pv_response.set_message("PV preview region was removed.");
+        return false;
+    }
     if (_pv_preview_cuts.find(preview_id) != _pv_preview_cuts.end() && _pv_preview_cuts.at(preview_id)->HasSameParameters(cut_parameters)) {
         // Same preview cut settings, clear queue and set this RegionState
         _pv_preview_cuts.at(preview_id)->AddRegion(region_state);
@@ -942,6 +967,10 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     bool preview_frame_set = GetFrame(preview_frame_id) != nullptr;
 
     std::unique_lock pv_cube_lock(_pv_cube_mutex);
+    if (!cut_region->IsConnected() || (preview_region && !preview_region->IsConnected())) {
+        pv_response.set_message("PV preview region was removed.");
+        return false;
+    }
     if (_pv_preview_cubes.find(preview_id) == _pv_preview_cubes.end() ||
         !_pv_preview_cubes.at(preview_id)->HasSameParameters(cube_parameters)) {
         // Preview cube changed, see if set for another preview ID
@@ -1411,39 +1440,32 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     int file_id(fitting_request.file_id());
     int region_id(fitting_request.region_id());
 
+    std::shared_ptr<Region> region;
     if (region_id == 0) {
-        region_id = TEMP_FOV_REGION_ID;
-
-        auto fov_info(fitting_request.fov_info());
-        std::vector<CARTA::Point> points = {fov_info.control_points().begin(), fov_info.control_points().end()};
-        RegionState region_state(fitting_request.file_id(), fov_info.region_type(), points, fov_info.rotation());
-        auto csys = frame->CoordinateSystem();
-
-        if (!SetRegion(region_id, region_state, csys)) {
-            spdlog::error("Failed to set up field of view region!");
+        // The field of view belongs only to this fit. Concurrent fits must never share a region id.
+        const auto& fov = fitting_request.fov_info();
+        std::vector<CARTA::Point> points(fov.control_points().begin(), fov.control_points().end());
+        RegionState state(file_id, fov.region_type(), points, fov.rotation());
+        region = std::make_shared<Region>(state, frame->CoordinateSystem());
+        if (!region->IsValid()) {
             fitting_response.set_message("failed to set up field of view region");
             fitting_response.set_success(false);
             return false;
         }
-    } else if (region_id < 0 || !RegionSet(region_id)) {
-        fitting_response.set_message("region id not found");
-        fitting_response.set_success(false);
-        return false;
+    } else {
+        region = region_id > 0 ? GetRegion(region_id) : nullptr;
+        if (!region) {
+            fitting_response.set_message("region id not found");
+            fitting_response.set_success(false);
+            return false;
+        }
     }
 
-    // Save frame pointer
     SetFrame(file_id, frame);
-
     AxisRange z_range(frame->CurrentZ());
     int stokes_index = frame->CurrentStokes();
     StokesSource stokes_source(stokes_index, z_range);
 
-    auto region = GetRegion(region_id);
-    if (!region) {
-        fitting_response.set_message("region id not found");
-        fitting_response.set_success(false);
-        return false;
-    }
     auto lc_region = region->GetLCRegion(file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
     bool success(false);
 
@@ -1459,10 +1481,6 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
             fitting_response.set_message("Setting region z and stokes failed");
             fitting_response.set_success(false);
         }
-    }
-
-    if (region_id == TEMP_FOV_REGION_ID) {
-        RemoveRegion(region_id);
     }
 
     return success;
@@ -2329,7 +2347,8 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
     // Set temporary region
     int temp_region_id(TEMP_REGION_ID);
     SetRegion(temp_region_id, region_state, reference_csys);
-    if (!RegionSet(temp_region_id, true)) {
+    auto temporary_region = GetRegion(temp_region_id);
+    if (!temporary_region || temporary_region->IsAnnotation()) {
         return profile;
     }
 
@@ -2341,6 +2360,9 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
     RegionSpectralConfig region_config;
     region_config.configs.push_back(spectral_config);
     std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    if (!temporary_region->IsConnected()) {
+        return profile;
+    }
     _spectral_req[config_id] = region_config;
     ulock.unlock();
 
