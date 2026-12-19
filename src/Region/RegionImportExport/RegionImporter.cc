@@ -122,13 +122,22 @@ void RegionImporter::ParseRegionParameters(
                 // Assume region property (kv pair)
                 std::vector<std::string> kvpair;
                 SplitString(item, '=', kvpair);
+                if (kvpair.empty()) {
+                    // "=" alone has no key and no value
+                    kvpair.push_back("");
+                }
                 property_key = kvpair[0];
 
                 if (kvpair.size() == 1) {
-                    // value starts with delim
-                    current = next + 1;
-                    next = region_definition.find_first_of(_parser_delim, current);
-                    properties[property_key] = region_definition.substr(current, next - current);
+                    if (next < end) {
+                        // value starts with delim
+                        current = next + 1;
+                        next = region_definition.find_first_of(_parser_delim, current);
+                        properties[property_key] = region_definition.substr(current, next - current);
+                    } else {
+                        // no value after "=" at the end of the line
+                        properties[property_key] = "";
+                    }
                 } else {
                     std::string value = kvpair[1];
 
