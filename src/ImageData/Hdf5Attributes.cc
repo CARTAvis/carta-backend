@@ -8,8 +8,8 @@
 #include "Hdf5Attributes.h"
 
 #include <algorithm>
-#include <cstring>
 #include <limits>
+#include <vector>
 
 #include <spdlog/fmt/fmt.h>
 
@@ -34,14 +34,19 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
     auto attr_info = [](hid_t loc_id, const char* name, const H5A_info_t* ainfo, void* opdata) -> herr_t {
         auto cards = reinterpret_cast<Cards*>(opdata);
         hid_t attr = H5Aopen(loc_id, name, H5P_DEFAULT);
+        if (attr < 0) {
+            cards->error = fmt::format("Cannot open attribute {}", name);
+            return -1;
+        }
         hid_t atype = H5Aget_type(attr);
         hid_t aspace = H5Aget_space(attr);
         herr_t status(0);
 
-        if (attr < 0 || atype < 0 || aspace < 0) {
+        if (atype < 0 || aspace < 0) {
             cards->error = fmt::format("Cannot open attribute {}", name);
             status = -1;
-        } else if (H5Sget_simple_extent_ndims(aspace) == 0) {
+        } else if (H5Sget_simple_extent_type(aspace) == H5S_SCALAR) {
+            // Skip arrays and empty (null) attributes, which have no single value.
             // Do not throw through the HDF5 library
             try {
                 std::string value = Hdf5Attributes::ReadScalar(attr, atype, name);
@@ -49,11 +54,18 @@ void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::
             } catch (const casacore::AipsError& err) {
                 cards->error = err.getMesg();
                 status = -1;
+            } catch (const std::exception& err) {
+                cards->error = err.what();
+                status = -1;
             }
         }
 
-        H5Tclose(atype);
-        H5Sclose(aspace);
+        if (atype >= 0) {
+            H5Tclose(atype);
+        }
+        if (aspace >= 0) {
+            H5Sclose(aspace);
+        }
         H5Aclose(attr);
         return status;
     };
@@ -145,14 +157,34 @@ std::string Hdf5Attributes::ReadScalar(hid_t attr_id, hid_t data_type_id, const 
             return fmt::format("{:<80}", key_value);
         } break;
         case H5T_STRING: {
-            casacore::String value;
-            value.resize(sz + 1);
-            casacore::HDF5DataType data_type(value);
-            if (H5Aread(attr_id, data_type.getHidMem(), const_cast<char*>(value.c_str())) < 0) {
+            // Read in the character set of the file. A fixed-size memory type of another character set fails to convert.
+            hid_t mem_type = H5Tcopy(H5T_C_S1);
+            std::string value_string;
+            herr_t status(-1);
+            if (mem_type >= 0 && H5Tset_cset(mem_type, H5Tget_cset(data_type_id)) >= 0) {
+                if (H5Tis_variable_str(data_type_id) > 0) {
+                    char* buffer(nullptr);
+                    if (H5Tset_size(mem_type, H5T_VARIABLE) >= 0) {
+                        status = H5Aread(attr_id, mem_type, &buffer);
+                    }
+                    if (status >= 0 && buffer != nullptr) {
+                        value_string = buffer;
+                        H5free_memory(buffer);
+                    }
+                } else {
+                    std::vector<char> buffer(sz + 1, '\0');
+                    if (H5Tset_size(mem_type, sz + 1) >= 0) {
+                        status = H5Aread(attr_id, mem_type, buffer.data());
+                    }
+                    value_string = buffer.data();
+                }
+            }
+            if (mem_type >= 0) {
+                H5Tclose(mem_type);
+            }
+            if (status < 0) {
                 throw casacore::HDF5Error("Cannot read attribute " + name);
             }
-            value.resize(std::strlen(value.c_str()));
-            std::string value_string(value);
             std::string key_value = fmt::format("{:<8}= '{}'", name, value_string);
             return fmt::format("{:<80}", key_value);
         } break;

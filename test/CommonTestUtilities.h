@@ -84,6 +84,9 @@ private:
 fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& file_name);
 // Counts the attributes of a group which have no valid creation order
 int CountAttributesWithoutCreationOrder(hid_t group_id);
+// Adds an attribute of the given type to group "0" of an HDF5 image: a scalar from value, or an empty (null) one if value is
+// null. Throws if it cannot.
+void AddHdf5Attribute(const fs::path& path, const std::string& name, hid_t type, const void* value);
 
 class Hdf5DataReader : public DataReader {
 public:

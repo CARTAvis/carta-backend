@@ -118,6 +118,32 @@ fs::path CopyHdf5ImageToV18Format(const fs::path& source, const std::string& fil
     return copy_path;
 }
 
+void AddHdf5Attribute(const fs::path& path, const std::string& name, hid_t type, const void* value) {
+    hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+    hid_t group = (file >= 0) ? H5Gopen2(file, "0", H5P_DEFAULT) : -1;
+    hid_t space = H5Screate(value != nullptr ? H5S_SCALAR : H5S_NULL);
+    hid_t attribute = (group >= 0 && space >= 0) ? H5Acreate2(group, name.c_str(), type, space, H5P_DEFAULT, H5P_DEFAULT) : -1;
+    herr_t status = attribute;
+    if (attribute >= 0 && value != nullptr) {
+        status = H5Awrite(attribute, type, value);
+    }
+    if (attribute >= 0) {
+        H5Aclose(attribute);
+    }
+    if (space >= 0) {
+        H5Sclose(space);
+    }
+    if (group >= 0) {
+        H5Gclose(group);
+    }
+    if (file >= 0) {
+        H5Fclose(file);
+    }
+    if (status < 0) {
+        throw std::runtime_error("Cannot add attribute " + name + " to " + path.string());
+    }
+}
+
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {
     auto name = FluxDensityCaseLabel(unit, keep_beam);
     auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());

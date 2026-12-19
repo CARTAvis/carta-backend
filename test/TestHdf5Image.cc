@@ -162,21 +162,17 @@ TEST_F(Hdf5ImageTest, OpensWithoutAttributeCreationOrder) {
 
 // Adds string attributes to group "0" of an HDF5 image
 static void AddStringAttributes(const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes) {
-    hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
-    hid_t group = H5Gopen2(file, "0", H5P_DEFAULT);
-    ASSERT_GE(group, 0);
     for (const auto& [name, value] : attributes) {
         hid_t type = H5Tcopy(H5T_C_S1);
         H5Tset_size(type, value.size() + 1);
-        hid_t space = H5Screate(H5S_SCALAR);
-        hid_t attribute = H5Acreate2(group, name.c_str(), type, space, H5P_DEFAULT, H5P_DEFAULT);
-        EXPECT_GE(H5Awrite(attribute, type, value.c_str()), 0);
-        H5Aclose(attribute);
-        H5Sclose(space);
+        try {
+            AddHdf5Attribute(path, name, type, value.c_str());
+        } catch (...) {
+            H5Tclose(type);
+            throw;
+        }
         H5Tclose(type);
     }
-    H5Gclose(group);
-    H5Fclose(file);
 }
 
 static int AttributesWithoutCreationOrder(const fs::path& path) {
@@ -224,6 +220,20 @@ TEST_F(Hdf5ImageTest, DateWithoutAttributeCreationOrder) {
     EXPECT_EQ(misc_info.asString("h5date"), "2026-01-02T03:04:05");
 }
 
+TEST_F(Hdf5ImageTest, Hdf5DateBeforeDateWithoutAttributeCreationOrder) {
+    auto copy_path = CopyHdf5ImageToV18Format(Hdf5Images() / "noise_10px_10px.hdf5", "noise_10px_10px_v18_hdf5_date.hdf5");
+    // DATE sorts before HDF5_DATE by name
+    AddStringAttributes(copy_path, {{"DATE", "2000-01-01T00:00:00"}, {"HDF5_DATE", "2026-01-02T03:04:05"}});
+    ASSERT_GT(AttributesWithoutCreationOrder(copy_path), 0);
+
+    auto loader = carta::FileLoader::GetLoader(copy_path);
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+    auto misc_info = loader->GetImage()->miscInfo();
+    ASSERT_TRUE(misc_info.isDefined("h5date"));
+    EXPECT_EQ(misc_info.asString("h5date"), "2026-01-02T03:04:05");
+}
+
 TEST_F(Hdf5ImageTest, LongHeaderCardWithoutAttributeCreationOrder) {
     auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
     auto copy_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_long.hdf5");
@@ -239,4 +249,20 @@ TEST_F(Hdf5ImageTest, LongHeaderCardWithoutAttributeCreationOrder) {
     std::unique_ptr<Frame> copy_frame(new Frame(0, copy_loader, "0"));
     ASSERT_TRUE(copy_frame->IsValid());
     EXPECT_TRUE(allNear(copy_frame->CoordinateSystem()->referencePixel(), source_frame->CoordinateSystem()->referencePixel(), 1e-12));
+    EXPECT_TRUE(allNear(copy_frame->CoordinateSystem()->linearTransform(), source_frame->CoordinateSystem()->linearTransform(), 1e-12));
+
+    // The file info still shows the whole value
+    FileExtInfoLoader ext_info_loader(copy_loader);
+    CARTA::FileInfoExtended file_info;
+    std::string message;
+    ASSERT_TRUE(ext_info_loader.FillFileExtInfo(file_info, copy_path, "0", message)) << message;
+    bool found_object(false);
+    for (const auto& entry : file_info.header_entries()) {
+        if (entry.name() == "OBJECT") {
+            found_object = true;
+            // Without the trailing spaces, as for any FITS string
+            EXPECT_EQ(entry.value(), object.substr(0, object.find_last_not_of(' ') + 1));
+        }
+    }
+    EXPECT_TRUE(found_object);
 }

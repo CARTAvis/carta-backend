@@ -8,6 +8,8 @@
 
 #include "CartaHdf5Image.h"
 
+#include <spdlog/fmt/fmt.h>
+
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/Projection.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
@@ -17,7 +19,6 @@
 #include <casacore/images/Images/ImageFITSConverter.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/Lattices/HDF5Lattice.h>
-#include <spdlog/fmt/fmt.h>
 
 #include "../Logger/Logger.h"
 #include "Util/String.h"
@@ -33,8 +34,9 @@ CartaHdf5Image::CartaHdf5Image(
       _mask_spec(mask_spec),
       _lattice(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(filename)), array_name, hdu) {
     _shape = _lattice.shape();
-    _pixel_mask = new casacore::ArrayLattice<bool>();
     SetUpImage();
+    // After SetUpImage, which can throw: the destructor does not run then
+    _pixel_mask = new casacore::ArrayLattice<bool>();
 }
 
 CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
