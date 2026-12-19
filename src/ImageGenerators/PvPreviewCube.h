@@ -7,6 +7,8 @@
 #ifndef CARTA_SRC_IMAGEGENERATORS_PVPREVIEWCUBE_H_
 #define CARTA_SRC_IMAGEGENERATORS_PVPREVIEWCUBE_H_
 
+#include <atomic>
+
 #include <casacore/images/Images/SubImage.h>
 
 #include "ImageGenerators/ImageGenerator.h"
@@ -109,7 +111,7 @@ private:
     casacore::Array<float> _cube_data;
 
     // Flag to stop caching image cube
-    bool _stop_cube;
+    std::atomic<bool> _stop_cube;
     std::string _cancel_message;
 };
 

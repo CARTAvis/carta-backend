@@ -15,13 +15,6 @@
 
 using namespace carta;
 
-PvGenerator::PvGenerator() : _name("") {}
-
-void PvGenerator::SetFileName(int index, const std::string& filename, bool is_preview) {
-    // Optional (not for preview) file id, and name for PV image
-    SetPvImageName(filename, index, is_preview);
-}
-
 bool PvGenerator::GetPvImage(const std::shared_ptr<Frame>& frame, const casacore::Matrix<float>& pv_data, casacore::IPosition& pv_shape,
     PositionAxisType axis_type, const casacore::Quantity& position_increment, int start_chan, int stokes, bool reverse,
     GeneratedImage& pv_image, std::string& message) {
@@ -63,11 +56,11 @@ bool PvGenerator::GetPvImage(const std::shared_ptr<Frame>& frame, const casacore
     image->flush();
 
     // Set returned image
-    pv_image = GeneratedImage(_name, image);
+    pv_image.image = image;
     return true;
 }
 
-void PvGenerator::SetPvImageName(const std::string& filename, int index, bool is_preview) {
+std::string PvGenerator::GetPvImageName(const std::string& filename, int index, bool is_preview) {
     // Index appended when multiple PV images shown for one input image
     // image.ext -> image_pv[index].ext
     // If is_preview: image.ext -> image_pv_preview[index].ext (index is preview_id)
@@ -83,7 +76,7 @@ void PvGenerator::SetPvImageName(const std::string& filename, int index, bool is
         pv_path += std::to_string(index);
     }
     pv_path += input_filepath.extension();
-    _name = pv_path.string();
+    return pv_path.string();
 }
 
 std::shared_ptr<casacore::ImageInterface<casacore::Float>> PvGenerator::SetupPvImage(
