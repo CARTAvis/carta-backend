@@ -18,7 +18,8 @@ namespace carta {
  * also for different files, while each image has its own mutex. Hold this lock around each use of the library, including the
  * destruction of casacore HDF5 objects, which flush or close the file. Hold it for one read at a time, not for a whole
  * calculation, so that reads of other images can run between. It is recursive, so that a function that holds it can call
- * another. Take it after an image mutex, and take no other lock while it is held.
+ * another. Take it after an image mutex, and take no other CARTA mutex while it is held. Opening an image expression or a
+ * concatenation holds it until all the images are open, because casacore opens them.
  */
 class Hdf5Lock {
 public:

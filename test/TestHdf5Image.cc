@@ -4,15 +4,24 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 #include <atomic>
+#include <chrono>
 #include <cstring>
+#include <future>
 #include <thread>
 #include <unordered_set>
 
+#include <unistd.h>
+
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/HDF5Image.h>
 #include <gtest/gtest.h>
+#include <spdlog/fmt/fmt.h>
 
 #include "FileList/FileInfoLoader.h"
 #include "ImageData/CartaHdf5Image.h"
 #include "ImageData/FileLoader.h"
+#include "Util/Casacore.h"
+#include "Util/Hdf5Lock.h"
 #include "src/Frame/Frame.h"
 
 #include "CommonTestUtilities.h"
@@ -248,4 +257,41 @@ TEST_F(Hdf5ImageTest, MaskOfSectionIsFinitePixels) {
         EXPECT_TRUE(casacore::allEQ(mask, casacore::isFinite(data)));
         EXPECT_FALSE(casacore::allEQ(mask, true)); // the section has NaN pixels
     }
+}
+
+// An expression opens only IDIA HDF5 images. casacore would otherwise open another HDF5 file with its own HDF5Image, which reads
+// without the HDF5 lock.
+TEST_F(Hdf5ImageTest, AnExpressionRefusesAnHdf5FileThatIsNotIdia) {
+    const auto directory = fs::temp_directory_path() / fmt::format("carta-hdf5-not-idia-{}", ::getpid());
+    fs::create_directories(directory);
+    {
+        casacore::HDF5Image<float> image(casacore::TiledShape(casacore::IPosition(2, 4, 4)), casacore::CoordinateUtil::defaultCoords2D(),
+            (directory / "casacore.hdf5").string());
+        image.set(1.0);
+    }
+    ASSERT_EQ(CasacoreImageType((directory / "casacore.hdf5").string()), casacore::ImageOpener::HDF5);
+
+    auto loader = carta::FileLoader::GetLoader("'casacore.hdf5' * 2", directory.string());
+    ASSERT_NE(loader, nullptr);
+    EXPECT_THROW(loader->OpenFile(""), casacore::AipsError);
+    loader.reset();
+    fs::remove_all(directory);
+}
+
+// The image type of a folder does not use the HDF5 library, so it does not wait while another thread holds the HDF5 lock
+TEST_F(Hdf5ImageTest, TheTypeOfAFolderDoesNotWaitForTheHdf5Lock) {
+    std::promise<void> locked;
+    std::promise<void> release;
+    std::thread holder([&]() {
+        Hdf5Lock hdf5_lock;
+        locked.set_value();
+        release.get_future().wait();
+    });
+    locked.get_future().wait();
+    auto type = std::async(std::launch::async, []() { return CasacoreImageType(fs::temp_directory_path().string()); });
+    const auto status = type.wait_for(std::chrono::seconds(5));
+    release.set_value();
+    holder.join();
+    EXPECT_EQ(status, std::future_status::ready);
+    EXPECT_EQ(type.get(), casacore::ImageOpener::UNKNOWN);
 }

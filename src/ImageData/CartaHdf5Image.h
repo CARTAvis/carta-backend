@@ -30,11 +30,12 @@ public:
     CartaHdf5Image(const CartaHdf5Image& other);
     ~CartaHdf5Image() override;
 
-    // Function to open a CARTA HDF5 image
+    // Opens an IDIA HDF5 image, or returns null for another HDF5 file
     static casacore::LatticeBase* OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec);
 
     // Register the open function in casacore::ImageOpener, so that casacore opens HDF5 images in image expressions and
-    // concatenations with this class, which uses the HDF5 lock. Call it before other threads start, and before opening such images.
+    // concatenations with this class, which uses the HDF5 lock, and refuses other HDF5 files. Call it before other threads start,
+    // and before opening such images.
     static void RegisterOpenFunction();
 
     inline const std::shared_ptr<casacore::HDF5Group> Group() const {

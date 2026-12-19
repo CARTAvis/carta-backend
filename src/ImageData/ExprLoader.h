@@ -37,7 +37,8 @@ ExprLoader::ExprLoader(const std::string& filename, const std::string& directory
 
 void ExprLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
-        // The expression can open HDF5 images. Open them with CartaHdf5Image, which uses the lock for each read.
+        // The expression can open HDF5 images. Open them with CartaHdf5Image, which uses the lock for each read, and refuse
+        // other HDF5 files.
         Hdf5Lock hdf5_lock;
         CartaHdf5Image::RegisterOpenFunction();
         if (!_directory.empty()) {

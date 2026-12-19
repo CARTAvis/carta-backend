@@ -47,20 +47,18 @@ CartaHdf5Image::CartaHdf5Image(
 }
 
 CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
-    : casacore::ImageInterface<float>(other),
-      _pixel_mask(nullptr),
-      _mask_spec(other._mask_spec),
-      _lattice(std::make_unique<casacore::HDF5Lattice<float>>(*other._lattice)),
-      _shape(other._shape) {
-    if (other._pixel_mask != nullptr) {
-        try {
+    : casacore::ImageInterface<float>(other), _mask_spec(other._mask_spec), _pixel_mask(nullptr), _shape(other._shape) {
+    Hdf5Lock hdf5_lock;
+    try {
+        _lattice = std::make_unique<casacore::HDF5Lattice<float>>(*other._lattice);
+        if (other._pixel_mask != nullptr) {
             _pixel_mask = other._pixel_mask->clone();
-        } catch (...) {
-            // The destructor does not run, so destroy the lattice under the lock
-            Hdf5Lock hdf5_lock;
-            _lattice.reset();
-            throw;
         }
+    } catch (...) {
+        // The destructor does not run, so destroy the lattice under the lock
+        delete _pixel_mask;
+        _lattice.reset();
+        throw;
     }
 }
 
@@ -71,7 +69,13 @@ CartaHdf5Image::~CartaHdf5Image() {
 }
 
 casacore::LatticeBase* CartaHdf5Image::OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec) {
-    return new CartaHdf5Image(name, "DATA", "0", spec);
+    // Returns null for an HDF5 file that is not an IDIA image. If this function threw, casacore would open the file with its
+    // own HDF5Image, which reads without the HDF5 lock.
+    try {
+        return new CartaHdf5Image(name, "DATA", "0", spec);
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 void CartaHdf5Image::RegisterOpenFunction() {
