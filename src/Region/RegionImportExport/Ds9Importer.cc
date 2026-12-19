@@ -11,6 +11,8 @@
 #include <casacore/casa/Quanta/QMath.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 
@@ -182,7 +184,9 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
             } catch (const std::logic_error& err) { // std::invalid_argument or std::out_of_range
                 idx = 0;
             }
-            if ((idx == 0) || (idx != textangle.size()) || !ToRotation(angle, region_state.rotation)) {
+            // A bare word after the angle is appended to it by the parser, so only the first word must be a number
+            bool whole_word = (idx == textangle.size()) || ((idx > 0) && std::isspace(static_cast<unsigned char>(textangle[idx])));
+            if ((idx == 0) || !whole_word || !ToRotation(angle, region_state.rotation)) {
                 _errors.append("text invalid parameter textangle=" + textangle + ".\n");
                 region_state = RegionState();
             }
@@ -201,6 +205,14 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         region_state = ImportRulerRegion(parameters, properties, region_style);
     } else if (region_name == "compass") {
         region_state = ImportCompassRegion(parameters, properties, region_style);
+    }
+
+    // A number that is finite as a double can still overflow the float control points
+    auto point_finite = [](const CARTA::Point& point) { return std::isfinite(point.x()) && std::isfinite(point.y()); };
+    if (region_state.RegionDefined() &&
+        !std::all_of(region_state.control_points.begin(), region_state.control_points.end(), point_finite)) {
+        _errors.append(region_name + " invalid parameters, out of range.\n");
+        region_state = RegionState();
     }
 
     if (region_state.RegionDefined()) {
@@ -326,7 +338,8 @@ RegionState Ds9Importer::ImportEllipseRegion(std::vector<std::string>& parameter
             bool is_xy = (i == 1 || i == 2);
             casacore::Quantity param_quantity;
 
-            if (ParameterToQuantity(parameters[i], is_angle, is_xy, region_name, param_quantity)) {
+            std::string param(parameters[i]); // keep the parameter as written for messages
+            if (ParameterToQuantity(param, is_angle, is_xy, region_name, param_quantity)) {
                 param_quantities.push_back(param_quantity);
             } else {
                 return region_state;
