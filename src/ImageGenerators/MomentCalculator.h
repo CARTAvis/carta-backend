@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_IMAGEGENERATORS_MOMENTCALCULATOR_H_
 #define CARTA_SRC_IMAGEGENERATORS_MOMENTCALCULATOR_H_
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include <casacore/lattices/LatticeMath/LineCollapser.h>
 #include <casacore/lattices/Lattices/Lattice.h>
 #include <casacore/measures/Measures/MDoppler.h>
+#include <imageanalysis/ImageAnalysis/MomentsBase.h>
 
 namespace carta {
 
@@ -40,15 +42,20 @@ public:
         const casacore::Vector<casacore::Bool>& profile_mask, const casacore::IPosition& position) override;
 
 private:
-    // Coordinate of a pixel on the moment axis, at the position of a profile
-    double Coordinate(double pixel, const casacore::IPosition& position);
+    using IM = casa::MomentsBase<T>;
+
+    // Coordinate of a pixel on the moment axis, at the position set in _pixel. casa converts the weighted coordinates with the
+    // requested velocity type, and the coordinates of the maximum, minimum and median with the image's own spectral coordinate.
+    double Coordinate(double pixel, bool weighted);
+    bool Requested(int moment) const;
 
     casacore::Vector<casacore::Int> _moments;
     casacore::CoordinateSystem _csys;
     casacore::uInt _moment_axis;
     casacore::Int _world_moment_axis;
     bool _convert_to_velocity;
-    casacore::SpectralCoordinate _velocity_coordinate;
+    casacore::SpectralCoordinate _velocity_coordinate; // in km/s with the requested velocity type
+    casacore::SpectralCoordinate _image_spectral;      // as the image has it
     bool _separable;
     std::vector<double> _channel_coordinates; // of each channel, if the coordinate does not depend on the position
     double _channel_width;                    // in the unit of the moment axis, or in km/s if it is converted to velocity
@@ -57,12 +64,22 @@ private:
     bool _do_exclude;
     std::shared_ptr<casacore::Lattice<T>> _selection_lattice;
 
+    // Which costly parts the requested moments need
+    bool _weighted_coordinates;
+    bool _median;
+    bool _median_coordinate;
+    bool _maximum_coordinate;
+    bool _minimum_coordinate;
+    bool _abs_deviation;
+    bool _keep_values; // for the moments that need a second pass over the selected values
+
     // Buffers reused for each profile
     casacore::Vector<casacore::Double> _pixel;
     casacore::Vector<casacore::Double> _world;
     std::vector<T> _values;
     std::vector<casacore::uInt> _channels;
-    std::vector<double> _coordinates;
+    std::array<T, IM::NMOMENTS> _results;
+    std::array<bool, IM::NMOMENTS> _results_mask;
 };
 
 } // namespace carta

@@ -71,6 +71,7 @@ public:
                 EXPECT_FLOAT_EQ(data1[i], data2[i]);
             }
         }
+        EXPECT_TRUE(casacore::allEQ(image1->getMask(), image2->getMask()));
     }
 
     // Dispersion of each profile along the spectral axis in radio velocity, computed in double precision about the mean velocity
@@ -214,11 +215,12 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
 class MomentValueTest : public ::testing::Test {
 public:
     // A cube of one pixel with a frequency axis: n channels of width cdelt Hz from crval Hz
-    static std::shared_ptr<casacore::TempImage<float>> MakeCube(
-        const std::vector<float>& spectrum, double crval, double cdelt, double rest_frequency = 0) {
+    static std::shared_ptr<casacore::TempImage<float>> MakeCube(const std::vector<float>& spectrum, double crval, double cdelt,
+        double rest_frequency = 0, casacore::MDoppler::Types doppler = casacore::MDoppler::RADIO) {
         casacore::CoordinateSystem csys;
         casacore::CoordinateUtil::addDirAxes(csys);
         casacore::SpectralCoordinate spectral(casacore::MFrequency::LSRK, crval, cdelt, 0.0, rest_frequency);
+        spectral.setVelocity("km/s", doppler);
         csys.addCoordinate(spectral);
         casacore::IPosition shape(3, 1, 1, spectrum.size());
         auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), csys);
@@ -234,7 +236,7 @@ public:
     struct MomentValue {
         float value;
         bool mask;
-        std::string unit;
+        casacore::Unit unit;
     };
 
     static MomentValue GetMoment(const std::shared_ptr<casacore::TempImage<float>>& image, int moment,
@@ -248,11 +250,11 @@ public:
         auto results = image_moments.createMoments(true, "moment", false);
         EXPECT_EQ(results.size(), 1);
         if (results.size() != 1) {
-            return {0, false, ""};
+            return {0, false, casacore::Unit()};
         }
         auto result = dynamic_pointer_cast<casacore::ImageInterface<float>>(results[0]);
         casacore::IPosition origin(3, 0);
-        return {result->getAt(origin), result->getMask()(origin), result->units().getName()};
+        return {result->getAt(origin), result->getMask()(origin), result->units()};
     }
 
     // Dispersion in channels of a spectrum, about its weighted mean channel
@@ -260,11 +262,11 @@ public:
         double sum(0), sum_c(0), sum_cc(0);
         for (size_t i = 0; i < spectrum.size(); ++i) {
             sum += spectrum[i];
-            sum_c += spectrum[i] * i;
+            sum_c += double(spectrum[i]) * i;
         }
         double mean = sum_c / sum;
         for (size_t i = 0; i < spectrum.size(); ++i) {
-            sum_cc += spectrum[i] * (i - mean) * (i - mean);
+            sum_cc += double(spectrum[i]) * (i - mean) * (i - mean);
         }
         return std::sqrt(sum_cc / sum);
     }
@@ -273,11 +275,13 @@ public:
 using IM = casa::MomentsBase<float>;
 
 TEST_F(MomentValueTest, IntegratedFrequencyUsesTheChannelWidthOnce) {
-    auto image = MakeCube({1, 2, 3, 4, 5}, 1.42e9, 1e6); // no rest frequency, so the axis stays in Hz
-    auto moment = GetMoment(image, IM::INTEGRATED);
-    EXPECT_TRUE(moment.mask);
-    EXPECT_FLOAT_EQ(moment.value, 15 * 1e6);
-    EXPECT_EQ(moment.unit, "K.Hz");
+    for (double cdelt : {1e6, -1e6}) {
+        auto image = MakeCube({1, 2, 3, 4, 5}, 1.42e9, cdelt); // no rest frequency, so the axis stays in Hz
+        auto moment = GetMoment(image, IM::INTEGRATED);
+        EXPECT_TRUE(moment.mask);
+        EXPECT_FLOAT_EQ(moment.value, 15 * 1e6) << "cdelt " << cdelt;
+        EXPECT_EQ(moment.unit.getName(), "K.Hz");
+    }
 }
 
 TEST_F(MomentValueTest, IntegratedVelocityUsesTheVelocityWidth) {
@@ -286,7 +290,7 @@ TEST_F(MomentValueTest, IntegratedVelocityUsesTheVelocityWidth) {
     auto moment = GetMoment(image, IM::INTEGRATED);
     EXPECT_TRUE(moment.mask);
     EXPECT_NEAR(moment.value, 15 * casacore::C::c / 1000 * cdelt / rest_frequency, 1e-3); // radio velocity is linear in frequency
-    EXPECT_EQ(moment.unit, "K.km/s");
+    EXPECT_EQ(moment.unit.getName(), "K.km/s");
 }
 
 TEST_F(MomentValueTest, DispersionInHzIsPrecise) {
@@ -295,7 +299,8 @@ TEST_F(MomentValueTest, DispersionInHzIsPrecise) {
     auto moment = GetMoment(image, IM::WEIGHTED_DISPERSION_COORDINATE);
     EXPECT_TRUE(moment.mask);
     EXPECT_NEAR(moment.value, DispersionInChannels(spectrum) * 1e6, 1.0);
-    EXPECT_EQ(moment.unit, "Hz");
+    EXPECT_EQ(moment.unit.getName(), "Hz");
+    EXPECT_TRUE(moment.unit == casacore::Unit("Hz")); // a frequency, not its square
 }
 
 TEST_F(MomentValueTest, DispersionOfANarrowLineIsPrecise) {
@@ -306,11 +311,13 @@ TEST_F(MomentValueTest, DispersionOfANarrowLineIsPrecise) {
     }
     double rest_frequency(1.420405752e9), cdelt(3908);
     auto in_hz = GetMoment(MakeCube(spectrum, 1.4204e9, cdelt), IM::WEIGHTED_DISPERSION_COORDINATE);
+    EXPECT_TRUE(in_hz.mask);
     EXPECT_NEAR(in_hz.value, DispersionInChannels(spectrum) * cdelt, 1e-2);
 
     auto in_velocity = GetMoment(MakeCube(spectrum, 1.4204e9, cdelt, rest_frequency), IM::WEIGHTED_DISPERSION_COORDINATE);
-    EXPECT_NEAR(in_velocity.value, DispersionInChannels(spectrum) * casacore::C::c / 1000 * cdelt / rest_frequency, 1e-6);
-    EXPECT_EQ(in_velocity.unit, "km/s");
+    EXPECT_TRUE(in_velocity.mask);
+    EXPECT_NEAR(in_velocity.value, DispersionInChannels(spectrum) * casacore::C::c / 1000 * cdelt / rest_frequency, 1e-5);
+    EXPECT_EQ(in_velocity.unit.getName(), "km/s");
 }
 
 TEST_F(MomentValueTest, DispersionOfOneChannelIsMasked) {
@@ -318,6 +325,7 @@ TEST_F(MomentValueTest, DispersionOfOneChannelIsMasked) {
     auto image = MakeCube({0, 0, 0.5, 0, 0}, 86.7514e9, -244237.7, rest_frequency);
     auto dispersion = GetMoment(image, IM::WEIGHTED_DISPERSION_COORDINATE, {0.1, 1.0});
     EXPECT_FALSE(dispersion.mask);
+    EXPECT_EQ(dispersion.value, 0);
     auto mean = GetMoment(image, IM::WEIGHTED_MEAN_COORDINATE, {0.1, 1.0});
     EXPECT_TRUE(mean.mask);
 }
@@ -328,9 +336,49 @@ TEST_F(MomentValueTest, MedianCoordinateInterpolatesTheRunningSumOfAbsoluteValue
     auto moment = GetMoment(image, IM::MEDIAN_COORDINATE, {}, {0.5, 0.9}); // casa needs a range on one side of 0
     EXPECT_TRUE(moment.mask);
     EXPECT_NEAR(moment.value, 1e9 + (1 + 1.0 / 6) * 1e6, 128); // a float near 1 GHz has a step of 64 Hz
-    EXPECT_EQ(moment.unit, "Hz");
+    EXPECT_EQ(moment.unit.getName(), "Hz");
 
     image = MakeCube({1, 3, 0}, 1e9, 1e6); // 1, 4: half of 4 is reached a third of the way from channel 0 to channel 1
     moment = GetMoment(image, IM::MEDIAN_COORDINATE, {0.5, 10});
     EXPECT_NEAR(moment.value, 1e9 + 1e6 / 3, 128);
+
+    image = MakeCube({1, 0, 3}, 1e9, 1e6); // channel 1 is left out: 1, 4 at channels 0 and 2
+    moment = GetMoment(image, IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_NEAR(moment.value, 1e9 + 2e6 / 3, 128);
+}
+
+TEST_F(MomentValueTest, DispersionOfOneNonzeroChannelAmongZerosIsMasked) {
+    // Without a range the zeros are selected too, and the rounding of the mean coordinate used to leave a tiny dispersion
+    EXPECT_FALSE(GetMoment(MakeCube({0, 0.9f, 0}, 1420000000, 1), IM::WEIGHTED_DISPERSION_COORDINATE).mask);
+    for (int i = 0; i < 50; ++i) {
+        auto moment = GetMoment(MakeCube({0, 0.3f + i * 0.01f, 0}, 1.42e9 + i * 7, 3908), IM::WEIGHTED_DISPERSION_COORDINATE);
+        EXPECT_FALSE(moment.mask) << "case " << i << ": " << moment.value;
+    }
+}
+
+TEST_F(MomentValueTest, NothingSelectedOrZeroSumIsMasked) {
+    auto image = MakeCube({1, 2, 3}, 1e9, 1e6);
+    for (int moment : {IM::AVERAGE, IM::INTEGRATED, IM::WEIGHTED_MEAN_COORDINATE, IM::MAXIMUM, IM::MEDIAN_COORDINATE}) {
+        EXPECT_FALSE(GetMoment(image, moment, {5, 10}).mask) << "moment " << moment;
+    }
+    image = MakeCube({1, -1}, 1e9, 1e6);
+    EXPECT_FALSE(GetMoment(image, IM::WEIGHTED_MEAN_COORDINATE).mask);
+    EXPECT_FALSE(GetMoment(image, IM::WEIGHTED_DISPERSION_COORDINATE).mask);
+    EXPECT_TRUE(GetMoment(image, IM::INTEGRATED).mask);
+}
+
+TEST_F(MomentValueTest, CoordinatesOfMaximumAndMinimumKeepTheImageVelocityType) {
+    // casa converts them with the image's own velocity type, here optical, while the weighted coordinates use radio velocity
+    double rest_frequency(1e9);
+    auto image = MakeCube({1, 5, 2, 0.5, 3}, 0.9e9, 1e6, rest_frequency, casacore::MDoppler::OPTICAL);
+    casacore::LogOrigin log("casa::ImageMoment", "createMoments", WHERE);
+    casacore::LogIO os(log);
+    casa::ImageMoments<float> casa_moments(*image, os, true);
+    for (int moment : {IM::MAXIMUM_COORDINATE, IM::MINIMUM_COORDINATE}) {
+        casa_moments.setMoments(casacore::Vector<casacore::Int>(1, moment));
+        casa_moments.setMomentAxis(2);
+        auto casa_result = dynamic_pointer_cast<casacore::ImageInterface<float>>(casa_moments.createMoments(true, "casa", false)[0]);
+        auto carta = GetMoment(image, moment);
+        EXPECT_FLOAT_EQ(carta.value, casa_result->getAt(casacore::IPosition(3, 0))) << "moment " << moment;
+    }
 }

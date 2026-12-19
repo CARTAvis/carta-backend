@@ -7,12 +7,13 @@
 #ifndef CARTA_SRC_IMAGEGENERATORS_MOMENTCALCULATOR_TCC_
 #define CARTA_SRC_IMAGEGENERATORS_MOMENTCALCULATOR_TCC_
 
+#include <algorithm>
 #include <cmath>
 
 #include <casacore/casa/Arrays/ArrayMath.h>
 #include <casacore/casa/Exceptions/Error.h>
 #include <casacore/casa/Quanta/Quantum.h>
-#include <imageanalysis/ImageAnalysis/MomentsBase.h>
+#include <casacore/casa/Utilities/Assert.h>
 
 namespace carta {
 
@@ -34,13 +35,22 @@ MomentCalculator<T>::MomentCalculator(const casacore::Vector<casacore::Int>& mom
     _range[0] = range.size() > 0 ? range[0] : T(0);
     _range[1] = range.size() > 1 ? range[1] : T(0);
 
+    _weighted_coordinates = Requested(IM::WEIGHTED_MEAN_COORDINATE) || Requested(IM::WEIGHTED_DISPERSION_COORDINATE);
+    _median = Requested(IM::MEDIAN);
+    _median_coordinate = Requested(IM::MEDIAN_COORDINATE);
+    _maximum_coordinate = Requested(IM::MAXIMUM_COORDINATE);
+    _minimum_coordinate = Requested(IM::MINIMUM_COORDINATE);
+    _abs_deviation = Requested(IM::ABS_MEAN_DEVIATION);
+    _keep_values = _median || _median_coordinate || _abs_deviation;
+
     casacore::Int coordinate, axis_in_coordinate;
     _csys.findPixelAxis(coordinate, axis_in_coordinate, _moment_axis);
     const auto& moment_coordinate = _csys.coordinate(coordinate);
     _separable = (moment_coordinate.nPixelAxes() == 1) && (moment_coordinate.nWorldAxes() == 1);
 
     if (_convert_to_velocity) {
-        _velocity_coordinate = _csys.spectralCoordinate(coordinate);
+        _image_spectral = _csys.spectralCoordinate(coordinate);
+        _velocity_coordinate = _image_spectral;
         _velocity_coordinate.setVelocity("km/s", velocity_type);
         // Width of the reference channel in velocity
         casacore::Quantum<casacore::Double> velocity0, velocity1;
@@ -52,13 +62,17 @@ MomentCalculator<T>::MomentCalculator(const casacore::Vector<casacore::Int>& mom
         _channel_width = std::abs(moment_coordinate.increment()[axis_in_coordinate]);
     }
 
-    if (_separable) {
-        casacore::IPosition position(image_shape.size(), 0);
+    if (_separable && _weighted_coordinates) {
         _channel_coordinates.resize(image_shape[_moment_axis]);
         for (size_t i = 0; i < _channel_coordinates.size(); ++i) {
-            _channel_coordinates[i] = Coordinate(i, position);
+            _channel_coordinates[i] = Coordinate(i, true);
         }
     }
+}
+
+template <class T>
+bool MomentCalculator<T>::Requested(int moment) const {
+    return std::find(_moments.begin(), _moments.end(), moment) != _moments.end();
 }
 
 template <class T>
@@ -73,19 +87,15 @@ void MomentCalculator<T>::process(
 }
 
 template <class T>
-double MomentCalculator<T>::Coordinate(double pixel, const casacore::IPosition& position) {
-    if (!_separable) {
-        for (size_t i = 0; i < position.size(); ++i) {
-            _pixel[i] = position[i];
-        }
-    }
+double MomentCalculator<T>::Coordinate(double pixel, bool weighted) {
     _pixel[_moment_axis] = pixel;
     _csys.toWorld(_world, _pixel);
     double coordinate = _world[_world_moment_axis];
     if (_convert_to_velocity) {
-        double velocity;
-        _velocity_coordinate.frequencyToVelocity(velocity, coordinate);
-        return velocity;
+        // Not the frequencyToVelocity overload for a double, which uses a static variable
+        casacore::Quantum<casacore::Double> velocity;
+        (weighted ? _velocity_coordinate : _image_spectral).frequencyToVelocity(velocity, coordinate);
+        return velocity.getValue();
     }
     return coordinate;
 }
@@ -93,137 +103,171 @@ double MomentCalculator<T>::Coordinate(double pixel, const casacore::IPosition& 
 template <class T>
 void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::Vector<casacore::Bool>& moments_mask,
     const casacore::Vector<T>& profile, const casacore::Vector<casacore::Bool>& profile_mask, const casacore::IPosition& position) {
-    using IM = casa::MomentsBase<casacore::Float>;
+    // Contiguous copies of strided profiles, as casa reads them
+    bool delete_values, delete_mask(false), delete_selection(false);
+    const T* values = profile.getStorage(delete_values);
+    const casacore::Bool* mask = profile_mask.empty() ? nullptr : profile_mask.getStorage(delete_mask);
 
     // The range selects pixels by the values of the selection lattice if there is one
-    casacore::Vector<T> selection(profile);
+    casacore::Vector<T> selection;
+    const T* select = values;
     if (_selection_lattice && (_do_include || _do_exclude)) {
         casacore::IPosition slice_shape(position.size(), 1);
         slice_shape[_moment_axis] = profile.size();
         casacore::Array<T> slice;
         _selection_lattice->getSlice(slice, position, slice_shape, true);
         selection.reference(slice);
+        select = selection.getStorage(delete_selection);
     }
 
+    if (!_separable) {
+        // The coordinate depends on the position of the profile
+        for (size_t i = 0; i < position.size(); ++i) {
+            _pixel[i] = position[i];
+        }
+    }
+
+    // Select the channels and add up the sums in double precision in one pass, as casa does. Keep the selected values only for
+    // the moments that need a second pass.
     _values.clear();
     _channels.clear();
+    size_t n_points(0), n_nonzero(0);
+    double sum(0), sum_sq(0);
+    // Sums of the coordinate offsets from the first selected channel, so that they do not lose precision to a large coordinate
+    double first_coordinate(0), sum_offset(0), sum_offset_sq(0);
+    T min_value(1.0e30), max_value(-1.0e30);
+    casacore::Int min_channel(-1), max_channel(-1);
     for (casacore::uInt i = 0; i < profile.size(); ++i) {
-        if (!profile_mask.empty() && !profile_mask[i]) {
+        if (mask && !mask[i]) {
             continue;
         }
-        if (_do_include && !((selection[i] >= _range[0]) && (selection[i] <= _range[1]))) {
+        if (_do_include && !((select[i] >= _range[0]) && (select[i] <= _range[1]))) {
             continue;
         }
-        if (_do_exclude && !((selection[i] <= _range[0]) || (selection[i] >= _range[1]))) {
+        if (_do_exclude && !((select[i] <= _range[0]) || (select[i] >= _range[1]))) {
             continue;
         }
-        _values.push_back(profile[i]);
-        _channels.push_back(i);
+        T datum = values[i];
+        double value = datum;
+        ++n_points;
+        sum += value;
+        sum_sq += value * value;
+        n_nonzero += (value != 0);
+        if (datum < min_value) {
+            min_value = datum;
+            min_channel = i;
+        }
+        if (datum > max_value) {
+            max_value = datum;
+            max_channel = i;
+        }
+        if (_weighted_coordinates) {
+            double coordinate = _separable ? _channel_coordinates[i] : Coordinate(i, true);
+            if (n_points == 1) {
+                first_coordinate = coordinate;
+            }
+            double offset = coordinate - first_coordinate;
+            sum_offset += value * offset;
+            sum_offset_sq += value * offset * offset;
+        }
+        if (_keep_values) {
+            _values.push_back(datum);
+            _channels.push_back(i);
+        }
     }
 
-    size_t n_points = _values.size();
+    if (mask) {
+        profile_mask.freeStorage(mask, delete_mask);
+    }
+    if (select != values) {
+        selection.freeStorage(select, delete_selection);
+    }
+    profile.freeStorage(values, delete_values);
+
     if (n_points == 0) {
         moments = T(0);
         moments_mask = false;
         return;
     }
 
-    _coordinates.resize(n_points);
-    for (size_t k = 0; k < n_points; ++k) {
-        _coordinates[k] = _separable ? _channel_coordinates[_channels[k]] : Coordinate(_channels[k], position);
-    }
+    _results.fill(T(0));
+    _results_mask.fill(true);
 
-    // Sums in double precision
-    double sum(0), sum_sq(0), sum_coord(0);
-    T min_value(1.0e30), max_value(-1.0e30);
-    casacore::Int min_channel(-1), max_channel(-1);
-    for (size_t k = 0; k < n_points; ++k) {
-        double value = _values[k];
-        sum += value;
-        sum_sq += value * value;
-        sum_coord += value * _coordinates[k];
-        if (_values[k] < min_value) {
-            min_value = _values[k];
-            min_channel = _channels[k];
-        }
-        if (_values[k] > max_value) {
-            max_value = _values[k];
-            max_channel = _channels[k];
-        }
-    }
+    _results[IM::AVERAGE] = sum / n_points;
+    _results[IM::INTEGRATED] = sum * _channel_width;
 
-    casacore::Vector<T> results(IM::NMOMENTS, T(0));
-    casacore::Vector<casacore::Bool> results_mask(IM::NMOMENTS, true);
-
-    results[IM::AVERAGE] = sum / n_points;
-    results[IM::INTEGRATED] = sum * _channel_width;
-
-    if (std::abs(sum) > 0) {
-        double mean_coord = sum_coord / sum;
-        results[IM::WEIGHTED_MEAN_COORDINATE] = mean_coord;
-        // Variance about the mean coordinate, so that it does not lose precision to the square of a large coordinate
-        double sum_dev_sq(0);
-        for (size_t k = 0; k < n_points; ++k) {
-            double deviation = _coordinates[k] - mean_coord;
-            sum_dev_sq += _values[k] * deviation * deviation;
-        }
-        double variance = std::abs(sum_dev_sq / sum);
-        if ((n_points > 1) && (variance > 0)) {
-            results[IM::WEIGHTED_DISPERSION_COORDINATE] = std::sqrt(variance);
+    if (_weighted_coordinates && (std::abs(sum) > 0)) {
+        double mean_offset = sum_offset / sum;
+        _results[IM::WEIGHTED_MEAN_COORDINATE] = first_coordinate + mean_offset;
+        // With one channel of nonzero value the variance is 0, but rounding can leave a tiny positive value
+        double variance = (n_nonzero > 1) ? std::abs(sum_offset_sq / sum - mean_offset * mean_offset) : 0;
+        if (variance > 0) {
+            _results[IM::WEIGHTED_DISPERSION_COORDINATE] = std::sqrt(variance);
         } else {
-            results_mask[IM::WEIGHTED_DISPERSION_COORDINATE] = false;
+            _results_mask[IM::WEIGHTED_DISPERSION_COORDINATE] = false;
         }
     } else {
-        results_mask[IM::WEIGHTED_MEAN_COORDINATE] = false;
-        results_mask[IM::WEIGHTED_DISPERSION_COORDINATE] = false;
+        _results_mask[IM::WEIGHTED_MEAN_COORDINATE] = false;
+        _results_mask[IM::WEIGHTED_DISPERSION_COORDINATE] = false;
     }
 
     double variance = (n_points > 1) ? (sum_sq - sum * sum / n_points) / (n_points - 1) : 0;
     if ((n_points > 1) && (casacore::Float(variance) > 0)) {
-        results[IM::STANDARD_DEVIATION] = std::sqrt(variance);
+        _results[IM::STANDARD_DEVIATION] = std::sqrt(variance);
     } else {
-        results_mask[IM::STANDARD_DEVIATION] = false;
+        _results_mask[IM::STANDARD_DEVIATION] = false;
     }
 
-    results[IM::RMS] = std::sqrt(sum_sq / n_points);
+    _results[IM::RMS] = std::sqrt(sum_sq / n_points);
 
-    T mean_value = sum / n_points;
-    double sum_abs_dev(0);
-    for (size_t k = 0; k < n_points; ++k) {
-        sum_abs_dev += std::abs(_values[k] - mean_value);
-    }
-    results[IM::ABS_MEAN_DEVIATION] = sum_abs_dev / n_points;
-
-    results[IM::MAXIMUM] = max_value;
-    results[IM::MINIMUM] = min_value;
-    results[IM::MAXIMUM_COORDINATE] = Coordinate(max_channel, position);
-    results[IM::MINIMUM_COORDINATE] = Coordinate(min_channel, position);
-
-    casacore::Vector<T> values(casacore::IPosition(1, n_points), _values.data(), casacore::SHARE);
-    results[IM::MEDIAN] = casacore::median(values);
-
-    // Median coordinate: where the running sum of |value| reaches half of the total, interpolated between channels
-    double total(0);
-    for (const auto& value : _values) {
-        total += std::abs(value);
-    }
-    double half(total / 2), running(0);
-    double median_pixel(_channels[0]);
-    for (size_t k = 0; k < n_points; ++k) {
-        double next = running + std::abs(_values[k]);
-        if (next >= half) {
-            if (k > 0) {
-                median_pixel = _channels[k - 1] + (half - running) / (next - running) * (double(_channels[k]) - _channels[k - 1]);
-            }
-            break;
+    if (_abs_deviation) {
+        T mean_value = sum / n_points;
+        double sum_abs_dev(0);
+        for (size_t k = 0; k < n_points; ++k) {
+            sum_abs_dev += std::abs(_values[k] - mean_value);
         }
-        running = next;
+        _results[IM::ABS_MEAN_DEVIATION] = sum_abs_dev / n_points;
     }
-    results[IM::MEDIAN_COORDINATE] = Coordinate(median_pixel, position);
+
+    _results[IM::MAXIMUM] = max_value;
+    _results[IM::MINIMUM] = min_value;
+    if (_maximum_coordinate) {
+        _results[IM::MAXIMUM_COORDINATE] = Coordinate(max_channel, false);
+    }
+    if (_minimum_coordinate) {
+        _results[IM::MINIMUM_COORDINATE] = Coordinate(min_channel, false);
+    }
+
+    if (_median_coordinate) {
+        // Where the running sum of |value| reaches half of the total, interpolated between channels
+        double total(0);
+        for (const auto& value : _values) {
+            total += std::abs(value);
+        }
+        double half(total / 2), running(0);
+        double median_pixel(_channels[0]);
+        for (size_t k = 0; k < n_points; ++k) {
+            double next = running + std::abs(_values[k]);
+            if (next >= half) {
+                if (k > 0) {
+                    median_pixel = _channels[k - 1] + (half - running) / (next - running) * (double(_channels[k]) - _channels[k - 1]);
+                }
+                break;
+            }
+            running = next;
+        }
+        _results[IM::MEDIAN_COORDINATE] = Coordinate(median_pixel, false);
+    }
+
+    if (_median) {
+        // Last, as it reorders the values
+        casacore::Vector<T> values(casacore::IPosition(1, n_points), _values.data(), casacore::SHARE);
+        _results[IM::MEDIAN] = casacore::median(values, false, (n_points <= 100), true);
+    }
 
     for (size_t i = 0; i < _moments.size(); ++i) {
-        moments[i] = results[_moments[i]];
-        moments_mask[i] = results_mask[_moments[i]];
+        moments[i] = _results[_moments[i]];
+        moments_mask[i] = _results_mask[_moments[i]];
     }
 }
 
