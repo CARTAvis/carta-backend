@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <new>
 
 #include <casacore/casa/OS/HostInfo.h>
@@ -664,25 +665,41 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     const size_t max_read_bytes = 4 << 20;
     const int rows_per_read = std::clamp((int)(max_read_bytes / (image_width * pixel_bytes)), 1, height);
     const size_t read_bytes_max = ((size_t)(rows_per_read - 1) * image_width + width) * pixel_bytes;
+    // The bytes that one channel reads, with the pixels between the rows of a narrow region in a wide image
+    const size_t channel_bytes = ((size_t)(height - 1) * image_width + width) * pixel_bytes;
     const casacore::Bool* mask_data = mask_array.data();
+
+    // The buffers of each thread, by OpenMP thread number. They are kept for the whole call, and not set to zero.
+    const int max_threads = IoThreads();
+    std::vector<std::unique_ptr<unsigned char[]>> thread_rows(max_threads);
+    std::vector<std::unique_ptr<float[]>> thread_values(max_threads);
 
     // Reads channels [first, first + count) of the range and sets their stats
     auto read_channels = [&](size_t first, size_t count) {
         bool ok(true);
-        const int threads = (int)std::min<size_t>(IoThreads(), count);
+        // A small box in a cached file takes about a microsecond for each channel. Then threads that take one channel at
+        // a time mostly wait for each other. So a thread takes about 64 KiB of reads at a time, and the team has one
+        // thread for each 2 MiB of the step.
+        const size_t chunk = std::max<size_t>(1, (64 << 10) / channel_bytes);
+        const int threads = (int)std::clamp<size_t>(count * channel_bytes / (2 << 20), 1, std::min<size_t>(max_threads, count));
 #pragma omp parallel num_threads(threads) reduction(&& : ok)
         {
-            // Each thread has its own buffers. If one cannot be allocated, the read fails. No exception leaves the
-            // parallel block, because that would end the program.
-            std::vector<unsigned char> rows;
-            std::vector<float> values;
+            // If a buffer cannot be allocated, the read fails. No exception leaves the parallel block, because that
+            // would end the program.
+            const int thread = omp_get_thread_num();
             try {
-                rows.resize(read_bytes_max);
-                values.resize(box_pixels);
+                if (!thread_rows[thread]) {
+                    thread_rows[thread].reset(new unsigned char[read_bytes_max]);
+                }
+                if (!thread_values[thread]) {
+                    thread_values[thread].reset(new float[box_pixels]);
+                }
             } catch (const std::bad_alloc&) {
                 ok = false;
             }
-#pragma omp for schedule(dynamic)
+            unsigned char* rows = thread_rows[thread].get();
+            float* values = thread_values[thread].get();
+#pragma omp for schedule(dynamic, chunk)
             for (size_t i = 0; i < count; ++i) {
                 if (!ok) {
                     continue;
@@ -692,7 +709,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 for (int row = 0; ok && (row < height); row += rows_per_read) {
                     const int num_rows = std::min(rows_per_read, height - row);
                     const size_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
-                    ok = ReadFully(_pixel_fd, rows.data(), read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
+                    ok = ReadFully(_pixel_fd, rows, read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
                     for (int row_read = 0; ok && (row_read < num_rows); ++row_read) {
                         const unsigned char* bytes = &rows[(size_t)row_read * image_width * pixel_bytes];
                         float* pixels = &values[(size_t)(row + row_read) * width];
@@ -762,8 +779,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         const size_t last = pace.ReadLimit(state, channels);
         const auto deadline = std::chrono::steady_clock::now() + _region_spectral_time;
         // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted. The first
-        // step reads about 16 MiB, with the pixels between the rows of a narrow region in a wide image.
-        const size_t channel_bytes = ((size_t)(height - 1) * image_width + width) * pixel_bytes;
+        // step reads about 16 MiB.
         size_t step = std::clamp<size_t>(((size_t)1 << 24) / channel_bytes, 1, 4096);
 
         while (state.channels_done < last) {
