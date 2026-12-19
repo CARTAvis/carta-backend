@@ -27,20 +27,22 @@
 using namespace carta;
 
 RegionConverter::RegionConverter(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys)
-    : _region_state(state), _reference_coord_sys(csys), _reference_region_set(false) {}
+    : _region_state(state), _reference_coord_sys(csys) {}
 
 // ****************************************************************************
 // Apply region to reference image in world coordinates (WCRegion) and save wcs control points
 
-bool RegionConverter::ReferenceRegionValid() {
-    return _reference_region_set && bool(_reference_region);
-}
-
-void RegionConverter::SetReferenceWCRegion() {
+void RegionConverter::InitReferenceWCRegion() {
+    // Caller must hold _conversion_mutex.
     // Create WCRegion (world coordinate region) in the reference image according to type using wcs control points.
-    // Sets _reference_region (including to nullptr if fails) and _reference_region_set (attempted).
+    // Sets _reference_region (including to nullptr if fails), _wcs_control_points, and _reference_region_set.
     // Supports closed (not line-type) annotation regions, for conversion to matched image LCRegion then Record for export.
     // Rotated box is rotated, do not use for Record!
+    if (_reference_region_set) {
+        return;
+    }
+
+    _wcs_control_points.clear();
     casacore::WCRegion* region(nullptr);
     std::vector<casacore::Quantity> world_points; // for converting one point at a time
     casacore::IPosition pixel_axes(2, 0, 1);      // first and second axes only
@@ -121,10 +123,7 @@ void RegionConverter::SetReferenceWCRegion() {
         spdlog::error("region type {} failed: {}", type, err.getMesg());
     }
 
-    std::shared_ptr<casacore::WCRegion> shared_region = std::shared_ptr<casacore::WCRegion>(region);
-    std::atomic_store(&_reference_region, shared_region);
-
-    // Flag indicates that attempt was made, to avoid repeated attempts
+    _reference_region.reset(region);
     _reference_region_set = true;
 }
 
@@ -253,17 +252,32 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
     }
 
     if (!lc_region) {
+        std::mutex* image_region_mutex;
+        {
+            std::lock_guard<std::mutex> guard(_region_mutex);
+            image_region_mutex = &_image_region_mutexes[file_id];
+        }
+        std::lock_guard<std::mutex> image_region_guard(*image_region_mutex);
+        if (stokes_source.IsOriginalImage()) {
+            // Another thread may have converted it while this one waited
+            lc_region = GetCachedLCRegion(file_id);
+            if (lc_region) {
+                return lc_region;
+            }
+        }
+        std::unique_lock<std::mutex> conversion_lock(_conversion_mutex);
+
         // Create converted LCRegion and cache it
         bool cache_polygon(false);
         bool use_polygon = UseApproximatePolygon(output_csys);
         if (_region_state.IsRotbox()) {
             // Rotbox is always converted from a polygon, either box corners only (use_polygon==false) or many points (use_polygon==true)
-            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
             cache_polygon = true;
         } else if (use_polygon) { // distortion
             // Approximate region as polygon points then convert the points.
             spdlog::debug("Using polygon approximation to avoid distortion in matched region");
-            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+            lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
             cache_polygon = true;
         } else { // no distortion
             // Do direct region conversion from reference WCRegion (no distortion detected)
@@ -274,7 +288,7 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
             } else {
                 // Region conversion failed (e.g. outside image) but can convert points to world
                 spdlog::debug("Using polygon approximation for failed conversion of matched region");
-                lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon);
+                lc_region = GetAppliedPolygonRegion(file_id, output_csys, output_shape, use_polygon, conversion_lock);
                 cache_polygon = true;
             }
         }
@@ -292,19 +306,17 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetImageRegion(int file_id,
 
 std::shared_ptr<casacore::LCRegion> RegionConverter::GetConvertedLCRegion(
     int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool report_error) {
+    // Caller must hold _conversion_mutex.
     // Convert reference WCRegion to LCRegion in output coord_sys and shape.
     // Check cache before calling this else will needlessly create a new LCRegion for the same image.
     std::shared_ptr<casacore::LCRegion> lc_region;
 
     try {
         // Convert reference WCRegion to LCRegion using output csys and shape
-        if (!_reference_region_set) {
-            SetReferenceWCRegion();
-        }
+        InitReferenceWCRegion();
 
-        if (ReferenceRegionValid()) {
-            std::shared_ptr<const casacore::WCRegion> reference_region = std::atomic_load(&_reference_region);
-            lc_region.reset(reference_region->toLCRegion(*output_csys.get(), output_shape));
+        if (_reference_region) {
+            lc_region.reset(_reference_region->toLCRegion(*output_csys.get(), output_shape));
         }
     } catch (const casacore::AipsError& err) {
         if (report_error) {
@@ -398,8 +410,9 @@ std::vector<CARTA::Point> RegionConverter::GetRectangleMidpoints() {
     return midpoints;
 }
 
-std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
-    int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion) {
+std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(int file_id,
+    std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion,
+    std::unique_lock<std::mutex>& conversion_lock) {
     // Approximate region as polygon pixel vertices, and convert to given csys.
     // If has distortion, use DEFAULT_VERTEX_COUNT vertices (else is rotbox and just use corners)
     std::shared_ptr<casacore::LCRegion> lc_region;
@@ -450,6 +463,9 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
             }
         }
     }
+
+    // The mask uses no coordinate conversion, so other conversions do not need to wait for it.
+    conversion_lock.unlock();
 
     // Use converted pixel points to create LCRegion (LCBox for point, else LCPolygon)
     try {
@@ -656,6 +672,7 @@ bool RegionConverter::ValuesNear(float val1, float val2) {
 casacore::TableRecord RegionConverter::GetImageRegionRecord(
     int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
     // Return Record describing Region applied to output image in pixel coordinates
+    std::lock_guard<std::mutex> conversion_guard(_conversion_mutex);
     casacore::TableRecord record;
 
     // No LCRegion for lines. LCRegion for rotbox is a polygon; Record should be for unrotated box with rotation field.
@@ -688,12 +705,11 @@ casacore::TableRecord RegionConverter::GetImageRegionRecord(
 
 casacore::TableRecord RegionConverter::GetRegionPointsRecord(
     std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
+    // Caller must hold _conversion_mutex.
     // Convert control points to output coord sys if needed, and return completed record.
     // Used when LCRegion::toRecord() fails, usually outside image.
     casacore::TableRecord record;
-    if (!_reference_region_set) {
-        SetReferenceWCRegion(); // set wcs control points
-    }
+    InitReferenceWCRegion(); // set wcs control points
 
     switch (_region_state.type) {
         case CARTA::RegionType::POINT:

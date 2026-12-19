@@ -9,8 +9,10 @@
 #ifndef CARTA_SRC_REGION_REGIONCONVERTER_H_
 #define CARTA_SRC_REGION_REGIONCONVERTER_H_
 
-#include <atomic>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <casacore/coordinates/Coordinates/CoordinateSystem.h>
@@ -40,8 +42,7 @@ public:
 
 private:
     // Reference region in world coordinates (reference coordinate system)
-    void SetReferenceWCRegion();
-    bool ReferenceRegionValid();
+    void InitReferenceWCRegion(); // caller must hold _conversion_mutex
     bool RectangleControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points);
     bool EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation);
     bool CartaPointToWorld(const CARTA::Point& point, std::vector<casacore::Quantity>& world_point);
@@ -53,8 +54,9 @@ private:
     // Reference region converted to image as approximate polygon, cached with file_id
     bool UseApproximatePolygon(std::shared_ptr<casacore::CoordinateSystem> output_csys);
     std::vector<CARTA::Point> GetRectangleMidpoints();
-    std::shared_ptr<casacore::LCRegion> GetAppliedPolygonRegion(
-        int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion);
+    // Releases conversion_lock after the points are converted, before the mask is made.
+    std::shared_ptr<casacore::LCRegion> GetAppliedPolygonRegion(int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys,
+        const casacore::IPosition& output_shape, bool has_distortion, std::unique_lock<std::mutex>& conversion_lock);
     std::vector<std::vector<CARTA::Point>> GetReferencePolygonPoints(int num_vertices, bool has_distortion);
     std::vector<std::vector<CARTA::Point>> GetApproximatePolygonPoints(int num_vertices, bool has_distortion);
     std::vector<CARTA::Point> GetApproximateEllipsePoints(int num_vertices);
@@ -84,11 +86,21 @@ private:
     std::shared_ptr<casacore::CoordinateSystem> _reference_coord_sys;
 
     // Reference region: control points converted to world coords,
-    // cached as WCRegion, and flag that WCRegion was attempted
-    // (may be null if outside coordinate system)
+    // cached as WCRegion (may be null if outside coordinate system).
+    // Set on first use by InitReferenceWCRegion(), read-only afterwards. All three are accessed only while _conversion_mutex is held.
     std::vector<casacore::Quantity> _wcs_control_points;
     std::shared_ptr<casacore::WCRegion> _reference_region;
-    bool _reference_region_set;
+    bool _reference_region_set = false;
+
+    // Held during coordinate conversions (GetImageRegion, GetImageRegionRecord), by all converters in the process.
+    // Conversions create the reference region on first use, and convert with casacore objects (WCRegion, CoordinateSystem,
+    // measures) that change internal state even in const methods. Casacore coordinate classes (e.g.,
+    // DirectionCoordinate::toPixel, CoordinateSystem::toPixel) also use function-local static buffers shared process-wide
+    // even across independent CoordinateSystem objects, so the mutex is static rather than per converter or per image.
+    // Released in GetAppliedPolygonRegion() before the mask is made.
+    // Lock order: _image_region_mutexes[file_id] -> _conversion_mutex -> _region_mutex. Do not call Region or Frame while holding any of
+    // them.
+    static inline std::mutex _conversion_mutex;
 
     // Converted regions: reference region applied to image,
     // or as polygon approximation applied to image.
@@ -96,6 +108,9 @@ private:
     std::mutex _region_mutex;
     std::unordered_map<int, std::shared_ptr<casacore::LCRegion>> _converted_regions;
     std::unordered_map<int, std::shared_ptr<casacore::LCRegion>> _polygon_regions;
+    // One mutex per file_id, held for the whole of GetImageRegion so that each image is converted once.
+    // Take before _conversion_mutex. The map itself is guarded by _region_mutex.
+    std::unordered_map<int, std::mutex> _image_region_mutexes;
 };
 
 } // namespace carta
