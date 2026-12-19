@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <set>
 
 #include <casacore/casa/math.h>
 
@@ -518,8 +519,9 @@ bool RegionHandler::SetStatsRequirements(
     _frames[file_id] = frame;
 
     // Set configurations
+    std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
     if (_region_statistics.find(region_id) == _region_statistics.end()) {
-        _region_statistics[region_id] = std::make_unique<RegionStatistics>(region_id, file_id, configs);
+        _region_statistics[region_id] = std::make_shared<RegionStatistics>(region_id, file_id, configs);
     } else {
         _region_statistics[region_id]->SetConfigurations(file_id, configs);
     }
@@ -530,7 +532,10 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
     // Clear requirements and cache for all regions or a specific region
     if (region_id == ALL_REGIONS) {
         _region_histograms.clear();
-        _region_statistics.clear();
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            _region_statistics.clear();
+        }
 
         std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
         _region_spatial_profiles.clear();
@@ -551,7 +556,8 @@ void RegionHandler::RemoveRegionRequirementsCache(int region_id) {
             _region_histograms.erase(region_id);
         }
 
-        if (_region_statistics.find(region_id) != _region_statistics.end()) {
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
             _region_statistics.erase(region_id);
         }
 
@@ -603,7 +609,10 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
         spatial_lock.unlock();
 
         _region_histograms.clear();
-        _region_statistics.clear();
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            _region_statistics.clear();
+        }
 
         std::unique_lock<std::mutex> spectral_lock(_spectral_mutex);
         _spectral_req.clear();
@@ -620,8 +629,11 @@ void RegionHandler::RemoveFileRequirementsCache(int file_id) {
             region_histogram->ClearFileConfigsCache(file_id);
         }
 
-        for (const auto& [_, region_statistics] : _region_statistics) {
-            region_statistics->ClearFileConfigsCache(file_id);
+        {
+            std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+            for (const auto& [_, region_statistics] : _region_statistics) {
+                region_statistics->ClearFileConfigsCache(file_id);
+            }
         }
 
         std::unique_lock<std::mutex> spatial_lock(_spatial_mutex);
@@ -677,14 +689,19 @@ void RegionHandler::ClearRegionCache(int region_id) {
     if (_region_histograms.find(region_id) != _region_histograms.end()) {
         _region_histograms[region_id]->ClearCache();
     }
-    for (auto& spcache : _spectral_cache) {
-        if (spcache.first.region_id == region_id) {
-            spcache.second.ClearProfiles();
+    {
+        std::lock_guard<std::mutex> guard(_spectral_mutex);
+        for (auto& spcache : _spectral_cache) {
+            if (spcache.first.region_id == region_id) {
+                spcache.second.ClearProfiles();
+            }
         }
     }
 
-    if (_region_statistics.find(region_id) != _region_statistics.end()) {
-        _region_statistics[region_id]->ClearCache();
+    std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+    auto region_statistics = _region_statistics.find(region_id);
+    if (region_statistics != _region_statistics.end()) {
+        region_statistics->second->ClearCache();
     }
 }
 
@@ -1582,19 +1599,35 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
 
     // Check cache
     CacheId cache_id(file_id, region_id, stokes_index);
-    if (_spectral_cache.count(cache_id) && !_spectral_cache[cache_id].profiles.empty()) {
-        // Copy profiles to results map
-        for (auto& result : results) {
-            auto stats_type = result.first;
-            std::vector<double> profile;
-            if (_spectral_cache[cache_id].GetProfile(stats_type, profile)) {
-                results[stats_type] = profile;
-            }
+    std::map<CARTA::StatsType, std::vector<double>> cache_results;
+    {
+        std::lock_guard<std::mutex> guard(_spectral_mutex);
+        auto cache = _spectral_cache.find(cache_id);
+        if (cache != _spectral_cache.end()) {
+            cache_results = cache->second.profiles;
         }
-        progress = 1.0;
-        partial_results_callback(results, progress);
+    }
+    bool need_basic = false;
+    std::vector<CARTA::StatsType> extra_stats;
+    for (auto& [type, profile] : results) {
+        auto cached = cache_results.find(type);
+        if (cached != cache_results.end()) {
+            profile = cached->second;
+        } else if (std::find(_spectral_stats.begin(), _spectral_stats.end(), type) != _spectral_stats.end()) {
+            need_basic = true;
+        } else {
+            extra_stats.push_back(type);
+        }
+    }
+    if (!need_basic && extra_stats.empty()) {
+        partial_results_callback(results, 1.0);
         return true;
     }
+    // The extra statistics sort the pixels of each channel. Stop calculating one as soon as it is no longer required, even while
+    // other profiles of this request still are; those other profiles still complete.
+    std::vector<CARTA::StatsType> requested_extra_stats(extra_stats);
+    // Quantiles are calculated together, so a dropped one can still come back with another; ignore it.
+    std::set<CARTA::StatsType> dropped_extra_stats;
 
     // Get 2D region with original image coordinate to check if inside image and whether to use loader.
     // A computed stokes is calculated from the image's own stokes, so it uses the LCRegion of the image too.
@@ -1612,9 +1645,10 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
     RegionState initial_region_state = region->GetRegionState();
 
     // Use loader swizzled data for efficiency
-    if (frame->UseLoaderSpectralData(lc_region->shape())) {
-        // Use cursor spectral profile for point region
-        if (initial_region_state.type == CARTA::RegionType::POINT) {
+    float loader_fraction = 0.0f;
+    const bool point_region = initial_region_state.type == CARTA::RegionType::POINT;
+    if (need_basic && (!point_region || required_stats.size() == 1) && frame->UseLoaderSpectralData(lc_region->shape())) {
+        if (point_region) {
             casacore::IPosition origin = lc_region->boundingBox().start();
             auto point = Message::Point(origin(0), origin(1));
 
@@ -1656,6 +1690,8 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // Get mask; LCRegion for file id is cached
         casacore::ArrayLattice<casacore::Bool> mask = region->GetImageRegionMask(file_id);
         if (!mask.shape().empty()) {
+            // A mixed request completes only after both the loader and casacore finish.
+            loader_fraction = extra_stats.empty() ? 1.0f : 0.5f;
             // start the timer
             auto t_start = std::chrono::high_resolution_clock::now();
             auto t_latest = t_start;
@@ -1713,26 +1749,35 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                     t_latest = t_end;
 
                     // send partial result
-                    partial_results_callback(results, progress);
+                    partial_results_callback(results, progress * loader_fraction);
                 }
             }
 
-            spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
-            return true;
+            if (extra_stats.empty()) {
+                spdlog::performance("Fill spectral profile in {:.3f} ms", t.Elapsed().ms());
+                return true;
+            }
+            need_basic = false;
+            progress = 0.0f;
         }
     } // end loader swizzled data
 
-    // Initialize cache results for *all* spectral stats
-    std::map<CARTA::StatsType, std::vector<double>> cache_results;
-    for (const auto& stat : _spectral_stats) {
-        cache_results[stat] = init_spectral;
+    // Only populate the basic cache when a missing basic profile needs casacore.
+    std::vector<CARTA::StatsType> stats_to_calculate;
+    if (need_basic) {
+        std::copy_if(_spectral_stats.begin(), _spectral_stats.end(), std::back_inserter(stats_to_calculate),
+            [&cache_results](CARTA::StatsType type) { return !cache_results.count(type); });
     }
-
-    // Calculate and cache profiles
+    // Robust statistics of computed Stokes must use the derived pixels.
+    if (!Stokes::IsComputed(stokes_index)) {
+        stats_to_calculate.insert(stats_to_calculate.end(), extra_stats.begin(), extra_stats.end());
+        extra_stats.clear();
+    }
     size_t start_z(z_range.from), count(0), end_z(0), profile_start(0);
     int delta_z = INIT_DELTA_Z;        // the increment of z for each step
     int dt_target = TARGET_DELTA_TIME; // the target time elapse for each step, in the unit of milliseconds
     auto t_partial_profile_start = std::chrono::high_resolution_clock::now();
+    std::set<CARTA::StatsType> computed_cache_types;
 
     // Get per-z stats data for spectral profiles
     while (progress < 1.0) {
@@ -1748,10 +1793,11 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         auto get_stokes_profiles_data = [&](ProfilesMap& tmp_partial_profiles, int tmp_stokes_index) {
             casacore::ImageRegion image_region;
             bool per_z(true); // Get per-z stats data for region for all stats (for cache)
+            // The image's own LCRegion serves every image Stokes, and getting it caches it for the loader mask (#1685).
             if (GetImageRegion(region, frame, partial_z_range, tmp_stokes_index, lc_region, image_region)) {
                 StokesSource stokes_source(tmp_stokes_index, partial_z_range);
                 StokesRegion stokes_region(stokes_source, image_region);
-                return frame->GetRegionStats(stokes_region, _spectral_stats, per_z, tmp_partial_profiles);
+                return frame->GetRegionStats(stokes_region, stats_to_calculate, per_z, tmp_partial_profiles);
             }
             return false;
         };
@@ -1763,19 +1809,42 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         };
 
         ProfilesMap partial_profiles;
-        if (Stokes::IsComputed(stokes_index)) { // For computed stokes
-            if (!GetComputedStokesProfiles(partial_profiles, stokes_index, get_profiles_data)) {
+        if (!stats_to_calculate.empty()) {
+            if (Stokes::IsComputed(stokes_index)) { // For computed stokes
+                if (!GetComputedStokesProfiles(partial_profiles, stokes_index, get_profiles_data)) {
+                    return false;
+                }
+            } else { // For regular stokes I, Q, U, or V
+                if (!get_stokes_profiles_data(partial_profiles, stokes_index)) {
+                    return false;
+                }
+            }
+        }
+
+        if (!extra_stats.empty()) {
+            StokesSource computed_source(stokes_index, partial_z_range);
+            auto computed_lc_region =
+                region->GetLCRegion(file_id, frame->CoordinateSystem(computed_source), frame->ImageShape(computed_source), computed_source);
+            casacore::ImageRegion computed_image_region;
+            if (!GetImageRegion(region, frame, partial_z_range, stokes_index, computed_lc_region, computed_image_region)) {
                 return false;
             }
-        } else { // For regular stokes I, Q, U, or V
-            if (!get_stokes_profiles_data(partial_profiles, stokes_index)) {
+            StokesRegion computed_region(computed_source, computed_image_region);
+            ProfilesMap computed_profiles;
+            if (!frame->GetRegionStats(computed_region, extra_stats, true, computed_profiles)) {
                 return false;
+            }
+            for (const auto& [type, values] : computed_profiles) {
+                partial_profiles[type] = values;
             }
         }
 
         // Copy partial profile to results and cache_results (all stats)
         for (const auto& profile : partial_profiles) {
             auto stats_type = profile.first;
+            if (dropped_extra_stats.count(stats_type)) {
+                continue;
+            }
             const std::vector<double>& stats_data = profile.second;
             if (profile_start + stats_data.size() > profile_size) {
                 spdlog::error("Spectral profile has more channels than the range {} to {}", z_range.from, z_range.to);
@@ -1784,7 +1853,11 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             if (results.count(stats_type)) {
                 memcpy(&results[stats_type][profile_start], &stats_data[0], stats_data.size() * sizeof(double));
             }
+            if (!cache_results.count(stats_type)) {
+                cache_results[stats_type] = init_spectral;
+            }
             memcpy(&cache_results[stats_type][profile_start], &stats_data[0], stats_data.size() * sizeof(double));
+            computed_cache_types.insert(stats_type);
         }
 
         start_z += count;
@@ -1820,15 +1893,35 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
             return false;
         }
+        for (auto it = requested_extra_stats.begin(); it != requested_extra_stats.end();) {
+            auto type = *it;
+            if (HasSpectralRequirements(region_id, file_id, coordinate, {type})) {
+                ++it;
+                continue;
+            }
+            // An incomplete profile is not cached.
+            auto drop = [type](std::vector<CARTA::StatsType>& types) {
+                types.erase(std::remove(types.begin(), types.end(), type), types.end());
+            };
+            drop(stats_to_calculate);
+            drop(extra_stats);
+            computed_cache_types.erase(type);
+            cache_results.erase(type);
+            results.erase(type);
+            dropped_extra_stats.insert(type);
+            it = requested_extra_stats.erase(it);
+        }
 
         // send partial result by the callback function
         if (dt_partial_profile > TARGET_PARTIAL_REGION_TIME || progress >= 1.0) {
             t_partial_profile_start = std::chrono::high_resolution_clock::now();
-            partial_results_callback(results, progress);
+            partial_results_callback(results, loader_fraction + (1.0f - loader_fraction) * progress);
             if (progress >= 1.0) {
-                // cache results for all stats types
-                // TODO: cache and load partial profiles
-                _spectral_cache[cache_id] = SpectralCache(cache_results);
+                std::lock_guard<std::mutex> guard(_spectral_mutex);
+                auto& cached_profiles = _spectral_cache[cache_id].profiles;
+                for (auto type : computed_cache_types) {
+                    cached_profiles[type] = std::move(cache_results[type]);
+                }
             }
         }
     }
@@ -1843,13 +1936,20 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
         return false;
     }
 
-    if ((region_id > 0) && (_region_statistics.find(region_id) == _region_statistics.end())) {
+    // Copy the map of pointers: the region or file may be removed during the calculation.
+    std::unordered_map<int, std::shared_ptr<RegionStatistics>> region_statistics_map;
+    {
+        std::lock_guard<std::mutex> analysis_lock(_region_analysis_mutex);
+        region_statistics_map = _region_statistics;
+    }
+
+    if ((region_id > 0) && (region_statistics_map.find(region_id) == region_statistics_map.end())) {
         return false;
     }
 
     bool success(false);
 
-    for (const auto& [stats_region_id, region_statistics] : _region_statistics) {
+    for (const auto& [stats_region_id, region_statistics] : region_statistics_map) {
         if ((region_id > 0) && (stats_region_id != region_id)) {
             continue;
         }
@@ -1860,6 +1960,9 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
         }
 
         auto region = GetRegion(stats_region_id);
+        if (!region) {
+            continue; // region was removed
+        }
 
         for (int stats_file_id : config_file_ids) {
             // Get statistics for specific region id and file id
@@ -1868,6 +1971,12 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
             }
 
             auto frame = _frames.at(stats_file_id);
+            // Closing the file or removing the region waits for the calculation, as for spectral profiles.
+            std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+            std::shared_lock region_lock(region->GetActiveTaskMutex());
+            if (!frame->IsConnected() || !region->IsConnected()) {
+                continue;
+            }
 
             std::vector<CARTA::SetStatsRequirements_StatsConfig> stats_configs;
             if (!region_statistics->GetConfigurations(stats_file_id, stats_configs)) {
@@ -1882,8 +1991,12 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                     continue; // invalid image/computed Stokes
                 }
 
+                // Record the region before its LCRegion, to know whether it changes during the calculation.
+                auto region_state = region->GetRegionState();
+                auto is_region_unchanged = [&region, &region_state] { return region->GetRegionState() == region_state; };
+
                 // Get StokesRegion
-                int z(_frames.at(stats_file_id)->CurrentZ());
+                int z(frame->CurrentZ());
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
                 auto lc_region = region->GetLCRegion(
@@ -1894,7 +2007,8 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 StokesRegion stokes_region(stokes_source, image_region);
                 CARTA::RegionStatsData stats_data_message;
 
-                if (region_statistics->GetRegionStatsData(stats_file_id, frame, stats_config, stokes_region, stats_data_message)) {
+                if (region_statistics->GetRegionStatsData(
+                        stats_file_id, frame, stats_config, stokes_region, stats_data_message, is_region_unchanged)) {
                     cb(stats_data_message);
                     success = true;
                 }

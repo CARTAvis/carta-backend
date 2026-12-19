@@ -1046,9 +1046,14 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             required_stats.push_back(stats_config.stats_types(i));
         }
 
+        auto has_required_stats = [&required_stats](const std::map<CARTA::StatsType, double>& stats_map) {
+            return std::all_of(required_stats.begin(), required_stats.end(),
+                [&stats_map](CARTA::StatsType type) { return stats_map.find(type) != stats_map.end(); });
+        };
+
         // Use loader image stats
         auto& image_stats = _loader->GetImageStats(stokes, z);
-        if (image_stats.full) {
+        if (image_stats.full && has_required_stats(image_stats.basic_stats)) {
             FillStatistics(stats_data, required_stats, image_stats.basic_stats);
             stats_data_callback(stats_data);
             continue;
@@ -1056,11 +1061,22 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
         // Use cached stats
         ChannelKey cache_key(stokes, z);
-        if (_image_stats.count(cache_key)) {
-            auto stats_map = _image_stats[cache_key];
-            FillStatistics(stats_data, required_stats, stats_map);
+        auto cached = _image_stats.find(cache_key);
+        if (cached != _image_stats.end() && has_required_stats(cached->second)) {
+            FillStatistics(stats_data, required_stats, cached->second);
             stats_data_callback(stats_data);
             continue;
+        }
+
+        // Start from the cached and loader statistics, and calculate only the missing ones.
+        std::map<CARTA::StatsType, double> stats_map;
+        if (cached != _image_stats.end()) {
+            stats_map = cached->second;
+        }
+        if (image_stats.full) {
+            for (const auto& [type, value] : image_stats.basic_stats) {
+                stats_map.try_emplace(type, value);
+            }
         }
 
         Timer t;
@@ -1068,9 +1084,11 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
         bool per_z(false);
         std::map<CARTA::StatsType, std::vector<double>> stats_vector_map;
-        if (GetSlicerStats(stokes_slicer, required_stats, per_z, stats_vector_map)) {
+        std::vector<CARTA::StatsType> missing_stats;
+        std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(missing_stats),
+            [&stats_map](CARTA::StatsType type) { return !stats_map.count(type); });
+        if (GetSlicerStats(stokes_slicer, missing_stats, per_z, stats_vector_map)) {
             // convert vector to single value in map
-            std::map<CARTA::StatsType, double> stats_map;
             for (auto& value : stats_vector_map) {
                 stats_map[value.first] = value.second[0];
             }
@@ -1079,8 +1097,8 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
 
-            // cache results
-            _image_stats[cache_key] = stats_map;
+            // cache results, only after a successful calculation
+            _image_stats[cache_key] = std::move(stats_map);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }
