@@ -15,13 +15,14 @@
 #include <imageanalysis/ImageAnalysis/CasaImageBeamSet.h>
 #include <imageanalysis/ImageAnalysis/ImageHistograms.h>
 #include <imageanalysis/ImageAnalysis/ImageMomentsProgress.h>
-#include <imageanalysis/ImageAnalysis/MomentClip.h>
+#include <imageanalysis/ImageAnalysis/MomentCalcBase.h>
 #include <imageanalysis/ImageAnalysis/MomentFit.h>
 #include <imageanalysis/ImageAnalysis/MomentWindow.h>
 #include <imageanalysis/ImageAnalysis/MomentsBase.h>
 #include <imageanalysis/ImageAnalysis/SepImageConvolver.h>
 
 #include "Image2DConvolver.h"
+#include "MomentCalculator.h"
 
 namespace carta {
 

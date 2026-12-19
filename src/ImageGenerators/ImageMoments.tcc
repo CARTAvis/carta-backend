@@ -274,6 +274,10 @@ std::vector<std::shared_ptr<casacore::MaskedLattice<T>>> ImageMoments<T>::create
         // Set moment image units and assign pointer to output moments array Value of goodUnits is the same for each output moment image
         casacore::Unit moment_units;
         good_units = this->_setOutThings(suffix, moment_units, image_units, moment_axis_units, moments_p(i), convertToVelocity_p);
+        if (good_units && (moments_p(i) == casa::MomentsBase<T>::WEIGHTED_DISPERSION_COORDINATE) && !convertToVelocity_p) {
+            // The dispersion is the square root of the variance, so it has the unit of the axis, not its square
+            moment_units.setName(moment_axis_units);
+        }
 
         // Create output image(s). Either casacore::PagedImage or TempImage
         SPIIT output_image;
@@ -345,15 +349,20 @@ std::vector<std::shared_ptr<casacore::MaskedLattice<T>>> ImageMoments<T>::create
     }
 
     // Create appropriate MomentCalculator object
-    shared_ptr<casa::MomentCalcBase<T>> moment_calculator;
+    shared_ptr<casa::MomentCalcBase<T>> casa_calculator;
+    shared_ptr<casacore::LineCollapser<T, T>> moment_calculator;
     if (clip_method || smooth_clip_method) {
-        moment_calculator.reset(new casa::MomentClip<T>(smoothed_image, *this, os_p, output_images.size()));
+        moment_calculator.reset(new MomentCalculator<T>(moments_p, csys, momentAxis_p, _image->shape(), convertToVelocity_p, velocityType_p,
+            selectRange_p, !noInclude_p, !noExclude_p, smoothed_image));
 
     } else if (window_method) {
-        moment_calculator.reset(new casa::MomentWindow<T>(smoothed_image, *this, os_p, output_images.size()));
+        casa_calculator.reset(new casa::MomentWindow<T>(smoothed_image, *this, os_p, output_images.size()));
 
     } else if (fit_method) {
-        moment_calculator.reset(new casa::MomentFit<T>(*this, os_p, output_images.size()));
+        casa_calculator.reset(new casa::MomentFit<T>(*this, os_p, output_images.size()));
+    }
+    if (casa_calculator) {
+        moment_calculator = casa_calculator;
     }
 
     // Iterate optimally through the image, compute the moments, fill the output lattices
@@ -367,8 +376,8 @@ std::vector<std::shared_ptr<casacore::MaskedLattice<T>>> ImageMoments<T>::create
     LineMultiApply(ptr_blocks, *_image, *moment_calculator, momentAxis_p);
 
     if (window_method || fit_method) {
-        if (moment_calculator->nFailedFits() != 0) {
-            spdlog::warn("There were {} failed fits.", moment_calculator->nFailedFits());
+        if (casa_calculator->nFailedFits() != 0) {
+            spdlog::warn("There were {} failed fits.", casa_calculator->nFailedFits());
         }
     }
 
