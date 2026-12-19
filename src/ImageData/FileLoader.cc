@@ -862,8 +862,8 @@ FileInfo::ImageStats& FileLoader::GetImageStats(int current_stokes, int z) {
     return _empty_stats;
 }
 
-bool FileLoader::GetCursorSpectralData(
-    std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex) {
+bool FileLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+    std::mutex& image_mutex, const SpectralReadProgress& progress) {
     // Must be implemented in subclasses
     return false;
 }
@@ -875,7 +875,7 @@ bool FileLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, 
 
 bool FileLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
     const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
-    std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
+    std::map<CARTA::StatsType, std::vector<double>>& results, float& progress, const SpectralReadWanted& still_wanted) {
     // Must be implemented in subclasses
     return false;
 }
@@ -920,6 +920,26 @@ double FileLoader::FluxDensityFactor() {
         }
     });
     return _flux_density_factor;
+}
+
+const std::vector<double>& FileLoader::ChannelFluxDensityFactors(int stokes, std::size_t depth) {
+    std::scoped_lock lock(_channel_flux_density_mutex);
+    auto found = _channel_flux_density_factors.find(stokes);
+    if (found != _channel_flux_density_factors.end()) {
+        return found->second;
+    }
+    auto& factors = _channel_flux_density_factors[stokes];
+    factors.assign(depth, std::numeric_limits<double>::quiet_NaN());
+    try {
+        auto image = GetImage();
+        std::vector<double> ones(depth, 1.0), result;
+        if (image && ComputeFluxDensityFromSum(*image, ones, ones, result, stokes) && result.size() == depth) {
+            factors = result;
+        }
+    } catch (const casacore::AipsError& err) {
+        spdlog::warn("Cannot compute flux density factors: {}", err.getMesg());
+    }
+    return factors;
 }
 
 bool FileLoader::GetStokesTypeIndex(const CARTA::PolarizationType& stokes_type, int& stokes_index) {

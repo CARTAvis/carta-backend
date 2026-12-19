@@ -46,6 +46,7 @@ set(TEST_SOURCES
         TestBlockSmooth.cc
         TestContour.cc
         TestCursorSpatialProfiles.cc
+        TestCursorSpectralRoutes.cc
         TestExprImage.cc
         TestFileInfo.cc
         TestFileList.cc
@@ -65,6 +66,7 @@ set(TEST_SOURCES
         TestRegionImportExport.cc
         TestRegionMatched.cc
         TestRegionSpatialProfiles.cc
+        TestRegionSpectralPace.cc
         TestRegionSpectralProfiles.cc
         TestRegionStats.cc
         TestRestApi.cc
@@ -73,6 +75,7 @@ set(TEST_SOURCES
         TestZarrCasacore.cc
         TestZarrContext.cc
         TestZarrImage.cc
+        TestZarrRegionSpectralProfiles.cc
         TestZarrStores.cc
         Util/TestUtilCasacore.cc
         Util/TestUtilFile.cc

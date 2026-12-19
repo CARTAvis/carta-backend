@@ -10,12 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added carta-zarr dependency and settings for reading Zarr images ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
 * Added Zarr file info and headers to the file browser ([#1609](https://github.com/CARTAvis/carta-backend/issues/1609)).
 * Added loading Zarr images for rendering and analysis ([#1610](https://github.com/CARTAvis/carta-backend/issues/1610)).
+* Added Zarr cursor and region spectral profiles that are sent in parts while they are read ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
 ### Fixed
 * Fixed key clash affecting some cached channel histograms and stats ([#1651](https://github.com/CARTAvis/carta-backend/issues/1651)).
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed velocity range in file info for images whose spectral coordinate uses the optical convention ([#1731](https://github.com/CARTAvis/carta-backend/issues/1731)).
+* Fixed point region spectral profiles of statistics other than Sum, which were the pixel values or missing ([#1611](https://github.com/CARTAvis/carta-backend/issues/1611)).
 
 ### Changed
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
