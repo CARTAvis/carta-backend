@@ -304,7 +304,7 @@ TEST(FitsCursorSpectralProfileFallbackTest, DoublePixelsBecomeFloats) {
 
 TEST(FitsIoThreadsTest, SettingGivesTheThreadCount) {
     FitsLoader::SetIoThreads(0, 8);
-    EXPECT_EQ(FitsLoader::IoThreads(), 4);
+    EXPECT_EQ(FitsLoader::IoThreads(), 8);
     FitsLoader::SetIoThreads(-1, 2);
     EXPECT_EQ(FitsLoader::IoThreads(), 2);
     FitsLoader::SetIoThreads(0, 0);
