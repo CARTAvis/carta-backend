@@ -12,6 +12,12 @@ namespace fs = std::filesystem;
 
 #include "Util/Casacore.h"
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
+#include <casacore/images/Images/SubImage.h>
+#include <casacore/images/Images/TempImage.h>
+#include <casacore/lattices/LRegions/LCBox.h>
+
 #include "CommonTestUtilities.h"
 
 void CreateFile(const fs::path& path, const std::string& content = "") {
@@ -285,4 +291,70 @@ TEST(UtilTest, FolderImageType) {
     // Image folders have folder image type
     EXPECT_EQ(FolderImageType((pwd / "mix/M17_SWex_unit.image").string(), message), CARTA::FileType::CASA);
     EXPECT_EQ(FolderImageType((pwd / "mix/M17_SWex_unit.miriad").string(), message), CARTA::FileType::MIRIAD);
+}
+
+TEST(CasacoreSpectralSystemTest, ParsesFitsAndMeasureNames) {
+    const std::vector<std::pair<std::string, casacore::MFrequency::Types>> systems = {{"TOPOCENT", casacore::MFrequency::TOPO},
+        {"GEOCENTR", casacore::MFrequency::GEO}, {"BARYCENT", casacore::MFrequency::BARY}, {"HELIOCEN", casacore::MFrequency::BARY},
+        {"LSRK", casacore::MFrequency::LSRK}, {"LSRD", casacore::MFrequency::LSRD}, {"GALACTOC", casacore::MFrequency::GALACTO},
+        {"LOCALGRP", casacore::MFrequency::LGROUP}, {"CMBDIPOL", casacore::MFrequency::CMB}, {"SOURCE", casacore::MFrequency::REST},
+        {"TOPO", casacore::MFrequency::TOPO}, {"BARY", casacore::MFrequency::BARY}, {"GEO", casacore::MFrequency::GEO},
+        {"GALACTO", casacore::MFrequency::GALACTO}, {"LGROUP", casacore::MFrequency::LGROUP}, {"CMB", casacore::MFrequency::CMB},
+        {"REST", casacore::MFrequency::REST}, {"barycent", casacore::MFrequency::BARY}};
+    for (const auto& [name, expected] : systems) {
+        SCOPED_TRACE(name);
+        casacore::MFrequency::Types type = casacore::MFrequency::Undefined;
+        EXPECT_TRUE(ParseSpectralSystem(name, type));
+        EXPECT_EQ(type, expected);
+    }
+    casacore::MFrequency::Types type;
+    EXPECT_FALSE(ParseSpectralSystem("", type));
+    EXPECT_FALSE(ParseSpectralSystem("invalid-system", type));
+    EXPECT_FALSE(ParseSpectralSystem("UNDEFINED", type));
+    EXPECT_FALSE(ParseSpectralSystem("BARY-invalid", type));
+}
+
+TEST(CasacoreSpectralSystemTest, NamesSystemsWithFitsNames) {
+    const std::vector<std::pair<casacore::MFrequency::Types, std::string>> systems = {{casacore::MFrequency::TOPO, "TOPOCENT"},
+        {casacore::MFrequency::GEO, "GEOCENTR"}, {casacore::MFrequency::BARY, "BARYCENT"}, {casacore::MFrequency::LSRK, "LSRK"},
+        {casacore::MFrequency::LSRD, "LSRD"}, {casacore::MFrequency::GALACTO, "GALACTOC"}, {casacore::MFrequency::LGROUP, "LOCALGRP"},
+        {casacore::MFrequency::CMB, "CMBDIPOL"}, {casacore::MFrequency::REST, "SOURCE"}, {casacore::MFrequency::Undefined, "Unknown"}};
+    for (const auto& [type, expected] : systems) {
+        SCOPED_TRACE(expected);
+        EXPECT_EQ(GetSpectralSystemName(type), expected);
+    }
+    // HELIOCEN is computed as BARY, so it is named by the system used.
+    casacore::MFrequency::Types type;
+    ASSERT_TRUE(ParseSpectralSystem("HELIOCEN", type));
+    EXPECT_EQ(GetSpectralSystemName(type), "BARYCENT");
+}
+
+TEST(CasacoreSpectralSystemTest, KeepsTabularSpectralAxisOfSubImage) {
+    const std::vector<double> frequencies = {100.000, 100.011, 100.024, 100.039, 100.056, 100.075};
+    casacore::SpectralCoordinate spectral_coordinate(casacore::MFrequency::LSRK,
+        casacore::Quantum<casacore::Vector<double>>(casacore::Vector<double>(frequencies), "GHz"), casacore::Quantity(115.2712018, "GHz"));
+    ASSERT_TRUE(spectral_coordinate.setWorldAxisUnits(casacore::Vector<casacore::String>(1, "GHz")));
+    auto coordinates = casacore::CoordinateUtil::defaultCoords3D();
+    ASSERT_TRUE(coordinates.replaceCoordinate(spectral_coordinate, coordinates.findCoordinate(casacore::Coordinate::SPECTRAL)));
+    const casacore::IPosition shape(3, 2, 2, frequencies.size());
+    casacore::TempImage<float> image(casacore::TiledShape(shape), coordinates);
+
+    const casacore::IPosition blc(3, 0, 0, 2);
+    casacore::SubImage<float> sub_image(image, casacore::LCBox(blc, casacore::IPosition(3, 1, 1, 4), shape));
+    ASSERT_TRUE(FixTabularSpectralSubImage(image, sub_image, blc));
+    const auto& sub_spectral = sub_image.coordinates().spectralCoordinate();
+    EXPECT_EQ(sub_spectral.worldAxisUnits()(0), "GHz");
+    for (int channel = 0; channel < 3; ++channel) {
+        double world;
+        ASSERT_TRUE(sub_spectral.toWorld(world, channel));
+        EXPECT_NEAR(world, frequencies[channel + 2], 1e-9);
+    }
+    EXPECT_NEAR(sub_spectral.restFrequency(), 115.2712018, 1e-9);
+
+    // A linear axis is left as casacore makes it.
+    casacore::TempImage<float> linear_image(casacore::TiledShape(shape), casacore::CoordinateUtil::defaultCoords3D());
+    casacore::SubImage<float> linear_sub_image(linear_image, casacore::LCBox(blc, casacore::IPosition(3, 1, 1, 4), shape));
+    const auto linear_coordinates = linear_sub_image.coordinates();
+    ASSERT_TRUE(FixTabularSpectralSubImage(linear_image, linear_sub_image, blc));
+    EXPECT_TRUE(linear_sub_image.coordinates().near(linear_coordinates));
 }
