@@ -11,10 +11,24 @@
 #include <casacore/casa/Quanta/QMath.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 
+#include <cmath>
+#include <limits>
+
 #define REGION_COLOR "#2EE6D6"
 #define REGION_LINE_WIDTH 2
 
 using namespace carta;
+
+namespace {
+// An angle must be finite and fit in the float rotation of a RegionState
+bool ToRotation(double value, float& rotation) {
+    if (!std::isfinite(value) || std::fabs(value) > std::numeric_limits<float>::max()) {
+        return false;
+    }
+    rotation = static_cast<float>(value);
+    return true;
+}
+} // namespace
 
 std::unordered_map<std::string, std::string> Ds9Importer::_coordinate_frames{{"physical", "image"}, {"image", "image"}, {"b1950", "B1950"},
     {"fk4", "B1950"}, {"j2000", "J2000"}, {"fk5", "J2000"}, {"galactic", "GALACTIC"}, {"ecliptic", "ECLIPTIC"}, {"icrs", "ICRS"},
@@ -68,14 +82,23 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
 
         // Skip lines defined in that coord sys if not ok
         if (ds9_coord_ok) {
-            if (is_combo_region) {
+            // A textbox line is followed by a text line with its style. This line still has the leading # that parsing strips.
+            size_t name_start = line.find_first_not_of("# ");
+            bool is_text = (name_start != std::string::npos) && (line.compare(name_start, 4, "text") == 0) &&
+                           (line.compare(name_start, 7, "textbox") != 0);
+            bool is_textbox_text = is_combo_region && is_text;
+            if (is_textbox_text) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
-                if (text_properties.state.RegionDefined()) {
-                    // A rejected text region has no style to add
+                if (region_properties.state.RegionDefined() && text_properties.state.RegionDefined()) {
+                    // A rejected textbox or text region has no style to add
                     AddTextStyleToProperties(text_properties.style, region_properties);
                 }
             } else {
+                if (is_combo_region && region_properties.state.RegionDefined()) {
+                    // A textbox without its text line
+                    _regions.push_back(region_properties);
+                }
                 region_properties = SetRegion(line);
             }
             is_combo_region = (line.find("textbox") == 0); // parsing line strips leading #
@@ -84,6 +107,11 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
                 _regions.push_back(region_properties);
             }
         }
+    }
+
+    if (is_combo_region && region_properties.state.RegionDefined()) {
+        // A textbox on the last line
+        _regions.push_back(region_properties);
     }
 }
 
@@ -119,6 +147,7 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
 
 RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     bool is_annotation(file_line[0] == '#');
+    size_t errors_size(_errors.size());
 
     // Parse region definition into parameters and properties
     std::vector<std::string> parameters;
@@ -145,10 +174,16 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     if (region_name == "point" || region_name == "text") {
         region_state = ImportPointRegion(parameters, is_annotation);
         if (region_name == "text" && properties.find("textangle") != properties.end()) {
+            const auto& textangle = properties["textangle"];
+            size_t idx(0);
+            double angle(0.0);
             try {
-                region_state.rotation = std::stod(properties["textangle"]);
+                angle = std::stod(textangle, &idx);
             } catch (const std::logic_error& err) { // std::invalid_argument or std::out_of_range
-                _errors.append("text invalid parameter textangle=" + properties["textangle"] + ".\n");
+                idx = 0;
+            }
+            if ((idx == 0) || (idx != textangle.size()) || !ToRotation(angle, region_state.rotation)) {
+                _errors.append("text invalid parameter textangle=" + textangle + ".\n");
                 region_state = RegionState();
             }
         }
@@ -184,8 +219,9 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
         } else {
+            // Add a syntax error only if parsing the region did not add a more specific error
             bool is_annulus = (region_name == "ellipse" || region_name == "box") && parameters.size() > 6;
-            if (!is_annulus) { // error already appended
+            if (!is_annulus && (_errors.size() == errors_size)) {
                 _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
             }
         }
@@ -327,7 +363,11 @@ RegionState Ds9Importer::ImportEllipseRegion(std::vector<std::string>& parameter
         }
 
         // nparam includes region name, param_quantities does not!
-        float rotation = (nparam > 5 ? param_quantities[4].getValue() : 0.0);
+        float rotation(0.0);
+        if ((nparam > 5) && !ToRotation(param_quantities[4].getValue(), rotation)) {
+            _errors.append(region_name + " invalid parameter " + parameters[5] + ", out of range.\n");
+            return region_state;
+        }
         if (control_points[1].x() != control_points[1].y()) {
             // bmaj != bmin: Adjust rotation for ellipse
             rotation -= 90.0;
@@ -396,8 +436,9 @@ RegionState Ds9Importer::ImportRectangleRegion(std::vector<std::string>& paramet
             type = CARTA::RegionType::ANNTEXT;
         }
         float rotation(0.0);
-        if (nparam > 5) {
-            rotation = param_quantities[4].getValue();
+        if ((nparam > 5) && !ToRotation(param_quantities[4].getValue(), rotation)) {
+            _errors.append(region_name + " invalid parameter " + parameters[5] + ", out of range.\n");
+            return region_state;
         }
         region_state = RegionState(_file_id, type, control_points, rotation);
     } else if (nparam > 6) {
@@ -782,14 +823,19 @@ bool Ds9Importer::Ds9ToCasacoreUnit(const std::string& region_name, std::string&
 
     // use stod to find index of unit in string (after numeric value)
     size_t idx;
+    double val(0.0);
     try {
-        double val = stod(parameter, &idx); // string to double
+        val = stod(parameter, &idx); // string to double
     } catch (std::invalid_argument& err) {
         std::string invalid_arg(error_prefix + parameter + ", not a numeric value.\n");
         _errors.append(invalid_arg);
         return valid;
     } catch (std::out_of_range& err) {
         _errors.append(error_prefix + parameter + ", out of range.\n");
+        return valid;
+    }
+    if (!std::isfinite(val)) { // nan or inf
+        _errors.append(error_prefix + parameter + ", not a finite value.\n");
         return valid;
     }
 
