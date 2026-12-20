@@ -211,9 +211,17 @@ void CartaHdf5Image::SetUpImage() {
             // WCSLIB reads the header as records of 80 characters. Leave out longer cards, so that the rest of a long value is
             // not read as another card.
             std::vector<casacore::String> fits_cards;
-            for (const auto& header : _fits_header_strings) {
-                if (header.size() == 80) {
-                    fits_cards.push_back(header);
+            for (std::string card : _fits_header_strings) {
+                // Trailing spaces of a FITS string value are not significant. Remove them, so that a padded value fits.
+                if (card.size() > 80 && card.back() == '\'') {
+                    const size_t value_end = card.find_last_not_of(' ', card.size() - 2);
+                    card.erase(value_end + 1, card.size() - value_end - 2);
+                    if (card.size() < 80) {
+                        card.append(80 - card.size(), ' ');
+                    }
+                }
+                if (card.size() == 80) {
+                    fits_cards.push_back(card);
                 }
             }
             fits_cards.push_back(fmt::format("{:<80}", "END"));

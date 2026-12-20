@@ -154,6 +154,30 @@ static void AddStringAttributes(const fs::path& path, const std::vector<std::pai
     }
 }
 
+// Pads the value of a string attribute of group 0 with spaces to 80 bytes, keeping its type
+static void PadStringAttribute(const fs::path& path, const std::string& name) {
+    hid_t file = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+    hid_t group = (file >= 0) ? H5Gopen2(file, "0", H5P_DEFAULT) : -1;
+    hid_t attribute = (group >= 0) ? H5Aopen(group, name.c_str(), H5P_DEFAULT) : -1;
+    hid_t type = (attribute >= 0) ? H5Aget_type(attribute) : -1;
+    herr_t status(-1);
+    if (type >= 0 && H5Tget_size(type) > 80) {
+        std::vector<char> value(H5Tget_size(type), '\0');
+        if (H5Aread(attribute, type, value.data()) >= 0) {
+            std::fill(value.begin() + strlen(value.data()), value.begin() + 80, ' ');
+            value[80] = '\0';
+            status = H5Awrite(attribute, type, value.data());
+        }
+    }
+    for (auto [id, close] :
+        {std::pair{type, H5Tclose}, std::pair{attribute, H5Aclose}, std::pair{group, H5Gclose}, std::pair{file, H5Fclose}}) {
+        if (id >= 0) {
+            close(id);
+        }
+    }
+    ASSERT_GE(status, 0) << "Cannot pad " << name << " in " << path;
+}
+
 static int AttributesWithoutCreationOrder(const fs::path& path) {
     Hdf5DataReader reader(path);
     return CountAttributesWithoutCreationOrder(reader.GroupId());
@@ -268,4 +292,27 @@ TEST_F(Hdf5ImageTest, LongHeaderCardWithoutAttributeCreationOrder) {
         }
     }
     EXPECT_TRUE(found_object);
+}
+
+TEST_F(Hdf5ImageTest, StringValuesPaddedWithSpaces) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto source_loader = carta::FileLoader::GetLoader(source_path);
+    std::unique_ptr<Frame> source_frame(new Frame(0, source_loader, "0"));
+    ASSERT_TRUE(source_frame->IsValid());
+    const auto unit = source_loader->GetImage()->units().getName();
+    const auto axis_names = source_frame->CoordinateSystem()->worldAxisNames();
+    ASSERT_EQ(unit, "Jy/pixel");
+
+    for (const std::string name : {"BUNIT", "CTYPE1", "CTYPE2"}) {
+        auto copy_path = TestRoot() / "data" / "generated" / fmt::format("noise_10px_10px_padded_{}.hdf5", name);
+        fs::create_directory(copy_path.parent_path());
+        fs::copy_file(source_path, copy_path, fs::copy_options::overwrite_existing);
+        PadStringAttribute(copy_path, name);
+
+        auto loader = carta::FileLoader::GetLoader(copy_path);
+        std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+        ASSERT_TRUE(frame->IsValid()) << name;
+        EXPECT_EQ(loader->GetImage()->units().getName(), unit) << name;
+        EXPECT_TRUE(allEQ(frame->CoordinateSystem()->worldAxisNames(), axis_names)) << name;
+    }
 }
