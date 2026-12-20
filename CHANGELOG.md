@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
 * Read cursor and region spectral profiles of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel. The fits_io setting sets the most threads that read at once, and each file tunes its threads below that ([#1728](https://github.com/CARTAvis/carta-backend/pull/1728)).
+* Read planes of uncompressed 32-bit or 64-bit float FITS images directly from the file, in parallel, which loads a large image several times faster ([#1793](https://github.com/CARTAvis/carta-backend/pull/1793)).
 * Updated the code format check from clang-format 14 to clang-format 23.1.2 ([#1462](https://github.com/CARTAvis/carta-backend/issues/1462)).
 
 ## [6.0.1]
