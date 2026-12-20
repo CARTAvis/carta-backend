@@ -667,6 +667,13 @@ void Session::DeleteFrame(int file_id) {
     if (_region_handler) {
         _region_handler->RemoveFrame(file_id);
     }
+
+    std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
+    if (file_id == ALL_FILES) {
+        _channel_map_contour_files.clear();
+    } else {
+        _channel_map_contour_files.erase(file_id);
+    }
 }
 
 bool Session::OnAddRequiredTiles(
@@ -1158,12 +1165,26 @@ void Session::OnSetContourParameters(const CARTA::SetContourParameters& message,
                 if (!valid_channel || !valid_stokes) {
                     status = CARTA::ChannelMapFlowControl::REJECTED;
                     status_message = fmt::format("Channel {} or Stokes {} is invalid in image", channel, stokes);
-                } else if (!SendContourData(file_id, true, channel, stokes, request_id)) {
-                    status = CARTA::ChannelMapFlowControl::REJECTED;
-                    status_message = fmt::format("Failed to generate contours for channel {} and Stokes {}", channel, stokes);
+                } else {
+                    {
+                        std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
+                        _channel_map_contour_files.insert(file_id);
+                    }
+                    if (!SendContourData(file_id, true, channel, stokes, request_id)) {
+                        status = CARTA::ChannelMapFlowControl::REJECTED;
+                        status_message = fmt::format("Failed to generate contours for channel {} and Stokes {}", channel, stokes);
+                    }
                 }
-            } else if (settings_changed || request_id) {
-                SendContourData(file_id);
+            } else {
+                // Unchanged settings need the contours again only when the last ones sent were for the channel map
+                bool after_channel_map(false);
+                {
+                    std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
+                    after_channel_map = _channel_map_contour_files.erase(file_id) > 0;
+                }
+                if (settings_changed || after_channel_map) {
+                    SendContourData(file_id);
+                }
             }
         }
     } else if (channel_map_request) {

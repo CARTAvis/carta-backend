@@ -209,7 +209,7 @@ TEST_F(SessionChannelMapTest, SendsCorrelatedContoursOneChannelAtATime) {
     EXPECT_EQ(session.CurrentChannel(), 0);
 }
 
-TEST_F(SessionChannelMapTest, ReappliesUnchangedContoursAfterLeavingChannelMap) {
+TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {
     ChannelMapTestSession session;
     auto request = ContourRequest(0);
     request.clear_channel();
@@ -220,8 +220,31 @@ TEST_F(SessionChannelMapTest, ReappliesUnchangedContoursAfterLeavingChannelMap) 
 
     session.OnSetContourParameters(request, false, 42);
     auto events = session.TakeContourEvents();
-    EXPECT_FALSE(events.data.empty());
+    EXPECT_TRUE(events.data.empty());
     EXPECT_TRUE(events.flow_control.empty());
+}
+
+TEST_F(SessionChannelMapTest, ReappliesUnchangedContoursAfterLeavingChannelMap) {
+    ChannelMapTestSession session;
+    auto request = ContourRequest(0);
+    request.clear_channel();
+    request.clear_stokes();
+
+    session.OnSetContourParameters(request, false, 41);
+    ASSERT_FALSE(session.TakeContourEvents().data.empty());
+
+    session.OnSetContourParameters(ContourRequest(1), false, 42);
+    ASSERT_FALSE(session.TakeContourEvents().data.empty());
+
+    session.OnSetContourParameters(request, false, 43);
+    auto events = session.TakeContourEvents();
+    EXPECT_FALSE(events.data.empty());
+    EXPECT_TRUE(std::all_of(events.data.begin(), events.data.end(),
+        [](const auto& event) { return event.first.request_id == 0 && event.second.channel() == 0; }));
+    EXPECT_TRUE(events.flow_control.empty());
+
+    session.OnSetContourParameters(request, false, 44);
+    EXPECT_TRUE(session.TakeContourEvents().data.empty());
 }
 
 TEST_F(SessionChannelMapTest, RejectsInvalidChannelDataRequests) {

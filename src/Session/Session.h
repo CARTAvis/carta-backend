@@ -17,6 +17,7 @@
 #include <optional>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -316,6 +317,10 @@ protected:
     // Manage image channels. Key is file_id.
     std::unordered_map<int, std::mutex> _image_channel_mutexes;
     std::unordered_map<int, bool> _image_channel_task_active;
+
+    // Files whose contours were last sent for channel map channels, so that their current channel needs its contours again
+    std::unordered_set<int> _channel_map_contour_files;
+    std::mutex _channel_map_contour_mutex;
 
     // Cube histogram progress: 0.0 to 1.0 (complete)
     float _histogram_progress;
