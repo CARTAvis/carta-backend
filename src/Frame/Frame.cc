@@ -248,7 +248,7 @@ bool Frame::IsConnected() {
 // ********************************************************************
 // Image parameters: view, z/stokes, slicers for data cache
 
-bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
+bool Frame::ValidateImageChannels(int new_z, int new_stokes, std::string& message) {
     if (!_valid) {
         message = "No file loaded";
         return false;
@@ -262,6 +262,14 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     int stokes_index;
     if (Stokes::IsComputed(new_stokes) && !GetStokesTypeIndex(Stokes::Name(Stokes::Get(new_stokes)), stokes_index)) {
         message = fmt::format("Stokes {} cannot be computed from this image", new_stokes);
+        return false;
+    }
+
+    return true;
+}
+
+bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
+    if (!ValidateImageChannels(new_z, new_stokes, message)) {
         return false;
     }
 

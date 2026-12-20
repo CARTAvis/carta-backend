@@ -131,6 +131,7 @@ public:
         return _required_animation_tiles;
     };
 
+    bool ValidateImageChannels(int new_z, int new_stokes, std::string& message);
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
     bool SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message);
 

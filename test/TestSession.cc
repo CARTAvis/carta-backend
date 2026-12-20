@@ -300,6 +300,15 @@ TEST_F(SessionChannelMapTest, RejectsInvalidChannelMapRequests) {
     EXPECT_FALSE(events.front().second.message().empty());
 }
 
+TEST_F(SessionChannelMapTest, RejectsUnavailableComputedStokesBeforeSendingTiles) {
+    ChannelMapTestSession session;
+    auto result = session.OnSetImageChannels(ChannelRequest(1, true, CARTA::Plinear));
+    EXPECT_EQ(result.status, CARTA::ChannelMapFlowControl::REJECTED);
+    auto headers = session.TakeOutgoingEventHeaders();
+    ASSERT_EQ(headers.size(), 1);
+    EXPECT_EQ(headers.front().GetType(), CARTA::EventType::ERROR_DATA);
+}
+
 TEST_F(SessionChannelMapTest, RejectsRequestsForMissingFiles) {
     ChannelMapTestSession session;
     auto request = ChannelRequest(1, true);
