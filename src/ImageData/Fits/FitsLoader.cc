@@ -377,6 +377,71 @@ bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step,
     return ok;
 }
 
+bool FitsLoader::ReadSlice(float* data, const casacore::Slicer& slicer) {
+    std::shared_lock lock(_pixel_mutex);
+    const int ndim = _image_shape.size();
+    if ((_pixel_fd < 0) || (_axes.x != 0) || (_axes.y != 1) || (slicer.ndim() != ndim) || !PixelFileUnchanged()) {
+        return false;
+    }
+
+    // One box of one plane, without steps
+    const auto start = slicer.start();
+    const auto length = slicer.length();
+    off_t first_pixel(0), axis_step(1);
+    for (int axis = 0; axis < ndim; ++axis) {
+        if ((slicer.stride()(axis) != 1) || ((axis > 1) && (length(axis) != 1)) || (start(axis) < 0) ||
+            (start(axis) + length(axis) > _image_shape(axis))) {
+            return false;
+        }
+        first_pixel += axis_step * start(axis);
+        axis_step *= _image_shape(axis);
+    }
+
+    // Each block is about 1 MiB of rows. Rows of the whole width are one read.
+    const size_t width = length(0), height = length(1), image_width = _image_shape(0);
+    const int pixel_bytes = _pixel_bytes;
+    const size_t row_bytes = width * pixel_bytes;
+    const size_t block_rows = std::max<size_t>(1, (size_t(1) << 20) / row_bytes);
+    const size_t blocks = (height + block_rows - 1) / block_rows;
+    const int threads = (int)std::min<size_t>(IoThreads(), blocks);
+    bool ok(true);
+#pragma omp parallel num_threads(threads) reduction(&& : ok) if (threads > 1)
+    {
+        std::vector<unsigned char> bytes(block_rows * row_bytes);
+#pragma omp for schedule(dynamic)
+        for (size_t block = 0; block < blocks; ++block) {
+            const size_t first_row = block * block_rows;
+            const size_t rows = std::min(block_rows, height - first_row);
+            const off_t offset = _pixel_offset + (first_pixel + (off_t)(first_row * image_width)) * pixel_bytes;
+            bool read(true);
+            if (width == image_width) {
+                read = ReadFully(_pixel_fd, bytes.data(), rows * row_bytes, offset);
+            } else {
+                for (size_t row = 0; read && (row < rows); ++row) {
+                    read =
+                        ReadFully(_pixel_fd, bytes.data() + row * row_bytes, row_bytes, offset + (off_t)(row * image_width * pixel_bytes));
+                }
+            }
+            if (!read) {
+                ok = false;
+                continue;
+            }
+            float* values = data + first_row * width;
+            const size_t count = rows * width;
+            if (pixel_bytes == 8) {
+                for (size_t i = 0; i < count; ++i) {
+                    values[i] = FilePixel<8>(bytes.data() + i * 8);
+                }
+            } else {
+                for (size_t i = 0; i < count; ++i) {
+                    values[i] = FilePixel<4>(bytes.data() + i * 4);
+                }
+            }
+        }
+    }
+    return ok;
+}
+
 bool FitsLoader::PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step) {
     if ((_axes.x != 0) || (_axes.y != 1) || (_axes.z < 0) || ((_axes.stokes < 0) && (stokes != 0))) {
         return false;
