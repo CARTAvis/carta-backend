@@ -608,6 +608,12 @@ INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportTextboxTest,
         std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5,5) text={a} color=blue\n# text(6,6) text={b} color=green",
             std::vector<std::string>{"blue:a", "green:b"}),
         std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5.0,5.00) text={a} color=blue", std::vector<std::string>{"blue:a"}),
+        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(5.0i,5.0i) text={a} color=blue", std::vector<std::string>{"blue:a"}),
+        std::make_tuple("# textbox(5d,5d,4,2,0) color=red\n# text(5.00d,5.00d) text={a} color=blue", std::vector<std::string>{"blue:a"}),
+        std::make_tuple(
+            "# textbox(0:0:5,0:0:5,4,2,0) color=red\n# text(0:0:5.0,0:0:5.0) text={a} color=blue", std::vector<std::string>{"blue:a"}),
+        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(8i,8i) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
+        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(5d,5d) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
         std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(8,8) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
         std::make_tuple("# textbox(5,5,1e999,2,0) color=red\n# text(8,8) text={b} color=blue\ncircle(3,3,1) color=green",
             std::vector<std::string>{"blue:b", "green"})));

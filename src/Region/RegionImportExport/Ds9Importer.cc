@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <limits>
 
 #define REGION_COLOR "#2EE6D6"
@@ -131,26 +132,40 @@ bool Ds9Importer::HaveSameCenter(std::string textbox_line, std::string text_line
     }
 
     for (size_t i = 1; i < 3; ++i) {
-        // Compare numbers by value, and anything else, such as sexagesimal, as written
-        const std::string& a(textbox_parameters[i]);
-        const std::string& b(text_parameters[i]);
-        try {
-            size_t a_end, b_end;
-            double a_value = std::stod(a, &a_end);
-            double b_value = std::stod(b, &b_end);
-            if (a_end == a.size() && b_end == b.size()) {
-                if (a_value != b_value) {
-                    return false;
-                }
-                continue;
-            }
-        } catch (const std::logic_error&) { // std::invalid_argument or std::out_of_range
-        }
-        if (a != b) {
+        if (!IsSameCoordinate(textbox_parameters[i], text_parameters[i])) {
             return false;
         }
     }
     return true;
+}
+
+bool Ds9Importer::IsSameCoordinate(const std::string& a, const std::string& b) {
+    if (a == b) {
+        return true;
+    }
+
+    // Sexagesimal formats, as Ds9ToCasacoreUnit accepts them: the same format and the same three numbers
+    for (const char* format : {"%lf:%lf:%lf%n", "%lfh%lfm%lfs%n", "%lfd%lfm%lfs%n"}) {
+        double a_values[3], b_values[3];
+        int a_end(0), b_end(0);
+        bool a_matches = (std::sscanf(a.c_str(), format, &a_values[0], &a_values[1], &a_values[2], &a_end) == 3) &&
+                         (static_cast<size_t>(a_end) == a.size());
+        bool b_matches = (std::sscanf(b.c_str(), format, &b_values[0], &b_values[1], &b_values[2], &b_end) == 3) &&
+                         (static_cast<size_t>(b_end) == b.size());
+        if (a_matches || b_matches) {
+            return a_matches && b_matches && std::equal(a_values, a_values + 3, b_values);
+        }
+    }
+
+    // A number with the same unit after it, or with no unit
+    try {
+        size_t a_end, b_end;
+        double a_value = std::stod(a, &a_end);
+        double b_value = std::stod(b, &b_end);
+        return (a_value == b_value) && (a.substr(a_end) == b.substr(b_end));
+    } catch (const std::logic_error&) { // std::invalid_argument or std::out_of_range
+        return false;
+    }
 }
 
 // Coordinate system handlers

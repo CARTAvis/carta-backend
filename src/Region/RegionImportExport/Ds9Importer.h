@@ -38,6 +38,7 @@ private:
      * @param text_line Text line of region file
      */
     bool HaveSameCenter(std::string textbox_line, std::string text_line);
+    bool IsSameCoordinate(const std::string& a, const std::string& b);
 
     /**
      * @brief Check if region file line is a DS9 coordinate.
