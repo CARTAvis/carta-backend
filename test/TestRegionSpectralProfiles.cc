@@ -868,6 +868,84 @@ TEST_F(RegionSpectralProfileTest, FitsRegionSigmaWithAFarFirstPixel) {
     ExpectRelativelyNear(profile[CARTA::StatsType::Sigma][0], (double)std::sqrt(sum_sq_dev / (pixels.size() - 1)), 1e-12, "Sigma");
 }
 
+// A FITS image with a beam for each channel and each stokes, in the BEAMS table that casacore writes
+TEST_F(RegionSpectralProfileTest, FitsRegionFluxDensityWithABeamPerStokes) {
+    const int width(8), height(8), depth(3), num_stokes(2);
+    auto path = TestRoot() / "data" / "generated" / "beam_per_stokes.fits";
+    fs::create_directory(path.parent_path());
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[4] = {width, height, depth, num_stokes};
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 4, naxes, &status);
+    std::vector<float> pixels((size_t)width * height * depth * num_stokes);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = 1.0f + (float)(i % 37);
+    }
+    fits_write_img(fptr, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    const std::vector<std::tuple<std::string, std::string, double>> cards = {{"CTYPE1", "RA---SIN", 0}, {"CTYPE2", "DEC--SIN", 0},
+        {"CTYPE3", "FREQ", 0}, {"CTYPE4", "STOKES", 0}, {"CUNIT1", "deg", 0}, {"CUNIT2", "deg", 0}, {"CUNIT3", "Hz", 0},
+        {"BUNIT", "Jy/beam", 0}, {"CDELT1", "", -1.0 / 3600}, {"CDELT2", "", 1.0 / 3600}, {"CDELT3", "", 1e6}, {"CDELT4", "", 1},
+        {"CRVAL3", "", 1e9}, {"CRVAL4", "", 1}, {"CRPIX1", "", 4}, {"CRPIX2", "", 4}, {"CRPIX3", "", 1}, {"CRPIX4", "", 1}};
+    for (const auto& [key, text, number] : cards) {
+        if (!text.empty()) {
+            fits_update_key(fptr, TSTRING, key.c_str(), (void*)text.c_str(), nullptr, &status);
+        } else {
+            double value = number;
+            fits_update_key(fptr, TDOUBLE, key.c_str(), &value, nullptr, &status);
+        }
+    }
+    int casa_multiple_beams(1);
+    fits_update_key(fptr, TLOGICAL, "CASAMBM", &casa_multiple_beams, nullptr, &status);
+    char* names[] = {(char*)"BMAJ", (char*)"BMIN", (char*)"BPA", (char*)"CHAN", (char*)"POL"};
+    char* forms[] = {(char*)"1E", (char*)"1E", (char*)"1E", (char*)"1J", (char*)"1J"};
+    char* units[] = {(char*)"arcsec", (char*)"arcsec", (char*)"deg", (char*)"", (char*)""};
+    fits_create_tbl(fptr, BINARY_TBL, 0, 5, names, forms, units, "BEAMS", &status);
+    int nchan(depth), npol(num_stokes);
+    fits_update_key(fptr, TINT, "NCHAN", &nchan, nullptr, &status);
+    fits_update_key(fptr, TINT, "NPOL", &npol, nullptr, &status);
+    // The major axis grows with the channel, and the second stokes has twice the first's
+    for (int pol = 0, row = 1; pol < num_stokes; ++pol) {
+        for (int chan = 0; chan < depth; ++chan, ++row) {
+            float major = (3.0f + chan) * (1 + pol), minor = 2.0f, angle = 0.0f;
+            fits_write_col(fptr, TFLOAT, 1, row, 1, 1, &major, &status);
+            fits_write_col(fptr, TFLOAT, 2, row, 1, 1, &minor, &status);
+            fits_write_col(fptr, TFLOAT, 3, row, 1, 1, &angle, &status);
+            fits_write_col(fptr, TINT, 4, row, 1, 1, &chan, &status);
+            fits_write_col(fptr, TINT, 5, row, 1, 1, &pol, &status);
+        }
+    }
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    auto loader = carta::FileLoader::GetLoader(path);
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    ASSERT_EQ(loader->GetImage()->imageInfo().getBeamSet().nstokes(), num_stokes);
+    ASSERT_TRUE(frame->UseLoaderSpectralData(casacore::IPosition(2, 4, 4)));
+
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 4, 3), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::mutex image_mutex;
+    for (int stokes = 0; stokes < num_stokes; ++stokes) {
+        std::map<CARTA::StatsType, std::vector<double>> profile;
+        float progress = 0.0;
+        ASSERT_TRUE(loader->GetRegionSpectralData(
+            stokes, AxisRange(0, depth - 1), stokes, lattice, casacore::IPosition(2, 2, 3), image_mutex, profile, progress, {}));
+        ASSERT_EQ(progress, 1.0f);
+        for (int z = 0; z < depth; ++z) {
+            // Jy/beam to Jy: the sum over the beam area in pixels of 1 arcsec^2
+            const double beam_pixels = M_PI / (4 * std::log(2.0)) * (3.0 + z) * (1 + stokes) * 2.0;
+            const auto where = fmt::format("stokes {} channel {}", stokes, z);
+            ExpectRelativelyNear(profile[CARTA::StatsType::FluxDensity][z], profile[CARTA::StatsType::Sum][z] / beam_pixels, 1e-6, where);
+        }
+    }
+}
+
 // The loader sums 64-bit pixels as floats, as casacore does. 1 + 2^-26 is not a float, and becomes 1.
 TEST_F(RegionSpectralProfileTest, FitsRegionSumsDoublePixelsAsFloats) {
     auto path = TestRoot() / "data" / "generated" / "double_region.fits";
