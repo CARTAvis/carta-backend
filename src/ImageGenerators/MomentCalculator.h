@@ -9,6 +9,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <casacore/coordinates/Coordinates/CoordinateSystem.h>
@@ -60,12 +61,13 @@ private:
 
     private:
         const casacore::Array<V>& _array;
-        bool _delete;
+        bool _delete = false;
         const V* _data;
     };
 
     // Coordinate of a pixel on the moment axis, at the position set in _pixel. casa converts the weighted coordinates with the
-    // requested velocity type, and the coordinates of the maximum, minimum and median with the image's own spectral coordinate.
+    // requested velocity type, and the coordinates of the maximum, minimum and median with the image's own velocity type. Both
+    // are in km/s.
     double Coordinate(double pixel, bool weighted);
     bool Requested(int moment) const;
 
@@ -73,9 +75,10 @@ private:
     casacore::CoordinateSystem _csys;
     casacore::uInt _moment_axis;
     casacore::Int _world_moment_axis;
+    casacore::Int _moment_coordinate_index; // index in _csys of the coordinate of the moment axis
     bool _convert_to_velocity;
     casacore::SpectralCoordinate _velocity_coordinate; // in km/s with the requested velocity type
-    casacore::SpectralCoordinate _image_spectral;      // as the image has it
+    casacore::SpectralCoordinate _image_spectral;      // in km/s with the image's own velocity type
     bool _separable;
     std::vector<double> _channel_coordinates; // of each channel, if the coordinate does not depend on the position
     double _channel_width;                    // in the unit of the moment axis, or in km/s if it is converted to velocity
@@ -96,6 +99,8 @@ private:
     // Buffers reused for each profile
     casacore::Vector<casacore::Double> _pixel;
     casacore::Vector<casacore::Double> _world;
+    casacore::Vector<casacore::Double> _axis_pixel; // of the moment axis alone, if it is separable
+    casacore::Vector<casacore::Double> _axis_world;
     std::vector<T> _values;
     std::vector<casacore::uInt> _channels;
     std::array<T, IM::NMOMENTS> _results;

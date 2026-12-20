@@ -13,6 +13,7 @@
 #include <casacore/coordinates/Coordinates/TabularCoordinate.h>
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/TempImage.h>
+#include <casacore/lattices/Lattices/ArrayLattice.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
 
 #include "CommonTestUtilities.h"
@@ -247,11 +248,12 @@ class MomentValueTest : public ::testing::Test {
 public:
     // A cube of one pixel with a frequency axis: n channels of width cdelt Hz from crval Hz
     static std::shared_ptr<casacore::TempImage<float>> MakeCube(const std::vector<float>& spectrum, double crval, double cdelt,
-        double rest_frequency = 0, casacore::MDoppler::Types doppler = casacore::MDoppler::RADIO) {
+        double rest_frequency = 0, casacore::MDoppler::Types doppler = casacore::MDoppler::RADIO,
+        const std::string& velocity_unit = "km/s") {
         casacore::CoordinateSystem csys;
         casacore::CoordinateUtil::addDirAxes(csys);
         casacore::SpectralCoordinate spectral(casacore::MFrequency::LSRK, crval, cdelt, 0.0, rest_frequency);
-        spectral.setVelocity("km/s", doppler);
+        spectral.setVelocity(velocity_unit, doppler);
         csys.addCoordinate(spectral);
         casacore::IPosition shape(3, 1, 1, spectrum.size());
         auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), csys);
@@ -451,4 +453,56 @@ TEST_F(MomentValueTest, CoordinatesOfMaximumAndMinimumKeepTheImageVelocityType) 
         auto carta = GetMoment(image, moment);
         EXPECT_FLOAT_EQ(carta.value, casa_result->getAt(casacore::IPosition(3, 0))) << "moment " << moment;
     }
+}
+
+TEST_F(MomentValueTest, CoordinatesOfAnImageInMetersPerSecondAreInKilometersPerSecond) {
+    // The image's velocity unit sets only how its own velocities are shown, not the unit of the moments
+    double rest_frequency(1e9);
+    std::vector<float> spectrum = {1, 5, 2, 0.5, 3};
+    auto in_km = MakeCube(spectrum, 0.99e9, 1e6, rest_frequency, casacore::MDoppler::RADIO, "km/s");
+    auto in_m = MakeCube(spectrum, 0.99e9, 1e6, rest_frequency, casacore::MDoppler::RADIO, "m/s");
+    for (int moment : {IM::MAXIMUM_COORDINATE, IM::MINIMUM_COORDINATE, IM::MEDIAN_COORDINATE, IM::WEIGHTED_MEAN_COORDINATE}) {
+        auto expected = GetMoment(in_km, moment, {0.1, 10});
+        auto actual = GetMoment(in_m, moment, {0.1, 10});
+        EXPECT_FLOAT_EQ(actual.value, expected.value) << "moment " << moment;
+        EXPECT_EQ(actual.unit.getName(), "km/s") << "moment " << moment;
+    }
+}
+
+TEST_F(MomentValueTest, MaximumAndMinimumOfValuesBeyond1e30) {
+    // casa starts the minimum at 1e30 and the maximum at -1e30, and kept them for values beyond
+    auto image = MakeCube({2e30f, 3e30f, 4e30f}, 1e9, 1e6);
+    EXPECT_FLOAT_EQ(GetMoment(image, IM::MINIMUM).value, 2e30f);
+    EXPECT_NEAR(GetMoment(image, IM::MINIMUM_COORDINATE).value, 1e9, 128);
+    image = MakeCube({-4e30f, -3e30f, -2e30f}, 1e9, 1e6);
+    EXPECT_FLOAT_EQ(GetMoment(image, IM::MAXIMUM).value, -2e30f);
+    EXPECT_NEAR(GetMoment(image, IM::MAXIMUM_COORDINATE).value, 1e9 + 2e6, 128);
+}
+
+TEST_F(MomentValueTest, MedianCoordinateAlongAReversedVelocityAxisSkipsMaskedChannels) {
+    // Channel 1 is masked and adds nothing, as in {1, 0, 3}: half of 4 is a third of the way into channel 2, at pixel 1.5 + 1 / 3.
+    // Radio velocity is linear in frequency, so the velocity is that of the frequency at that pixel.
+    double rest_frequency(1e9), cdelt(-1e6);
+    auto image = MakeCube({1, 5, 3}, rest_frequency, cdelt, rest_frequency);
+    casacore::ArrayLattice<casacore::Bool> mask(image->shape());
+    mask.set(true);
+    mask.putAt(false, casacore::IPosition(3, 0, 0, 1));
+    image->attachMask(mask);
+    auto moment = GetMoment(image, IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_TRUE(moment.mask);
+    double pixel = 1.5 + 1.0 / 3;
+    EXPECT_NEAR(moment.value, -casacore::C::c / 1000 * pixel * cdelt / rest_frequency, 1e-3);
+    EXPECT_EQ(moment.unit.getName(), "km/s");
+}
+
+TEST_F(MomentValueTest, MedianCoordinateStaysInTheChannelWhereRoundingReachesHalf) {
+    // In double precision 1 + small rounds up to 1 + 2^-52, which is half of the total 2 + 2^-51, although small is only 0.72 of
+    // 2^-52. The interpolation would then go 1.39 of the way through channel 1.
+    float small = 1.6e-16f;
+    float step = std::ldexp(1.0f, -52);
+    auto image = MakeCube({1, small, step, 1}, 1e9, 1e6);
+    auto moment = GetMoment(image, IM::MEDIAN_COORDINATE, {}, {1e-30f, 1e-29f});
+    EXPECT_TRUE(moment.mask);
+    EXPECT_GE(moment.value, 1e9 + 0.5e6 - 128);
+    EXPECT_LE(moment.value, 1e9 + 1.5e6 + 128);
 }

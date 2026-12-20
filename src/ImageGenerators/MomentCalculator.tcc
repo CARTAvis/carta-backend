@@ -31,7 +31,9 @@ MomentCalculator<T>::MomentCalculator(const casacore::Vector<casacore::Int>& mom
       _do_exclude(do_exclude),
       _selection_lattice(selection_lattice),
       _pixel(csys.referencePixel()),
-      _world(csys.nWorldAxes()) {
+      _world(csys.nWorldAxes()),
+      _axis_pixel(1),
+      _axis_world(1) {
     _range[0] = range.size() > 0 ? range[0] : T(0);
     _range[1] = range.size() > 1 ? range[1] : T(0);
 
@@ -43,14 +45,16 @@ MomentCalculator<T>::MomentCalculator(const casacore::Vector<casacore::Int>& mom
     _abs_deviation = Requested(IM::ABS_MEAN_DEVIATION);
     _keep_values = _median || _median_coordinate || _abs_deviation;
 
-    casacore::Int coordinate, axis_in_coordinate;
-    _csys.findPixelAxis(coordinate, axis_in_coordinate, _moment_axis);
-    const auto& moment_coordinate = _csys.coordinate(coordinate);
+    casacore::Int axis_in_coordinate;
+    _csys.findPixelAxis(_moment_coordinate_index, axis_in_coordinate, _moment_axis);
+    const auto& moment_coordinate = _csys.coordinate(_moment_coordinate_index);
     _separable = (moment_coordinate.nPixelAxes() == 1) && (moment_coordinate.nWorldAxes() == 1);
 
     if (_convert_to_velocity) {
-        _image_spectral = _csys.spectralCoordinate(coordinate);
+        _image_spectral = _csys.spectralCoordinate(_moment_coordinate_index);
         _velocity_coordinate = _image_spectral;
+        // casa keeps the image's velocity unit here, so an image in m/s gave coordinates 1000 times too large in km/s
+        _image_spectral.setVelocity("km/s", _image_spectral.velocityDoppler());
         _velocity_coordinate.setVelocity("km/s", velocity_type);
         // Width of the reference channel in velocity
         casacore::Quantum<casacore::Double> velocity0, velocity1;
@@ -59,7 +63,7 @@ MomentCalculator<T>::MomentCalculator(const casacore::Vector<casacore::Int>& mom
         _velocity_coordinate.pixelToVelocity(velocity1, reference_pixel + 0.5);
         _channel_width = std::abs(velocity1.getValue() - velocity0.getValue());
     } else {
-        _channel_width = std::abs(moment_coordinate.increment()[axis_in_coordinate]);
+        _channel_width = std::abs(_csys.increment()[_world_moment_axis]);
     }
 
     if (_separable && _weighted_coordinates) {
@@ -88,9 +92,17 @@ void MomentCalculator<T>::process(
 
 template <class T>
 double MomentCalculator<T>::Coordinate(double pixel, bool weighted) {
-    _pixel[_moment_axis] = pixel;
-    _csys.toWorld(_world, _pixel);
-    double coordinate = _world[_world_moment_axis];
+    double coordinate;
+    if (_separable) {
+        // Only the coordinate of the moment axis, not the others such as the direction coordinate
+        _axis_pixel[0] = pixel;
+        _csys.coordinate(_moment_coordinate_index).toWorld(_axis_world, _axis_pixel);
+        coordinate = _axis_world[0];
+    } else {
+        _pixel[_moment_axis] = pixel;
+        _csys.toWorld(_world, _pixel);
+        coordinate = _world[_world_moment_axis];
+    }
     if (_convert_to_velocity) {
         // Not the frequencyToVelocity overload for a double, which uses a static variable
         casacore::Quantum<casacore::Double> velocity;
@@ -106,21 +118,21 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
     // Contiguous copies of strided profiles, as casa reads them, freed on return or on an exception
     Storage<T> value_storage(profile);
     const T* values = value_storage.data();
-    std::unique_ptr<Storage<casacore::Bool>> mask_storage;
+    std::optional<Storage<casacore::Bool>> mask_storage;
     if (!profile_mask.empty()) {
-        mask_storage.reset(new Storage<casacore::Bool>(profile_mask));
+        mask_storage.emplace(profile_mask);
     }
     const casacore::Bool* mask = mask_storage ? mask_storage->data() : nullptr;
 
     // The range selects pixels by the values of the selection lattice if there is one
     casacore::Array<T> selection;
-    std::unique_ptr<Storage<T>> selection_storage;
+    std::optional<Storage<T>> selection_storage;
     const T* select = values;
     if (_selection_lattice && (_do_include || _do_exclude)) {
         casacore::IPosition slice_shape(position.size(), 1);
         slice_shape[_moment_axis] = profile.size();
         _selection_lattice->getSlice(selection, position, slice_shape, true);
-        selection_storage.reset(new Storage<T>(selection));
+        selection_storage.emplace(selection);
         select = selection_storage->data();
     }
 
@@ -141,8 +153,8 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
     // zeros far from the line
     double first_coordinate(0), sum_offset(0), sum_offset_sq(0);
     bool has_first_coordinate(false);
-    T min_value(1.0e30), max_value(-1.0e30);
-    casacore::Int min_channel(-1), max_channel(-1);
+    T min_value(0), max_value(0);
+    casacore::uInt min_channel(0), max_channel(0);
     for (casacore::uInt i = 0; i < profile.size(); ++i) {
         if (mask && !mask[i]) {
             continue;
@@ -159,11 +171,11 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
         sum += value;
         sum_sq += value * value;
         n_nonzero += (value != 0);
-        if (datum < min_value) {
+        if ((n_points == 1) || (datum < min_value)) {
             min_value = datum;
             min_channel = i;
         }
-        if (datum > max_value) {
+        if ((n_points == 1) || (datum > max_value)) {
             max_value = datum;
             max_channel = i;
         }
@@ -249,7 +261,8 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
         for (size_t k = 0; k < n_points; ++k) {
             double weight = std::abs(_values[k]);
             if (running + weight >= half) {
-                median_pixel = (weight > 0) ? _channels[k] - 0.5 + (half - running) / weight : _channels[k];
+                // Rounding can put half - running a little above weight
+                median_pixel = (weight > 0) ? _channels[k] - 0.5 + std::min(1.0, (half - running) / weight) : _channels[k];
                 break;
             }
             running += weight;
