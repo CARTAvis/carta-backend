@@ -37,7 +37,10 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
       _tile_cache(0),
       _z_index(default_z),
       _stokes_index(DEFAULT_STOKES),
+      _z_stokes_generation(0),
       _image_cache_valid(false),
+      _image_cache_z(-1),
+      _image_cache_stokes(-1),
       _tile_pool(std::make_shared<TilePool>()),
       _use_tile_cache(false),
       _moment_generator(nullptr),
@@ -319,6 +322,17 @@ bool Frame::ZStokesChanged(int z, int stokes) {
     return (z != _z_index || stokes != _stokes_index);
 }
 
+void Frame::CurrentZStokes(int& z, int& stokes, uint64_t& generation) {
+    std::lock_guard<std::mutex> lock(_z_stokes_mutex);
+    z = _z_index;
+    stokes = _stokes_index;
+    generation = _z_stokes_generation;
+}
+
+bool Frame::ZStokesChangedSince(uint64_t generation) {
+    return generation != _z_stokes_generation;
+}
+
 void Frame::WaitForTaskCancellation() {
     _connected = false; // file closed
     StopMomentCalc();
@@ -345,8 +359,12 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
                 // invalidate the image cache
                 InvalidateImageCache();
 
-                _z_index = new_z;
-                _stokes_index = new_stokes;
+                {
+                    std::lock_guard<std::mutex> lock(_z_stokes_mutex);
+                    _z_index = new_z;
+                    _stokes_index = new_stokes;
+                    ++_z_stokes_generation;
+                }
 
                 if (!(_use_tile_cache && _loader->HasMip(2)) || Stokes::IsComputed(_stokes_index)) {
                     // Reload the full channel cache for loaders which use it
@@ -393,17 +411,21 @@ bool Frame::FillImageCache() {
         _image_cache = MakeUniqueAlignedDataPtr<float>(_image_cache_size);
     }
 
-    StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(_z_index), _stokes_index);
+    int z(_z_index), stokes(_stokes_index);
+    StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
 
-    if (!GetSlicerData(stokes_slicer, _image_cache.get())) {
+    // Not GetSlicerData, which takes the cache lock that this function holds
+    if (!GetLoaderSlicerData(stokes_slicer, _image_cache.get())) {
         spdlog::error("Session {}: {}", _session_id, "Loading image cache failed.");
         return false;
     }
 
     auto dt = t.Elapsed();
-    spdlog::performance("Load {}x{} image Z {} pol. {} to cache in {:.3f} ms at {:.3f} MPix/s", _dims.width, _dims.height, _z_index,
-        _stokes_index, dt.ms(), (float)(_dims.width * _dims.height) / dt.us());
+    spdlog::performance("Load {}x{} image Z {} pol. {} to cache in {:.3f} ms at {:.3f} MPix/s", _dims.width, _dims.height, z, stokes,
+        dt.ms(), (float)(_dims.width * _dims.height) / dt.us());
 
+    _image_cache_z = z;
+    _image_cache_stokes = stokes;
     _image_cache_valid = true;
     return true;
 }
@@ -1709,39 +1731,46 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
 
 bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
     // Get image data with a slicer applied; data must be correctly resized
-    bool data_ok(false);
-    casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
-
-    if (_image_cache_valid && IsCurrentZStokes(stokes_slicer.stokes_source)) {
-        // Slice image cache
-        auto cache_shape = ImageShape();
-        auto slicer_start = stokes_slicer.slicer.start();
-        auto slicer_end = stokes_slicer.slicer.end();
-
-        // Adjust cache shape and slicer for single channel and stokes
-        if (_axes.z >= 0) {
-            cache_shape(_axes.z) = 1;
-            slicer_start(_axes.z) = 0;
-            slicer_end(_axes.z) = 0;
-        }
-        if (_axes.stokes >= 0) {
-            cache_shape(_axes.stokes) = 1;
-            slicer_start(_axes.stokes) = 0;
-            slicer_end(_axes.stokes) = 0;
-        }
-        casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
-
+    {
+        // Check which z and stokes the cache holds under the same lock as the copy: SET_IMAGE_CHANNELS can reload the cache for
+        // another channel in between
         queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false); // read lock
-        casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
-        tmp = image_cache_as_array(cache_slicer);
-        data_ok = true;
-    } else {
-        // Use loader to slice image
-        std::unique_lock<std::mutex> ulock(_image_mutex);
-        data_ok = _loader->GetSlice(tmp, stokes_slicer);
-        _loader->CloseImageIfUpdated();
-        ulock.unlock();
+        const auto& stokes_source = stokes_slicer.stokes_source;
+        if (_image_cache_valid && (stokes_source.z_range.from == stokes_source.z_range.to) &&
+            (stokes_source.z_range.from == _image_cache_z) && (stokes_source.stokes == _image_cache_stokes)) {
+            // Slice image cache
+            auto cache_shape = ImageShape();
+            auto slicer_start = stokes_slicer.slicer.start();
+            auto slicer_end = stokes_slicer.slicer.end();
+
+            // Adjust cache shape and slicer for single channel and stokes
+            if (_axes.z >= 0) {
+                cache_shape(_axes.z) = 1;
+                slicer_start(_axes.z) = 0;
+                slicer_end(_axes.z) = 0;
+            }
+            if (_axes.stokes >= 0) {
+                cache_shape(_axes.stokes) = 1;
+                slicer_start(_axes.stokes) = 0;
+                slicer_end(_axes.stokes) = 0;
+            }
+            casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
+
+            casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+            casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
+            tmp = image_cache_as_array(cache_slicer);
+            return true;
+        }
     }
+    return GetLoaderSlicerData(stokes_slicer, data);
+}
+
+bool Frame::GetLoaderSlicerData(const StokesSlicer& stokes_slicer, float* data) {
+    // Use loader to slice image; data must be correctly resized
+    casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
+    std::unique_lock<std::mutex> ulock(_image_mutex);
+    bool data_ok = _loader->GetSlice(tmp, stokes_slicer);
+    _loader->CloseImageIfUpdated();
     return data_ok;
 }
 
@@ -2496,17 +2525,18 @@ bool Frame::SetVectorOverlayParameters(const CARTA::SetVectorOverlayParameters& 
 
 bool Frame::CalculateVectorField(const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {
     // SET_IMAGE_CHANNELS can change the channel or Stokes in another task, so read them once for both the data and the label
-    int z = CurrentZ();
-    int current_stokes = CurrentStokes();
+    int z, current_stokes;
+    uint64_t generation;
+    CurrentZStokes(z, current_stokes, generation);
     VectorField::Settings settings;
     if (_vector_field.ClearParameters(callback, z, settings)) {
         return true;
     }
-    return DoVectorFieldCalculation(callback, z, current_stokes, settings);
+    return DoVectorFieldCalculation(callback, z, current_stokes, generation, settings);
 }
 
-bool Frame::DoVectorFieldCalculation(
-    const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes, const VectorField::Settings& settings) {
+bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes,
+    uint64_t generation, const VectorField::Settings& settings) {
     // Prevent deleting the Frame while this task is not finished yet
     std::shared_lock lock(GetActiveTaskMutex());
 
@@ -2523,10 +2553,11 @@ bool Frame::DoVectorFieldCalculation(
     bool current_stokes_as_pi = settings.current_stokes_as_pi;
     bool current_stokes_as_pa = settings.current_stokes_as_pa;
 
-    // A change of channel, Stokes or settings sends its own vector field, so stop sending this one, which is now out of date
+    // A change of channel, Stokes or settings sends its own vector field, so stop sending this one, which is now out of date. Compare
+    // the generation, not the channel and Stokes, which can change and change back.
     bool out_of_date(false);
     auto send_if_current = [&](CARTA::VectorOverlayTileData& response) {
-        out_of_date = ZStokesChanged(z, current_stokes);
+        out_of_date = ZStokesChangedSince(generation);
         if (!out_of_date) {
             callback(response);
         }
@@ -2548,6 +2579,11 @@ bool Frame::DoVectorFieldCalculation(
 
     // Get image tiles data
     for (int i = 0; i < tiles.size(); ++i) {
+        // Stop before reading the data of a tile that would not be sent
+        if (ZStokesChangedSince(generation) || !_vector_field.IsVersion(settings.version)) {
+            break;
+        }
+
         auto& tile = tiles[i];
         auto bounds = GetImageBounds(tile, _dims.width, _dims.height, mip);
         int width, height;

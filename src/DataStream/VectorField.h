@@ -8,6 +8,7 @@
 #define CARTA_SRC_DATASTREAM_VECTORFIELD_H_
 
 #include <cmath>
+#include <cstdint>
 #include <mutex>
 
 #include <carta-protobuf/enums.pb.h>
@@ -27,21 +28,23 @@ public:
 
     // The settings that a calculation reads when it starts. The version changes whenever the settings change.
     struct Settings {
-        int mip;
-        bool fractional;
-        float threshold;
-        CARTA::PolarizationType threshold_option;
-        bool calculate_pi;
-        bool calculate_pa;
-        bool current_stokes_as_pi;
-        bool current_stokes_as_pa;
-        uint64_t version;
+        int mip{};
+        bool fractional{};
+        float threshold{};
+        CARTA::PolarizationType threshold_option{};
+        bool calculate_pi{};
+        bool calculate_pa{};
+        bool current_stokes_as_pi{};
+        bool current_stokes_as_pa{};
+        uint64_t version{};
     };
 
     bool SetParameters(const CARTA::SetVectorOverlayParameters& message, int stokes_axis);
     // Returns true if there is nothing to calculate, after sending an empty response if the vector field was cleared. Otherwise
     // returns false and the settings to calculate with, read under the same lock.
     bool ClearParameters(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z_index, Settings& settings);
+    // Whether the settings are still those of the given version
+    bool IsVersion(uint64_t version);
 
     // Returns false, and sends nothing, if the settings are no longer those of the given version. It sends with the lock held, so a
     // tile of old settings cannot be sent after the settings change.

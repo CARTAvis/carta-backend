@@ -43,6 +43,11 @@ bool VectorField::ClearParameters(const std::function<void(CARTA::VectorOverlayT
     return false;
 }
 
+bool VectorField::IsVersion(uint64_t version) {
+    std::unique_lock<std::mutex> lock(_mutex);
+    return version == _version;
+}
+
 bool VectorField::CalculatePiPa(std::unordered_map<std::string, std::vector<float>>& stokes_data,
     std::unordered_map<std::string, bool>& stokes_flag, const Tile& tile, int width, int height, int z_index, uint64_t version,
     double progress, const std::function<void(CARTA::VectorOverlayTileData&)>& callback) {

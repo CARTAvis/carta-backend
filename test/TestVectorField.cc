@@ -25,19 +25,31 @@
 static const int IMAGE_WIDTH = 16;
 static const int IMAGE_HEIGHT = 16;
 static const int IMAGE_DEPTH = 3;
+static const int IMAGE_STOKES = 4;
+// Three tiles at full resolution
+static const int WIDE_IMAGE_WIDTH = 2 * TILE_SIZE + IMAGE_WIDTH;
 static const auto WAIT_LIMIT = std::chrono::seconds(10);
 
-// An image whose pixel values are the channel number plus one. It can hold the next slice read until the test releases it. Its clones,
-// such as the ones that casacore::SubImage makes, share the data and the gate.
+// An image whose pixel values are the channel number plus one, plus 10 times the Stokes index if it has a Stokes axis. It can hold the
+// next slice read until the test releases it. Its clones, such as the ones that casacore::SubImage makes, share the data and the gate.
 class BlockingImage : public casacore::TempImage<float> {
 public:
-    BlockingImage()
-        : casacore::TempImage<float>(casacore::TiledShape(casacore::IPosition(3, IMAGE_WIDTH, IMAGE_HEIGHT, IMAGE_DEPTH)),
-              casacore::CoordinateUtil::defaultCoords3D()),
+    BlockingImage(int width = IMAGE_WIDTH, bool stokes_axis = false)
+        : casacore::TempImage<float>(
+              casacore::TiledShape(stokes_axis ? casacore::IPosition(4, width, IMAGE_HEIGHT, IMAGE_STOKES, IMAGE_DEPTH)
+                                               : casacore::IPosition(3, width, IMAGE_HEIGHT, IMAGE_DEPTH)),
+              stokes_axis ? casacore::CoordinateUtil::defaultCoords4D() : casacore::CoordinateUtil::defaultCoords3D()),
           _gate(std::make_shared<Gate>()) {
         for (int z = 0; z < IMAGE_DEPTH; ++z) {
-            casacore::Array<float> plane(casacore::IPosition(3, IMAGE_WIDTH, IMAGE_HEIGHT, 1), z + 1.0f);
-            putSlice(plane, casacore::IPosition(3, 0, 0, z));
+            if (stokes_axis) {
+                for (int stokes = 0; stokes < IMAGE_STOKES; ++stokes) {
+                    casacore::Array<float> plane(casacore::IPosition(4, width, IMAGE_HEIGHT, 1, 1), z + 1.0f + 10 * stokes);
+                    putSlice(plane, casacore::IPosition(4, 0, 0, stokes, z));
+                }
+            } else {
+                casacore::Array<float> plane(casacore::IPosition(3, width, IMAGE_HEIGHT, 1), z + 1.0f);
+                putSlice(plane, casacore::IPosition(3, 0, 0, z));
+            }
         }
     }
 
@@ -95,6 +107,17 @@ private:
     std::shared_ptr<Gate> _gate;
 };
 
+// Gives the tests the steps of a vector field calculation
+class VectorFieldFrame : public Frame {
+public:
+    using Frame::CurrentZStokes;
+    using Frame::DoVectorFieldCalculation;
+    using Frame::Frame;
+    VectorField& GetVectorField() {
+        return _vector_field;
+    }
+};
+
 class VectorFieldTest : public ::testing::Test {
 public:
     struct TileResult {
@@ -103,14 +126,28 @@ public:
     };
 
     void SetUp() override {
-        _image = std::make_shared<BlockingImage>();
+        OpenImage(IMAGE_WIDTH, false);
+    }
+
+    void OpenImage(int width, bool stokes_axis) {
+        _image = std::make_shared<BlockingImage>(width, stokes_axis);
         auto loader = carta::FileLoader::GetLoader(_image, "blocking_image");
         // Without the image cache, the vector field reads the image through the loader, as it does after a channel change invalidates the
         // cache
         bool load_image_cache(false);
-        _frame = std::make_unique<Frame>(0, loader, "0", DEFAULT_Z, load_image_cache);
+        _frame = std::make_unique<VectorFieldFrame>(0, loader, "0", DEFAULT_Z, load_image_cache);
         ASSERT_TRUE(_frame->IsValid());
         ASSERT_TRUE(_frame->SetVectorOverlayParameters(VectorOverlayParameters(FLOAT_NAN)));
+    }
+
+    // The first pixel value of an intensity tile
+    static bool FirstValue(const CARTA::TileData& tile, float& value) {
+        if (tile.image_data().size() < sizeof(float)) {
+            ADD_FAILURE() << "an intensity tile has no data";
+            return false;
+        }
+        std::memcpy(&value, tile.image_data().data(), sizeof(float));
+        return true;
     }
 
     static CARTA::SetVectorOverlayParameters VectorOverlayParameters(float threshold) {
@@ -133,12 +170,50 @@ public:
         auto callback = [&](CARTA::VectorOverlayTileData& response) {
             for (const auto& tile : response.intensity_tiles()) {
                 float value;
-                std::memcpy(&value, tile.image_data().data(), sizeof(float));
-                results.push_back({response.channel(), value});
+                if (FirstValue(tile, value)) {
+                    results.push_back({response.channel(), value});
+                }
             }
         };
         EXPECT_TRUE(_frame->CalculateVectorField(callback));
         return results;
+    }
+
+    // Runs a vector field calculation that holds its first tile while change() runs, and returns the number of tiles it sent
+    int TilesSentWhenChangedAfterFirstTile(std::function<void()> change) {
+        std::mutex mutex;
+        std::condition_variable condition;
+        bool first_tile_held(false), release(false);
+        int tiles_sent(0);
+
+        std::thread calculation([&] {
+            _frame->CalculateVectorField([&](CARTA::VectorOverlayTileData& response) {
+                std::unique_lock<std::mutex> lock(mutex);
+                if (tiles_sent++ == 0) {
+                    first_tile_held = true;
+                    condition.notify_all();
+                    condition.wait_for(lock, WAIT_LIMIT, [&] { return release; });
+                }
+            });
+        });
+
+        bool held(false);
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            held = condition.wait_for(lock, WAIT_LIMIT, [&] { return first_tile_held; });
+        }
+        if (held) {
+            change();
+        } else {
+            ADD_FAILURE() << "the calculation sent no tile";
+        }
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            release = true;
+            condition.notify_all();
+        }
+        calculation.join();
+        return tiles_sent;
     }
 
     // Runs a vector field calculation that holds its first image read while change() runs, then releases the read once is_changed()
@@ -168,18 +243,20 @@ public:
 
 protected:
     std::shared_ptr<BlockingImage> _image;
-    std::unique_ptr<Frame> _frame;
+    std::unique_ptr<VectorFieldFrame> _frame;
 };
 
 TEST_F(VectorFieldTest, TileValuesMatchTheirChannel) {
-    for (auto result : CalculateVectorField()) {
+    auto results = CalculateVectorField();
+    ASSERT_FALSE(results.empty());
+    for (auto result : results) {
         EXPECT_EQ(result.channel, 0);
         EXPECT_FLOAT_EQ(result.value, 1);
     }
 
     std::string message;
     ASSERT_TRUE(_frame->SetImageChannels(2, 0, message));
-    auto results = CalculateVectorField();
+    results = CalculateVectorField();
     ASSERT_FALSE(results.empty());
     for (auto result : results) {
         EXPECT_EQ(result.channel, 2);
@@ -217,24 +294,60 @@ TEST_F(VectorFieldTest, SettingsChangeDuringCalculation) {
     EXPECT_TRUE(results.empty());
 }
 
-TEST_F(VectorFieldTest, ClearWhileCalculationStarts) {
-    // Hold the calculation where it waits for the frame's task lock, after it found that the vector field is not cleared
-    std::unique_lock<std::shared_mutex> task_lock(_frame->GetActiveTaskMutex());
+TEST_F(VectorFieldTest, ClearAfterSettingsAreRead) {
+    // A calculation reads the settings when it finds that the vector field is not cleared
+    int z, stokes;
+    uint64_t generation;
+    _frame->CurrentZStokes(z, stokes, generation);
     std::vector<TileResult> results;
-    std::thread calculation([&] { results = CalculateVectorField(); });
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    auto callback = [&](CARTA::VectorOverlayTileData& response) { results.push_back({response.channel(), 0}); };
+    VectorField::Settings settings;
+    ASSERT_FALSE(_frame->GetVectorField().ClearParameters(callback, z, settings));
 
-    // The frontend clears the vector overlay with no smoothing factor, which the backend stores as 0
+    // Then the frontend clears the vector overlay with no smoothing factor, which the backend stores as 0
     CARTA::SetVectorOverlayParameters clear = VectorOverlayParameters(FLOAT_NAN);
     clear.set_smoothing_factor(0);
     clear.set_stokes_intensity(-1);
     clear.set_stokes_angle(-1);
-    _frame->SetVectorOverlayParameters(clear);
-    task_lock.unlock();
-    calculation.join();
+    ASSERT_TRUE(_frame->SetVectorOverlayParameters(clear));
 
-    // The calculation started with the old settings, so it should send nothing, and it must not use the cleared settings
+    // The calculation has the old settings, so it should send nothing, and it must not use the cleared settings
+    EXPECT_TRUE(_frame->DoVectorFieldCalculation(callback, z, stokes, generation, settings));
     EXPECT_TRUE(results.empty());
+}
+
+TEST_F(VectorFieldTest, StopsAfterChannelChangesAndChangesBack) {
+    OpenImage(WIDE_IMAGE_WIDTH, false);
+    // The channel changes and changes back while the calculation sends its first tile. The change back starts its own calculation, so
+    // this one should send no more tiles.
+    int tiles_sent = TilesSentWhenChangedAfterFirstTile([&] {
+        std::string message;
+        EXPECT_TRUE(_frame->SetImageChannels(1, 0, message));
+        EXPECT_TRUE(_frame->SetImageChannels(0, 0, message));
+    });
+    EXPECT_EQ(tiles_sent, 1);
+}
+
+TEST_F(VectorFieldTest, StopsAfterStokesChanges) {
+    OpenImage(WIDE_IMAGE_WIDTH, true);
+    ASSERT_EQ(_frame->StokesAxis(), 2);
+    int tiles_sent = TilesSentWhenChangedAfterFirstTile([&] {
+        std::string message;
+        EXPECT_TRUE(_frame->SetImageChannels(0, 1, message));
+    });
+    EXPECT_EQ(tiles_sent, 1);
+}
+
+TEST_F(VectorFieldTest, StokesValuesMatchCurrentStokes) {
+    OpenImage(IMAGE_WIDTH, true);
+    std::string message;
+    ASSERT_TRUE(_frame->SetImageChannels(2, 1, message));
+    auto results = CalculateVectorField();
+    ASSERT_FALSE(results.empty());
+    for (auto result : results) {
+        EXPECT_EQ(result.channel, 2);
+        EXPECT_FLOAT_EQ(result.value, 13);
+    }
 }
 
 TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
@@ -245,14 +358,20 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
     std::mutex mutex;
     std::condition_variable condition;
     std::vector<Sent> sent;
-    bool old_tile_paused(false), release_old_tile(false), new_calculation_done(false);
+    bool old_tile_paused(false), release_old_tile(false), new_calculation_started(false), new_calculation_done(false);
 
     auto send = [&](int calculation, CARTA::VectorOverlayTileData& response) {
         for (const auto& tile : response.intensity_tiles()) {
             float value;
-            std::memcpy(&value, tile.image_data().data(), sizeof(float));
-            sent.push_back({calculation, value});
+            if (FirstValue(tile, value)) {
+                sent.push_back({calculation, value});
+            }
         }
+    };
+    auto release = [&] {
+        std::unique_lock<std::mutex> lock(mutex);
+        release_old_tile = true;
+        condition.notify_all();
     };
 
     // The old calculation pauses just before it sends its first tile
@@ -265,13 +384,24 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
             send(1, response);
         });
     });
+    bool paused(false);
     {
         std::unique_lock<std::mutex> lock(mutex);
-        ASSERT_TRUE(condition.wait_for(lock, WAIT_LIMIT, [&] { return old_tile_paused; })) << "the old calculation sent no tile";
+        paused = condition.wait_for(lock, WAIT_LIMIT, [&] { return old_tile_paused; });
+    }
+    if (!paused) {
+        release();
+        old_calculation.join();
+        FAIL() << "the old calculation sent no tile";
     }
 
     // Change the threshold on the same channel and calculate again, while the old tile waits to be sent
     std::thread new_calculation([&] {
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            new_calculation_started = true;
+            condition.notify_all();
+        }
         _frame->SetVectorOverlayParameters(VectorOverlayParameters(2));
         _frame->CalculateVectorField([&](CARTA::VectorOverlayTileData& response) {
             std::unique_lock<std::mutex> lock(mutex);
@@ -283,12 +413,13 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
     });
 
     {
-        // The new calculation may wait for the old tile to be sent, so let the old tile go after a while
+        // The new calculation may wait for the old tile to be sent, so let the old tile go after a while. Without that wait, the new
+        // calculation finishes first.
         std::unique_lock<std::mutex> lock(mutex);
+        condition.wait_for(lock, WAIT_LIMIT, [&] { return new_calculation_started; });
         condition.wait_for(lock, std::chrono::seconds(1), [&] { return new_calculation_done; });
-        release_old_tile = true;
-        condition.notify_all();
     }
+    release();
     old_calculation.join();
     new_calculation.join();
 

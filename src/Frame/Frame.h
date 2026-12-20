@@ -229,6 +229,9 @@ protected:
 
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
+    // Reads the current z and stokes together, with a number that changes whenever either of them changes, even back to an earlier value
+    void CurrentZStokes(int& z, int& stokes, uint64_t& generation);
+    bool ZStokesChangedSince(uint64_t generation);
 
     // Cache image plane data for current z, stokes
     bool FillImageCache();
@@ -238,6 +241,9 @@ protected:
     bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
         int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+
+    // Returns image data from the loader, without the image cache
+    bool GetLoaderSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
     // Fill vector for given z and stokes
     void GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes);
@@ -263,7 +269,7 @@ protected:
 
     // For vector field calculation
     bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback, int z, int current_stokes,
-        const VectorField::Settings& settings);
+        uint64_t generation, const VectorField::Settings& settings);
 
     // Setup
     uint32_t _session_id;
@@ -284,6 +290,8 @@ protected:
     DimsInfo _dims;
     // Current index. SET_IMAGE_CHANNELS writes them while other tasks read them.
     std::atomic<int> _z_index, _stokes_index;
+    std::atomic<uint64_t> _z_stokes_generation;
+    std::mutex _z_stokes_mutex; // to write the current z, stokes and generation together
     AxisRange _all_x, _all_y, _all_z;
 
     // Image settings
@@ -298,7 +306,9 @@ protected:
     // Image data cache and mutex
     size_t _image_cache_size;
     UniqueAlignedDataPtr<float> _image_cache;
-    bool _image_cache_valid;       // cached image data is valid for current z and stokes
+    bool _image_cache_valid; // cached image data is valid for current z and stokes
+    int _image_cache_z;      // z and stokes of the cached image data, with _cache_mutex
+    int _image_cache_stokes;
     queuing_rw_mutex _cache_mutex; // allow concurrent reads but lock for write
     std::mutex _image_mutex;       // only one disk access at a time
     bool _cache_loaded;            // channel cache is set
