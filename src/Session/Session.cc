@@ -763,10 +763,8 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
         bool channel_map_data_request =
             message.channel_map_enabled() && message.has_required_tiles() && !message.required_tiles().tiles().empty();
         if (channel_map_data_request) {
-            bool valid_z = z_target >= 0 && z_target < frame->Depth();
-            bool valid_stokes = (stokes_target >= 0 && stokes_target < frame->NumStokes()) || Stokes::IsComputed(stokes_target);
-            if (!valid_z || !valid_stokes) {
-                auto error = fmt::format("Channel {} or Stokes {} is invalid in image", z_target, stokes_target);
+            std::string error;
+            if (!frame->ValidateImageChannels(z_target, stokes_target, error)) {
                 SendLogEvent(error, {"channels"}, CARTA::ErrorSeverity::ERROR);
                 return {CARTA::ChannelMapFlowControl::REJECTED, error};
             }
