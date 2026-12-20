@@ -16,8 +16,12 @@
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <memory>
 #include <new>
+#include <utility>
 
 #include <casacore/casa/OS/HostInfo.h>
 #include <casacore/images/Images/FITSImage.h>
@@ -337,8 +341,8 @@ void FitsLoader::OpenPixelFile(unsigned int hdu_num) {
     const int pixel_bytes = (bitpix == DOUBLE_IMG) ? 8 : 4;
     const int fd = open(_filename.c_str(), O_RDONLY | O_CLOEXEC);
     struct stat file_stat;
-    if ((fd >= 0) && (fstat(fd, &file_stat) == 0) && S_ISREG(file_stat.st_mode) &&
-        (file_stat.st_size >= data_start + (off_t)_image_shape.product() * pixel_bytes)) {
+    if ((fd >= 0) && (fstat(fd, &file_stat) == 0) && S_ISREG(file_stat.st_mode) && (data_start >= 0) && (file_stat.st_size >= data_start) &&
+        ((uint64_t)(file_stat.st_size - data_start) / pixel_bytes >= (uint64_t)_image_shape.product())) {
         std::unique_lock lock(_pixel_mutex);
         _pixel_fd = fd;
         _pixel_offset = data_start;
@@ -436,7 +440,7 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
         if (z == depth) {
             break;
         }
-        // The first step was all the channels up to 1024, so more than 64 channels are left here
+        // The first step was all the channels up to 1024, so the depth is more than 1024 here
         auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
         step = std::clamp(num_z * (double)TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
     }

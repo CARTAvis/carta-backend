@@ -379,3 +379,59 @@ TEST(FitsCursorSpectralProfileStepsTest, SpectralAxisBeforeASpatialAxis) {
         EXPECT_EQ(profile[CARTA::StatsType::Sum][z], 42 + 120 * z) << "channel " << z;
     }
 }
+
+TEST(FitsCursorSpectralProfileFallbackTest, ScaledPixelsAreLeftToTheImage) {
+    // The loader reads the pixels as they are in the file, so a scale or an offset leaves them to casacore
+    const std::vector<double> pixels = {1, 2, 3, 4, 5, 6, 7, 8};
+    for (auto [key, value] : std::vector<std::pair<std::string, double>>{{"BSCALE", 2.0}, {"BZERO", 5.0}}) {
+        auto path = WriteFits(fmt::format("scaled_{}.fits", key), FLOAT_IMG, {2, 2, 2}, pixels, {}, {{key, value}});
+        std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+        Frame frame(0, loader, "0");
+        ASSERT_TRUE(frame.IsValid()) << key;
+        std::mutex image_mutex;
+        std::vector<float> data;
+        EXPECT_FALSE(loader->GetCursorSpectralData(data, 0, 1, 1, 0, 1, image_mutex, {})) << key;
+        EXPECT_FALSE(frame.UseLoaderSpectralData(casacore::IPosition(2, 2, 2))) << key;
+    }
+}
+
+TEST(FitsCursorSpectralProfileStepsTest, ImageInAnExtension) {
+    // A primary image, and the image in the first extension with other pixels
+    auto path = TestRoot() / "data" / "generated" / "image_extension.fits";
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {3, 2, 4};
+    std::vector<float> primary(24, -1.0f), extension(24);
+    for (size_t i = 0; i < extension.size(); ++i) {
+        extension[i] = 10.0f + i;
+    }
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TFLOAT, 1, primary.size(), primary.data(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TFLOAT, 1, extension.size(), extension.data(), &status);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    std::shared_ptr<FileLoader> loader(FileLoader::GetLoader(path));
+    Frame frame(0, loader, "1");
+    ASSERT_TRUE(frame.IsValid());
+    std::mutex image_mutex;
+    std::vector<float> data;
+    ASSERT_TRUE(loader->GetCursorSpectralData(data, 0, 2, 1, 1, 1, image_mutex, {}));
+    EXPECT_EQ(data, std::vector<float>({15, 21, 27, 33}));
+
+    ASSERT_TRUE(frame.UseLoaderSpectralData(casacore::IPosition(2, 3, 2)));
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 3, 2), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(
+        loader->GetRegionSpectralData(1, AxisRange(0, 3), 0, lattice, casacore::IPosition(2, 0, 0), image_mutex, profile, progress, {}));
+    // The sum of 10 + 6z ... 15 + 6z
+    EXPECT_EQ(profile[CARTA::StatsType::Sum], std::vector<double>({75, 111, 147, 183}));
+}
