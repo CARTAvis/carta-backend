@@ -476,20 +476,18 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
     int num_image_columns = _dims.width;
     int num_image_rows = _dims.height;
 
+    Timer t;
+    std::vector<float> z_slice;
+    bool use_image_cache(z == _z_index);
+    if (!use_image_cache) {
+        // Load data for requested z before the cache lock: GetSlicerData takes it, and a second read lock waits for a queued writer
+        GetZSlice(z_slice, z, _stokes_index);
+    }
+
     // read lock imageCache
     queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
-
-    Timer t;
-    float* z_data;
-    std::vector<float> z_slice;
-    if (z == _z_index) {
-        // Use image cache for current z
-        z_data = _image_cache.get();
-    } else {
-        // Load data for requested z
-        GetZSlice(z_slice, z, _stokes_index);
-        z_data = z_slice.data();
-    }
+    // Use image cache for current z
+    float* z_data = use_image_cache ? _image_cache.get() : z_slice.data();
 
     if (mean_filter && mip > 1) {
         // Perform down-sampling by calculating the mean for each MIPxMIP block

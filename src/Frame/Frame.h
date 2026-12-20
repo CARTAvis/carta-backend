@@ -306,7 +306,7 @@ protected:
     // Image data cache and mutex
     size_t _image_cache_size;
     UniqueAlignedDataPtr<float> _image_cache;
-    bool _image_cache_valid; // cached image data is valid for current z and stokes
+    bool _image_cache_valid; // the cache holds the data of _image_cache_z and _image_cache_stokes
     int _image_cache_z;      // z and stokes of the cached image data, with _cache_mutex
     int _image_cache_stokes;
     queuing_rw_mutex _cache_mutex; // allow concurrent reads but lock for write

@@ -112,6 +112,15 @@ class VectorFieldFrame : public Frame {
 public:
     using Frame::CurrentZStokes;
     using Frame::DoVectorFieldCalculation;
+    using Frame::GetRasterData;
+    using Frame::InvalidateImageCache;
+
+    uint64_t Generation() {
+        int z, stokes;
+        uint64_t generation;
+        CurrentZStokes(z, stokes, generation);
+        return generation;
+    }
     using Frame::Frame;
     VectorField& GetVectorField() {
         return _vector_field;
@@ -192,7 +201,7 @@ public:
                 if (tiles_sent++ == 0) {
                     first_tile_held = true;
                     condition.notify_all();
-                    condition.wait_for(lock, WAIT_LIMIT, [&] { return release; });
+                    EXPECT_TRUE(condition.wait_for(lock, WAIT_LIMIT, [&] { return release; })) << "the first tile was not released";
                 }
             });
         });
@@ -269,7 +278,9 @@ TEST_F(VectorFieldTest, ChannelChangeDuringCalculation) {
         std::string message;
         _frame->SetImageChannels(2, 0, message);
     };
-    auto is_changed = [&] { return _frame->CurrentZ() == 2; };
+    // The channel and Stokes change together with the generation, so wait for the generation
+    uint64_t generation = _frame->Generation();
+    auto is_changed = [&] { return _frame->Generation() != generation; };
 
     // The calculation started for channel 0, so none of its tiles may be labelled with another channel, and it should send nothing
     // because the frame moved to channel 2 while it ran
@@ -358,7 +369,8 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
     std::mutex mutex;
     std::condition_variable condition;
     std::vector<Sent> sent;
-    bool old_tile_paused(false), release_old_tile(false), new_calculation_started(false), new_calculation_done(false);
+    bool old_tile_paused(false), release_old_tile(false), new_calculation_started(false), new_settings_applied(false),
+        new_calculation_done(false);
 
     auto send = [&](int calculation, CARTA::VectorOverlayTileData& response) {
         for (const auto& tile : response.intensity_tiles()) {
@@ -380,7 +392,7 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
             std::unique_lock<std::mutex> lock(mutex);
             old_tile_paused = true;
             condition.notify_all();
-            condition.wait_for(lock, WAIT_LIMIT, [&] { return release_old_tile; });
+            EXPECT_TRUE(condition.wait_for(lock, WAIT_LIMIT, [&] { return release_old_tile; })) << "the old tile was not released";
             send(1, response);
         });
     });
@@ -403,6 +415,10 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
             condition.notify_all();
         }
         _frame->SetVectorOverlayParameters(VectorOverlayParameters(2));
+        {
+            std::unique_lock<std::mutex> lock(mutex);
+            new_settings_applied = true;
+        }
         _frame->CalculateVectorField([&](CARTA::VectorOverlayTileData& response) {
             std::unique_lock<std::mutex> lock(mutex);
             send(2, response);
@@ -416,8 +432,10 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
         // The new calculation may wait for the old tile to be sent, so let the old tile go after a while. Without that wait, the new
         // calculation finishes first.
         std::unique_lock<std::mutex> lock(mutex);
-        condition.wait_for(lock, WAIT_LIMIT, [&] { return new_calculation_started; });
+        EXPECT_TRUE(condition.wait_for(lock, WAIT_LIMIT, [&] { return new_calculation_started; }));
         condition.wait_for(lock, std::chrono::seconds(1), [&] { return new_calculation_done; });
+        // The settings cannot change while a tile of the old settings is being sent
+        EXPECT_FALSE(new_settings_applied) << "the settings changed while a tile of the old settings was being sent";
     }
     release();
     old_calculation.join();
@@ -433,4 +451,46 @@ TEST_F(VectorFieldTest, OldTileIsNotSentAfterNewSettings) {
         }
     }
     EXPECT_TRUE(new_tile_sent);
+}
+
+TEST_F(VectorFieldTest, SameSettingsWithoutThreshold) {
+    // The frontend sends NaN for no threshold. The same settings again must not count as a change, which would stop a calculation.
+    EXPECT_FALSE(_frame->SetVectorOverlayParameters(VectorOverlayParameters(FLOAT_NAN)));
+    EXPECT_TRUE(_frame->SetVectorOverlayParameters(VectorOverlayParameters(2)));
+    EXPECT_FALSE(_frame->SetVectorOverlayParameters(VectorOverlayParameters(2)));
+}
+
+TEST_F(VectorFieldTest, RasterDataOfAnotherChannelLeavesCacheUnlocked) {
+    // Raster data of a channel that is not the current one is read from the image. While that read waits, a writer of the image cache,
+    // such as a channel change, must not wait: a reader that holds the cache lock and asks for it again waits behind the writer.
+    CARTA::ImageBounds bounds;
+    bounds.set_x_min(0);
+    bounds.set_x_max(IMAGE_WIDTH);
+    bounds.set_y_min(0);
+    bounds.set_y_max(IMAGE_HEIGHT);
+    std::vector<float> data;
+    _image->BlockNextSlice();
+    std::thread reader([&] { EXPECT_TRUE(_frame->GetRasterData(2, data, bounds, 1)); });
+    bool blocked = _image->WaitUntilBlocked();
+    EXPECT_TRUE(blocked) << "the raster data was not read from the image";
+
+    std::mutex mutex;
+    std::condition_variable condition;
+    bool invalidated(false);
+    std::thread writer([&] {
+        _frame->InvalidateImageCache();
+        std::unique_lock<std::mutex> lock(mutex);
+        invalidated = true;
+        condition.notify_all();
+    });
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        EXPECT_TRUE(condition.wait_for(lock, std::chrono::seconds(2), [&] { return invalidated; }))
+            << "the cache lock is held while the raster data is read from the image";
+    }
+    _image->Release();
+    writer.join();
+    reader.join();
+    ASSERT_EQ(data.size(), IMAGE_WIDTH * IMAGE_HEIGHT);
+    EXPECT_FLOAT_EQ(data[0], 3);
 }

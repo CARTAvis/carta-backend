@@ -155,7 +155,10 @@ bool VectorField::IsEqual(const CARTA::SetVectorOverlayParameters& message) {
     float compression_quality = message.compression_quality();
     CARTA::PolarizationType threshold_option = message.threshold_option();
 
-    return (file_id == _file_id && smoothing_factor == _smoothing_factor && fractional == _fractional && threshold == _threshold &&
+    // The frontend sends NaN for no threshold, and NaN is not equal to NaN
+    bool same_threshold = (threshold == _threshold) || (std::isnan(threshold) && std::isnan(_threshold));
+
+    return (file_id == _file_id && smoothing_factor == _smoothing_factor && fractional == _fractional && same_threshold &&
             debiasing == _debiasing && q_error == _q_error && u_error == _u_error && stokes_intensity == _stokes_intensity &&
             stokes_angle == _stokes_angle && compression_type == _compression_type && compression_quality == _compression_quality &&
             threshold_option == _threshold_option);
