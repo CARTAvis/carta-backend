@@ -80,8 +80,8 @@ bool ReadFully(int fd, unsigned char* data, size_t count, off_t offset) {
 }
 
 // The sums of the pixels of one channel of a region. Each of LANES lanes sums every LANES-th pixel of a row, so that
-// the additions do not wait for each other and the compiler can vectorize them.
-constexpr int LANES = 8;
+// the additions do not wait for each other. A box narrower than 8 pixels uses one lane, which costs less for each channel.
+template <int LANES>
 struct ChannelSums {
     double count[LANES] = {};
     double masked[LANES] = {};
@@ -359,11 +359,11 @@ bool FitsLoader::PixelFileUnchanged() const {
            (PixelFile{file_stat.st_dev, file_stat.st_ino, file_stat.st_size, file_stat.st_mtime} == _pixel_file);
 }
 
-bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z) {
+bool FitsLoader::ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z, int threads) {
     // Each channel is one small read far from the next, so reads in parallel are faster when the file is not in memory.
     // pread does not move the file position, so threads can share the descriptor.
     bool ok(true);
-    const int threads = std::min(IoThreads(), num_z);
+    threads = std::min(threads, num_z);
 #pragma omp parallel for num_threads(threads) reduction(&& : ok) if ((num_z >= 64) && (threads > 1))
     for (int i = 0; i < num_z; ++i) {
         unsigned char bytes[8];
@@ -422,10 +422,13 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
 
     // Read in steps of about TARGET_DELTA_TIME, so that the caller can send partial profiles and stop the read
     int step = progress ? std::min(depth, 1024) : depth;
+    _cursor_threads.Begin(_pixel_bytes);
     for (int z = 0; z < depth;) {
         int num_z = std::min(step, depth - z);
+        // All the threads at first, as each channel is a small read far from the next
+        const int threads = _cursor_threads.Threads(IoThreads(), IoThreads());
         auto t_start = std::chrono::steady_clock::now();
-        if (!ReadPixelSpectrum(data.data() + z, first_pixel + z_step * z, z_step, num_z)) {
+        if (!ReadPixelSpectrum(data.data() + z, first_pixel + z_step * z, z_step, num_z, threads)) {
             spdlog::warn("Could not read the cursor spectrum of a FITS image from its file.");
             data.clear();
             return false;
@@ -442,6 +445,7 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
         }
         // The first step was all the channels up to 1024, so the depth is more than 1024 here
         auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
+        _cursor_threads.Report(std::min(threads, num_z), (double)num_z * _pixel_bytes, dt);
         step = std::clamp(num_z * (double)TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
     }
 
@@ -744,14 +748,64 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     std::vector<std::unique_ptr<unsigned char[]>> thread_rows(max_threads);
     std::vector<std::unique_ptr<float[]>> thread_values(max_threads);
 
-    // Reads channels [first, first + count) of the range and sets their stats
-    auto read_channels = [&](size_t first, size_t count) {
+    // Reads channel z of the range with the buffers of a thread, and sets its stats
+    auto read_channel = [&](size_t z, unsigned char* rows, float* values, auto sums) {
         bool ok(true);
-        // A small box in a cached file takes about a microsecond for each channel. Then threads that take one channel at
-        // a time mostly wait for each other. So a thread takes about 64 KiB of reads at a time, and the team has one
-        // thread for each 2 MiB of the step.
+        const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * pixel_bytes;
+        // The spread is summed about the first valid pixel, because sum_sq - sum^2 / n loses a small spread about a
+        // large mean. As that pixel is one of the pixels, the loss is at most that of a sum of n numbers.
+        double shift(DOUBLE_NAN);
+        for (int row = 0; ok && (row < height); row += rows_per_read) {
+            const int num_rows = std::min(rows_per_read, height - row);
+            const size_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
+            ok = ReadFully(_pixel_fd, rows, read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
+            for (int row_read = 0; ok && (row_read < num_rows); ++row_read) {
+                // Decode and sum only the pixels of the row that are in the region
+                const auto [first_column, last_column] = spans[row + row_read];
+                const unsigned char* bytes = &rows[(size_t)row_read * image_width * pixel_bytes];
+                const casacore::Bool* in_region = mask_data + (size_t)(row + row_read) * width;
+                for (int column = first_column; column <= last_column; ++column) {
+                    values[column] = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
+                }
+                for (int column = first_column; std::isnan(shift) && (column <= last_column); ++column) {
+                    if (in_region[column] && std::isfinite(values[column])) {
+                        shift = values[column];
+                    }
+                }
+                sums.AddRow(values, in_region, first_column, last_column, std::isnan(shift) ? 0.0 : shift);
+            }
+        }
+        if (!ok) {
+            return false;
+        }
+
+        const double n = sums.Total(sums.count);
+        const double nans = sums.Total(sums.masked) - n;
+        if (n == 0) {
+            state.SetChannel(z, {0, nans, 0, 0, 0, 0, 0}, DOUBLE_NAN);
+            return true;
+        }
+
+        const double total = sums.Total(sums.sum);
+        const double total_sq = sums.Total(sums.sum_sq);
+        const double lowest = *std::min_element(sums.lowest, std::end(sums.lowest));
+        const double highest = *std::max_element(sums.highest, std::end(sums.highest));
+        const double shifted = sums.Total(sums.shifted);
+        const double shifted_sq = sums.Total(sums.shifted_sq);
+        // Not below zero, which rounding could give for a very large region
+        const double total_sq_deviation = std::max(0.0, shifted_sq - shifted * shifted / n);
+
+        state.SetChannel(z, {n, nans, total, total_sq, lowest, highest, total_sq_deviation},
+            total * (flux_factors ? flux_factors[range.from + z] : flux_factor));
+        return true;
+    };
+
+    // Reads channels [first, first + count) of the range with `threads` threads, and sets their stats
+    auto read_channels = [&](size_t first, size_t count, int threads) {
+        bool ok(true);
+        // A thread takes about 64 KiB of reads at a time, as threads that take one small channel at a time mostly wait for
+        // each other
         const size_t chunk = std::max<size_t>(1, (64 << 10) / channel_bytes);
-        const int threads = (int)std::clamp<size_t>(count * channel_bytes / (2 << 20), 1, std::min<size_t>(max_threads, count));
 #pragma omp parallel num_threads(threads) reduction(&& : ok)
         {
             // If a buffer cannot be allocated, the read fails. No exception leaves the parallel block, because that
@@ -775,53 +829,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     continue;
                 }
                 const size_t z = first + i;
-                const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * pixel_bytes;
-                // The spread is summed about the first valid pixel, because sum_sq - sum^2 / n loses a small spread about a
-                // large mean. As that pixel is one of the pixels, the loss is at most that of a sum of n numbers.
-                double shift(DOUBLE_NAN);
-                ChannelSums sums;
-                for (int row = 0; ok && (row < height); row += rows_per_read) {
-                    const int num_rows = std::min(rows_per_read, height - row);
-                    const size_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
-                    ok = ReadFully(_pixel_fd, rows, read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
-                    for (int row_read = 0; ok && (row_read < num_rows); ++row_read) {
-                        // Decode and sum only the pixels of the row that are in the region
-                        const auto [first_column, last_column] = spans[row + row_read];
-                        const unsigned char* bytes = &rows[(size_t)row_read * image_width * pixel_bytes];
-                        const casacore::Bool* in_region = mask_data + (size_t)(row + row_read) * width;
-                        for (int column = first_column; column <= last_column; ++column) {
-                            values[column] = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
-                        }
-                        for (int column = first_column; std::isnan(shift) && (column <= last_column); ++column) {
-                            if (in_region[column] && std::isfinite(values[column])) {
-                                shift = values[column];
-                            }
-                        }
-                        sums.AddRow(values, in_region, first_column, last_column, std::isnan(shift) ? 0.0 : shift);
-                    }
-                }
-                if (!ok) {
-                    continue;
-                }
-
-                const double n = ChannelSums::Total(sums.count);
-                const double nans = ChannelSums::Total(sums.masked) - n;
-                if (n == 0) {
-                    state.SetChannel(z, {0, nans, 0, 0, 0, 0, 0}, DOUBLE_NAN);
-                    continue;
-                }
-
-                const double total = ChannelSums::Total(sums.sum);
-                const double total_sq = ChannelSums::Total(sums.sum_sq);
-                const double lowest = *std::min_element(sums.lowest, sums.lowest + LANES);
-                const double highest = *std::max_element(sums.highest, sums.highest + LANES);
-                const double shifted = ChannelSums::Total(sums.shifted);
-                const double shifted_sq = ChannelSums::Total(sums.shifted_sq);
-                // Not below zero, which rounding could give for a very large region
-                const double total_sq_deviation = std::max(0.0, shifted_sq - shifted * shifted / n);
-
-                state.SetChannel(z, {n, nans, total, total_sq, lowest, highest, total_sq_deviation},
-                    total * (flux_factors ? flux_factors[range.from + z] : flux_factor));
+                ok = (width >= 8) ? read_channel(z, rows, values, ChannelSums<8>()) : read_channel(z, rows, values, ChannelSums<1>());
             }
         }
         return ok;
@@ -834,11 +842,15 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         // Steps of about TARGET_DELTA_TIME, to stop soon after the deadline or once the profile is not wanted. The first
         // step reads about 16 MiB.
         size_t step = std::clamp<size_t>(((size_t)1 << 24) / channel_bytes, 1, 4096);
+        _region_threads.Begin(channel_bytes);
 
         while (state.channels_done < last) {
             const size_t count = std::min(step, last - state.channels_done);
+            // All the threads at first. Fewer may be faster, such as for a small box in a cached file, which takes about a
+            // microsecond for each channel: then many threads mostly wait for each other.
+            const int threads = (int)std::min<size_t>(_region_threads.Threads(max_threads, max_threads), count);
             const auto t_start = std::chrono::steady_clock::now();
-            if (!read_channels(state.channels_done, count)) {
+            if (!read_channels(state.channels_done, count, threads)) {
                 spdlog::warn("Could not read the region spectral profile of a FITS image from its file.");
                 return false;
             }
@@ -856,6 +868,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             }
             const double dt = std::chrono::duration<double, std::milli>(t_end - t_start).count();
             step = std::clamp(count * TARGET_DELTA_TIME / std::max(dt, 1e-3), 1.0, 65536.0);
+            _region_threads.Report(threads, (double)count * channel_bytes, dt);
         }
     }
 

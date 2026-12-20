@@ -4,6 +4,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
 #include <gtest/gtest.h>
 
 #include <fitsio.h>
@@ -12,6 +16,7 @@
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Fits/FitsLoader.h"
+#include "ImageData/Fits/ReadThreadTuner.h"
 #include "Util/Message.h"
 #include "src/Frame/Frame.h"
 
@@ -434,4 +439,96 @@ TEST(FitsCursorSpectralProfileStepsTest, ImageInAnExtension) {
         loader->GetRegionSpectralData(1, AxisRange(0, 3), 0, lattice, casacore::IPosition(2, 0, 0), image_mutex, profile, progress, {}));
     // The sum of 10 + 6z ... 15 + 6z
     EXPECT_EQ(profile[CARTA::StatsType::Sum], std::vector<double>({75, 111, 147, 183}));
+}
+
+namespace {
+// Runs `steps` steps of a read whose rate in bytes per ms is `rate(threads)`, and returns the threads of each step,
+// probes included
+std::vector<int> TuneSteps(ReadThreadTuner& tuner, int initial, int max_threads, int steps, const std::function<double(int)>& rate) {
+    std::vector<int> used;
+    for (int i = 0; i < steps; ++i) {
+        int threads = tuner.Threads(initial, max_threads);
+        tuner.Report(threads, rate(threads), 1.0);
+        used.push_back(threads);
+    }
+    return used;
+}
+
+// The threads that the next read of the same pixels starts with, which tries no other threads at first
+int SettledThreads(ReadThreadTuner& tuner, int max_threads) {
+    tuner.Begin(100);
+    return tuner.Threads(1, max_threads);
+}
+} // namespace
+
+TEST(ReadThreadTunerTest, MoreThreadsWhileTheyReadFaster) {
+    // A disk that is not cached, which reads in proportion to the threads
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    auto used = TuneSteps(tuner, 2, 64, 20, [](int threads) { return 100.0 * threads; });
+    EXPECT_LE(std::find(used.begin(), used.end(), 64) - used.begin(), 10);
+    EXPECT_EQ(SettledThreads(tuner, 64), 64);
+}
+
+TEST(ReadThreadTunerTest, FewerThreadsWhenMoreReadSlower) {
+    // A hard disk, which seeks between the reads of the threads
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    TuneSteps(tuner, 16, 64, 30, [](int threads) { return 1000.0 / threads; });
+    EXPECT_EQ(SettledThreads(tuner, 64), 1);
+}
+
+TEST(ReadThreadTunerTest, StaysAtTheFastestThreads) {
+    // Fastest with 8 threads. The probes of 4 and 16 threads read slower, so the tuner goes back to 8.
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    auto rate = [](int threads) { return 1000.0 - 100.0 * std::pow(std::log2(threads) - 3, 2); };
+    auto used = TuneSteps(tuner, 1, 64, 40, rate);
+    EXPECT_GE(std::count(used.end() - 20, used.end(), 8), 10);
+    for (int threads : std::vector<int>(used.end() - 20, used.end())) {
+        EXPECT_TRUE((threads == 4) || (threads == 8) || (threads == 16)) << threads;
+    }
+    EXPECT_EQ(SettledThreads(tuner, 64), 8);
+}
+
+TEST(ReadThreadTunerTest, AboutAsFastKeepsTheThreads) {
+    // A cached file that all the threads read at about the same rate, within 10%
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    TuneSteps(tuner, 32, 64, 30, [](int threads) { return 1000.0 + 5.0 * (threads % 3); });
+    EXPECT_EQ(SettledThreads(tuner, 64), 32);
+}
+
+TEST(ReadThreadTunerTest, TheNextReadOfTheSameSizeStartsWhereTheLastEnded) {
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    TuneSteps(tuner, 2, 64, 20, [](int threads) { return 100.0 * threads; });
+    EXPECT_EQ(SettledThreads(tuner, 64), 64);
+    // At most the threads allowed now
+    EXPECT_EQ(tuner.Threads(2, 8), 8);
+}
+
+TEST(ReadThreadTunerTest, ReadsOfAboutTheSameSizeTuneTogether) {
+    // Reads of two steps each, as the boxes of a PV image, still tune the threads. Their first steps are slower, and are
+    // not compared.
+    ReadThreadTuner tuner;
+    for (int read = 0; read < 20; ++read) {
+        tuner.Begin(100 + read);
+        int threads = tuner.Threads(2, 64);
+        tuner.Report(threads, 10.0, 1.0);
+        TuneSteps(tuner, 2, 64, 1, [](int threads) { return 100.0 * threads; });
+    }
+    EXPECT_EQ(SettledThreads(tuner, 64), 64);
+
+    // A read of other pixels starts again
+    tuner.Begin(1000);
+    EXPECT_EQ(tuner.Threads(2, 64), 2);
+}
+
+TEST(ReadThreadTunerTest, TriesLessOftenWhileTheyFail) {
+    // A cached file, which all the threads read fastest. After the tries of fewer threads fail, few steps try them.
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    auto used = TuneSteps(tuner, 16, 16, 200, [](int threads) { return 100.0 * threads; });
+    EXPECT_LE(std::count_if(used.end() - 100, used.end(), [](int threads) { return threads != 16; }), 5);
 }

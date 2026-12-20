@@ -18,6 +18,7 @@
 
 #include "../FileLoader.h"
 #include "../RegionSpectralPace.h"
+#include "ReadThreadTuner.h"
 
 namespace carta {
 
@@ -69,16 +70,19 @@ private:
     // The device, inode, size and modification time of the file that the descriptor reads
     using PixelFile = std::tuple<dev_t, ino_t, off_t, time_t>;
     PixelFile _pixel_file;
-    // The number of threads that read a file at once. Zero until SetIoThreads.
+    // The most threads that read a file at once. Zero until SetIoThreads.
     static std::atomic<int> _io_threads;
+    // The threads that read this file, for the cursor and for regions, which read differently
+    ReadThreadTuner _cursor_threads;
+    ReadThreadTuner _region_threads;
 
     void OpenPixelFile(unsigned int hdu_num);
     void ClosePixelFile();
     // Whether the path still names the file that the descriptor reads. casacore opens the image again by its path when
     // the file changes. Then the loader leaves the profiles to the image.
     bool PixelFileUnchanged() const;
-    // Reads channels [first_z, first_z + num_z) of one pixel. The caller holds _pixel_mutex.
-    bool ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z);
+    // Reads channels [first_z, first_z + num_z) of one pixel with `threads` threads. The caller holds _pixel_mutex.
+    bool ReadPixelSpectrum(float* data, off_t first_pixel, off_t z_step, int num_z, int threads);
     // The offset of pixel (x, y, 0, stokes) from the first pixel, in pixels, and the step between channels.
     // Returns false if the image has no channel axis or the pixel is outside it.
     bool PixelPosition(int x, int y, int stokes, off_t& first_pixel, off_t& z_step);
