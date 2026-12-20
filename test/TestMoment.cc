@@ -74,16 +74,22 @@ public:
         EXPECT_TRUE(casacore::allEQ(image1->getMask(), image2->getMask()));
     }
 
-    // Dispersion of each profile along the spectral axis in radio velocity, computed in double precision about the mean velocity
+    // Dispersion of each profile along the spectral axis, computed in double precision about the mean coordinate: in radio
+    // velocity if the image has a rest frequency, otherwise in frequency
     static std::vector<float> ReferenceDispersion(const casacore::ImageInterface<float>& image) {
         casacore::SpectralCoordinate spectral = image.coordinates().spectralCoordinate();
         spectral.setVelocity("km/s", casacore::MDoppler::RADIO);
+        bool to_velocity = spectral.restFrequency() > 0;
         const auto& shape = image.shape();
-        std::vector<double> velocities(shape[2]);
+        std::vector<double> coordinates(shape[2]);
         for (int z = 0; z < shape[2]; ++z) {
             double frequency;
             spectral.toWorld(frequency, z);
-            spectral.frequencyToVelocity(velocities[z], frequency);
+            if (to_velocity) {
+                spectral.frequencyToVelocity(coordinates[z], frequency);
+            } else {
+                coordinates[z] = frequency;
+            }
         }
 
         std::vector<float> dispersion;
@@ -101,7 +107,7 @@ public:
                     if (mask(casacore::IPosition(1, z))) {
                         double value = values(casacore::IPosition(1, z));
                         sum += value;
-                        sum_v += value * velocities[z];
+                        sum_v += value * coordinates[z];
                         ++n;
                     }
                 }
@@ -110,7 +116,7 @@ public:
                     double mean = sum_v / sum;
                     for (int z = 0; z < shape[2]; ++z) {
                         if (mask(casacore::IPosition(1, z))) {
-                            variance += values(casacore::IPosition(1, z)) * (velocities[z] - mean) * (velocities[z] - mean);
+                            variance += values(casacore::IPosition(1, z)) * (coordinates[z] - mean) * (coordinates[z] - mean);
                         }
                     }
                     variance = std::abs(variance / sum);
@@ -119,6 +125,22 @@ public:
             }
         }
         return dispersion;
+    }
+
+    // The image whose moments carta computes: an image with a beam for each plane is first convolved to their common beam
+    static std::shared_ptr<const casacore::ImageInterface<float>> MomentInput(
+        const std::shared_ptr<casacore::ImageInterface<float>>& image) {
+        if (!image->imageInfo().hasMultipleBeams()) {
+            return image;
+        }
+        casacore::GaussianBeam beam = casa::CasaImageBeamSet(image->imageInfo().getBeamSet()).getCommonBeam();
+        carta::Image2DConvolver<float> convolver(image, nullptr, "", "", false, nullptr);
+        auto dir_axes = image->coordinates().directionAxesNumbers();
+        convolver.setAxes(std::make_pair(dir_axes[0], dir_axes[1]));
+        convolver.setKernel("gaussian", beam.getMajor(), beam.getMinor(), beam.getPA(true));
+        convolver.setScale(-1);
+        convolver.setTargetRes(true);
+        return convolver.convolve();
     }
 
     static void GenerateMoments(
@@ -186,7 +208,7 @@ public:
                 // casa squares the mean coordinate in single precision, so the dispersion is compared with a reference instead
                 std::vector<float> data;
                 GetImageData(carta_moment_image, data);
-                auto reference = ReferenceDispersion(*image);
+                auto reference = ReferenceDispersion(*MomentInput(image));
                 ASSERT_EQ(data.size(), reference.size());
                 for (int j = 0; j < data.size(); ++j) {
                     EXPECT_NEAR(data[j], reference[j], 1e-6 * std::max(1.0f, reference[j])) << "pixel " << j;
@@ -209,7 +231,7 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     std::shared_ptr<casacore::ImageInterface<float>> image = std::make_shared<casacore::FITSImage>(file_path.string());
     int moment_axis(2);
 
-    GenerateMoments(image, moment_axis);
+    GenerateMoments(image, moment_axis, true);
 }
 
 class MomentValueTest : public ::testing::Test {
