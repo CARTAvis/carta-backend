@@ -946,6 +946,48 @@ TEST_F(RegionSpectralProfileTest, FitsRegionFluxDensityWithABeamPerStokes) {
     }
 }
 
+// The square of 0.0012692455 as a float is not the square as a double, so its RMS would differ from the pixel value
+TEST_F(RegionSpectralProfileTest, FitsRegionOfOnePixelSquaresAsDoubles) {
+    const int width(4), height(4), depth(3);
+    std::vector<float> pixels((size_t)width * height * depth, 1.0f);
+    for (int z = 0; z < depth; ++z) {
+        pixels[(size_t)z * width * height + 2 * width + 1] = 0.0012692455f * (1 + z);
+    }
+    auto path = TestRoot() / "data" / "generated" / "one_pixel_region.fits";
+    fs::create_directory(path.parent_path());
+    fs::remove(path);
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {width, height, depth};
+    fits_create_diskfile(&fptr, path.c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    fits_write_img(fptr, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    int close_status(0);
+    if (fptr) {
+        fits_close_file(fptr, &close_status);
+    }
+    ASSERT_EQ(status, 0);
+
+    auto loader = carta::FileLoader::GetLoader(path);
+    auto frame = std::make_shared<Frame>(0, loader, "0");
+    ASSERT_TRUE(frame->IsValid());
+    ASSERT_TRUE(frame->UseLoaderSpectralData(casacore::IPosition(2, 1, 1)));
+
+    casacore::Array<casacore::Bool> mask(casacore::IPosition(2, 1, 1), true);
+    const casacore::ArrayLattice<casacore::Bool> lattice(mask);
+    std::mutex image_mutex;
+    std::map<CARTA::StatsType, std::vector<double>> profile;
+    float progress = 0.0;
+    ASSERT_TRUE(loader->GetRegionSpectralData(
+        7, AxisRange(0, depth - 1), 0, lattice, casacore::IPosition(2, 1, 2), image_mutex, profile, progress, {}));
+    for (int z = 0; z < depth; ++z) {
+        const double value = 0.0012692455f * (1 + z);
+        EXPECT_EQ(profile[CARTA::StatsType::NumPixels][z], 1) << "channel " << z;
+        EXPECT_EQ(profile[CARTA::StatsType::RMS][z], value) << "channel " << z;
+        EXPECT_EQ(profile[CARTA::StatsType::SumSq][z], value * value) << "channel " << z;
+    }
+}
+
 // The loader sums 64-bit pixels as floats, as casacore does. 1 + 2^-26 is not a float, and becomes 1.
 TEST_F(RegionSpectralProfileTest, FitsRegionSumsDoublePixelsAsFloats) {
     auto path = TestRoot() / "data" / "generated" / "double_region.fits";

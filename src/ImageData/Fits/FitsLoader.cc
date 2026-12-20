@@ -679,8 +679,8 @@ bool FitsLoader::OpenBeamsTable(fitsfile*& fptr) {
 
 bool FitsLoader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& /*image_mutex*/) {
     std::shared_lock lock(_pixel_mutex);
-    return (_pixel_fd >= 0) && (_axes.x == 0) && (_axes.y == 1) && (_axes.z >= 0) && (region_shape.size() >= 2) &&
-           (region_shape(0) * region_shape(1) > 1) && _image && PixelFileUnchanged();
+    return (_pixel_fd >= 0) && (_axes.x == 0) && (_axes.y == 1) && (_axes.z >= 0) && (region_shape.size() >= 2) && _image &&
+           PixelFileUnchanged();
 }
 
 bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,

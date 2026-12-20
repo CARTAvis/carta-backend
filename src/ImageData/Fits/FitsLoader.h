@@ -41,7 +41,7 @@ public:
         std::mutex& image_mutex, const SpectralReadProgress& progress) override;
 
     // Region spectral profiles of the same images: the loader reads the bounding box of each channel in parallel and
-    // calculates the stats. Not for a point, whose stats the region handler takes from the cursor read.
+    // calculates the stats. A region of one pixel is read here too, so that its squares are doubles as for larger regions.
     bool UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex) override;
     // Reads for about _region_spectral_time, and the next call continues from there. The channels not read yet are NaN.
     bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
