@@ -153,16 +153,28 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
     // zeros far from the line
     double first_coordinate(0), sum_offset(0), sum_offset_sq(0);
     bool has_first_coordinate(false);
-    T min_value(0), max_value(0);
-    casacore::uInt min_channel(0), max_channel(0);
-    for (casacore::uInt i = 0; i < profile.size(); ++i) {
+    auto selected = [&](casacore::uInt i) {
         if (mask && !mask[i]) {
-            continue;
+            return false;
         }
         if (_do_include && !((select[i] >= _range[0]) && (select[i] <= _range[1]))) {
-            continue;
+            return false;
         }
         if (_do_exclude && !((select[i] <= _range[0]) || (select[i] >= _range[1]))) {
+            return false;
+        }
+        return true;
+    };
+    // The minimum and maximum start at the first selected value. A check for the first value inside the loop made it 1.5 times slower.
+    casacore::uInt first = 0;
+    while ((first < profile.size()) && !selected(first)) {
+        ++first;
+    }
+    T min_value = (first < profile.size()) ? values[first] : T(0);
+    T max_value = min_value;
+    casacore::uInt min_channel(first), max_channel(first);
+    for (casacore::uInt i = first; i < profile.size(); ++i) {
+        if (!selected(i)) {
             continue;
         }
         T datum = values[i];
@@ -171,11 +183,11 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
         sum += value;
         sum_sq += value * value;
         n_nonzero += (value != 0);
-        if ((n_points == 1) || (datum < min_value)) {
+        if (datum < min_value) {
             min_value = datum;
             min_channel = i;
         }
-        if ((n_points == 1) || (datum > max_value)) {
+        if (datum > max_value) {
             max_value = datum;
             max_channel = i;
         }
