@@ -715,7 +715,6 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // The rows of the bounding box are an image width apart in the file. Read several rows in one read, with the pixels
     // between them, and keep the pixels of the box: a read for each row is much slower, with a cold or a warm file cache.
     // A read has a limit, so that a narrow region in a wide image does not need a buffer as large as its rows.
-    const size_t box_pixels = (size_t)width * height;
     const size_t pixel_bytes = _pixel_bytes;
     const size_t max_read_bytes = 4 << 20;
     const int rows_per_read = std::clamp((int)(max_read_bytes / (image_width * pixel_bytes)), 1, height);
@@ -736,7 +735,8 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         }
     }
 
-    // The buffers of each thread, by OpenMP thread number. They are kept for the whole call, and not set to zero.
+    // The buffers of each thread, by OpenMP thread number: the rows that one read gives, and the pixels of one row. They
+    // are kept for the whole call, and not set to zero.
     const int max_threads = IoThreads();
     std::vector<std::unique_ptr<unsigned char[]>> thread_rows(max_threads);
     std::vector<std::unique_ptr<float[]>> thread_values(max_threads);
@@ -759,7 +759,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                     thread_rows[thread].reset(new unsigned char[read_bytes_max]);
                 }
                 if (!thread_values[thread]) {
-                    thread_values[thread].reset(new float[box_pixels]);
+                    thread_values[thread].reset(new float[width]);
                 }
             } catch (const std::bad_alloc&) {
                 ok = false;
@@ -773,43 +773,34 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 }
                 const size_t z = first + i;
                 const off_t box_offset = _pixel_offset + (first_pixel + z_step * (range.from + z)) * pixel_bytes;
+                // The spread is summed about the first valid pixel, because sum_sq - sum^2 / n loses a small spread about a
+                // large mean. As that pixel is one of the pixels, the loss is at most that of a sum of n numbers.
+                double shift(DOUBLE_NAN);
+                ChannelSums sums;
                 for (int row = 0; ok && (row < height); row += rows_per_read) {
                     const int num_rows = std::min(rows_per_read, height - row);
                     const size_t read_bytes = ((size_t)(num_rows - 1) * image_width + width) * pixel_bytes;
                     ok = ReadFully(_pixel_fd, rows, read_bytes, box_offset + (off_t)row * image_width * pixel_bytes);
                     for (int row_read = 0; ok && (row_read < num_rows); ++row_read) {
-                        // Only the pixels of the row that are in the region
+                        // Decode and sum only the pixels of the row that are in the region
                         const auto [first_column, last_column] = spans[row + row_read];
                         const unsigned char* bytes = &rows[(size_t)row_read * image_width * pixel_bytes];
-                        float* pixels = &values[(size_t)(row + row_read) * width];
+                        const casacore::Bool* in_region = mask_data + (size_t)(row + row_read) * width;
                         for (int column = first_column; column <= last_column; ++column) {
-                            pixels[column] = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
+                            values[column] = (pixel_bytes == 8) ? FilePixel<8>(bytes + column * 8) : FilePixel<4>(bytes + column * 4);
                         }
+                        for (int column = first_column; std::isnan(shift) && (column <= last_column); ++column) {
+                            if (in_region[column] && std::isfinite(values[column])) {
+                                shift = values[column];
+                            }
+                        }
+                        sums.AddRow(values, in_region, first_column, last_column, std::isnan(shift) ? 0.0 : shift);
                     }
                 }
                 if (!ok) {
                     continue;
                 }
 
-                // The spread is summed about the first valid pixel, because sum_sq - sum^2 / n loses a small spread about a
-                // large mean. As that pixel is one of the pixels, the loss is at most that of a sum of n numbers.
-                double shift(DOUBLE_NAN);
-                for (int row = 0; std::isnan(shift) && (row < height); ++row) {
-                    const float* pixels = &values[(size_t)row * width];
-                    const casacore::Bool* in_region = mask_data + (size_t)row * width;
-                    for (int column = spans[row].first; column <= spans[row].second; ++column) {
-                        if (in_region[column] && std::isfinite(pixels[column])) {
-                            shift = pixels[column];
-                            break;
-                        }
-                    }
-                }
-
-                ChannelSums sums;
-                for (int row = 0; row < height; ++row) {
-                    sums.AddRow(&values[(size_t)row * width], mask_data + (size_t)row * width, spans[row].first, spans[row].second,
-                        std::isnan(shift) ? 0.0 : shift);
-                }
                 const double n = ChannelSums::Total(sums.count);
                 const double nans = ChannelSums::Total(sums.masked) - n;
                 if (n == 0) {
@@ -823,7 +814,8 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
                 const double highest = *std::max_element(sums.highest, sums.highest + LANES);
                 const double shifted = ChannelSums::Total(sums.shifted);
                 const double shifted_sq = ChannelSums::Total(sums.shifted_sq);
-                const double total_sq_deviation = shifted_sq - shifted * shifted / n;
+                // Not below zero, which rounding could give for a very large region
+                const double total_sq_deviation = std::max(0.0, shifted_sq - shifted * shifted / n);
 
                 state.SetChannel(z, {n, nans, total, total_sq, lowest, highest, total_sq_deviation},
                     total * (flux_factors ? flux_factors[range.from + z] : flux_factor));
