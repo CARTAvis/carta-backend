@@ -33,6 +33,13 @@ private:
     void SetFileLineRegions(std::vector<std::string>& file_lines);
 
     /**
+     * @brief Check whether a text line has the center of the textbox line before it, so that it is the textbox's text.
+     * @param textbox_line Textbox line of region file
+     * @param text_line Text line of region file
+     */
+    bool HaveSameCenter(std::string textbox_line, std::string text_line);
+
+    /**
      * @brief Check if region file line is a DS9 coordinate.
      * @param file_line Line of region file to check
      */

@@ -575,7 +575,8 @@ TEST_F(RegionImportExportTest, Ds9TextboxKeepsStyleWhenTextIsRejected) {
 class Ds9ImportTextboxTest : public ::testing::TestWithParam<std::tuple<std::string, std::vector<std::string>>> {};
 
 TEST_P(Ds9ImportTextboxTest, PairsTextboxWithItsTextOnly) {
-    // A textbox takes the style of the text line after it. Any other line, or a rejected textbox, keeps its own regions.
+    // A textbox takes the style of the text line after it, at the same center. Any other line, or a rejected textbox, keeps its own
+    // regions.
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
     carta::RegionHandler region_handler;
@@ -605,7 +606,11 @@ INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportTextboxTest,
         std::make_tuple("# textbox(5,5,4,2,0) color=red\n# textbox(6,6,4,2,0) color=green\n# text(6,6) text={b} color=blue",
             std::vector<std::string>{"red", "blue:b"}),
         std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5,5) text={a} color=blue\n# text(6,6) text={b} color=green",
-            std::vector<std::string>{"blue:a", "green:b"})));
+            std::vector<std::string>{"blue:a", "green:b"}),
+        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5.0,5.00) text={a} color=blue", std::vector<std::string>{"blue:a"}),
+        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(8,8) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
+        std::make_tuple("# textbox(5,5,1e999,2,0) color=red\n# text(8,8) text={b} color=blue\ncircle(3,3,1) color=green",
+            std::vector<std::string>{"blue:b", "green"})));
 
 TEST_F(RegionImportExportTest, Ds9TextboxStyleSurvivesExportAndImport) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");

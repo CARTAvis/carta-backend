@@ -54,6 +54,7 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
     bool ds9_coord_ok(true);            // flag for invalid coord line
     bool is_combo_region(false);        // flag for combining two region lines (textbox + text)
     RegionProperties region_properties; // for combined regions
+    std::string textbox_line;           // the textbox line of a combined region, to match the center of its text line
 
     for (auto& line : file_lines) {
         // skip blank line and comment (check for annotation region)
@@ -88,7 +89,7 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             size_t name_start = line.find_first_not_of("# ");
             bool is_text = (name_start != std::string::npos) && (line.compare(name_start, 4, "text") == 0) &&
                            (line.compare(name_start, 7, "textbox") != 0);
-            bool is_textbox_text = is_combo_region && is_text;
+            bool is_textbox_text = is_combo_region && is_text && HaveSameCenter(textbox_line, line);
             if (is_textbox_text) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
@@ -104,6 +105,9 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
                 region_properties = SetRegion(line);
             }
             is_combo_region = (line.find("textbox") == 0); // parsing line strips leading #
+            if (is_combo_region) {
+                textbox_line = line;
+            }
 
             if (!is_combo_region && region_properties.state.RegionDefined()) {
                 _regions.push_back(region_properties);
@@ -115,6 +119,38 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
         // A textbox on the last line
         _regions.push_back(region_properties);
     }
+}
+
+bool Ds9Importer::HaveSameCenter(std::string textbox_line, std::string text_line) {
+    std::vector<std::string> textbox_parameters, text_parameters;
+    std::unordered_map<std::string, std::string> properties;
+    ParseRegionParameters(textbox_line, textbox_parameters, properties);
+    ParseRegionParameters(text_line, text_parameters, properties);
+    if (textbox_parameters.size() < 3 || text_parameters.size() < 3) {
+        return false;
+    }
+
+    for (size_t i = 1; i < 3; ++i) {
+        // Compare numbers by value, and anything else, such as sexagesimal, as written
+        const std::string& a(textbox_parameters[i]);
+        const std::string& b(text_parameters[i]);
+        try {
+            size_t a_end, b_end;
+            double a_value = std::stod(a, &a_end);
+            double b_value = std::stod(b, &b_end);
+            if (a_end == a.size() && b_end == b.size()) {
+                if (a_value != b_value) {
+                    return false;
+                }
+                continue;
+            }
+        } catch (const std::logic_error&) { // std::invalid_argument or std::out_of_range
+        }
+        if (a != b) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Coordinate system handlers
