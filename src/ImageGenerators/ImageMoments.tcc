@@ -275,8 +275,13 @@ std::vector<std::shared_ptr<casacore::MaskedLattice<T>>> ImageMoments<T>::create
         casacore::Unit moment_units;
         good_units = this->_setOutThings(suffix, moment_units, image_units, moment_axis_units, moments_p(i), convertToVelocity_p);
         if (good_units && (moments_p(i) == casa::MomentsBase<T>::WEIGHTED_DISPERSION_COORDINATE) && !convertToVelocity_p) {
-            // The dispersion is the square root of the variance, so it has the unit of the axis, not its square
-            moment_units = casacore::Unit(moment_axis_units); // setName would keep the dimension of the squared unit
+            // The dispersion is the square root of the variance, so it has the unit of the axis, not its square. setName would keep
+            // the dimension of the squared unit, but casacore cannot make a unit it does not know, so then keep only its name.
+            if (casacore::UnitVal::check(moment_axis_units)) {
+                moment_units = casacore::Unit(moment_axis_units);
+            } else {
+                moment_units.setName(moment_axis_units);
+            }
         }
 
         // Create output image(s). Either casacore::PagedImage or TempImage

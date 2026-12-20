@@ -103,21 +103,25 @@ double MomentCalculator<T>::Coordinate(double pixel, bool weighted) {
 template <class T>
 void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::Vector<casacore::Bool>& moments_mask,
     const casacore::Vector<T>& profile, const casacore::Vector<casacore::Bool>& profile_mask, const casacore::IPosition& position) {
-    // Contiguous copies of strided profiles, as casa reads them
-    bool delete_values, delete_mask(false), delete_selection(false);
-    const T* values = profile.getStorage(delete_values);
-    const casacore::Bool* mask = profile_mask.empty() ? nullptr : profile_mask.getStorage(delete_mask);
+    // Contiguous copies of strided profiles, as casa reads them, freed on return or on an exception
+    Storage<T> value_storage(profile);
+    const T* values = value_storage.data();
+    std::unique_ptr<Storage<casacore::Bool>> mask_storage;
+    if (!profile_mask.empty()) {
+        mask_storage.reset(new Storage<casacore::Bool>(profile_mask));
+    }
+    const casacore::Bool* mask = mask_storage ? mask_storage->data() : nullptr;
 
     // The range selects pixels by the values of the selection lattice if there is one
-    casacore::Vector<T> selection;
+    casacore::Array<T> selection;
+    std::unique_ptr<Storage<T>> selection_storage;
     const T* select = values;
     if (_selection_lattice && (_do_include || _do_exclude)) {
         casacore::IPosition slice_shape(position.size(), 1);
         slice_shape[_moment_axis] = profile.size();
-        casacore::Array<T> slice;
-        _selection_lattice->getSlice(slice, position, slice_shape, true);
-        selection.reference(slice);
-        select = selection.getStorage(delete_selection);
+        _selection_lattice->getSlice(selection, position, slice_shape, true);
+        selection_storage.reset(new Storage<T>(selection));
+        select = selection_storage->data();
     }
 
     if (!_separable) {
@@ -133,8 +137,10 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
     _channels.clear();
     size_t n_points(0), n_nonzero(0);
     double sum(0), sum_sq(0);
-    // Sums of the coordinate offsets from the first selected channel, so that they do not lose precision to a large coordinate
+    // Sums of the coordinate offsets from the first nonzero value, so that they do not lose precision to a large coordinate or to
+    // zeros far from the line
     double first_coordinate(0), sum_offset(0), sum_offset_sq(0);
+    bool has_first_coordinate(false);
     T min_value(1.0e30), max_value(-1.0e30);
     casacore::Int min_channel(-1), max_channel(-1);
     for (casacore::uInt i = 0; i < profile.size(); ++i) {
@@ -161,10 +167,11 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
             max_value = datum;
             max_channel = i;
         }
-        if (_weighted_coordinates) {
+        if (_weighted_coordinates && (value != 0)) {
             double coordinate = _separable ? _channel_coordinates[i] : Coordinate(i, true);
-            if (n_points == 1) {
+            if (!has_first_coordinate) {
                 first_coordinate = coordinate;
+                has_first_coordinate = true;
             }
             double offset = coordinate - first_coordinate;
             sum_offset += value * offset;
@@ -175,14 +182,6 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
             _channels.push_back(i);
         }
     }
-
-    if (mask) {
-        profile_mask.freeStorage(mask, delete_mask);
-    }
-    if (select != values) {
-        selection.freeStorage(select, delete_selection);
-    }
-    profile.freeStorage(values, delete_values);
 
     if (n_points == 0) {
         moments = T(0);
@@ -239,7 +238,8 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
     }
 
     if (_median_coordinate) {
-        // Where the running sum of |value| reaches half of the total, interpolated between channels
+        // Where the running sum of |value| reaches half of the total. Each channel adds its |value| evenly across its width, from its
+        // lower edge (pixel - 0.5) to its upper edge (pixel + 0.5), and a channel that is not selected adds nothing.
         double total(0);
         for (const auto& value : _values) {
             total += std::abs(value);
@@ -247,14 +247,12 @@ void MomentCalculator<T>::multiProcess(casacore::Vector<T>& moments, casacore::V
         double half(total / 2), running(0);
         double median_pixel(_channels[0]);
         for (size_t k = 0; k < n_points; ++k) {
-            double next = running + std::abs(_values[k]);
-            if (next >= half) {
-                if (k > 0) {
-                    median_pixel = _channels[k - 1] + (half - running) / (next - running) * (double(_channels[k]) - _channels[k - 1]);
-                }
+            double weight = std::abs(_values[k]);
+            if (running + weight >= half) {
+                median_pixel = (weight > 0) ? _channels[k] - 0.5 + (half - running) / weight : _channels[k];
                 break;
             }
-            running = next;
+            running += weight;
         }
         _results[IM::MEDIAN_COORDINATE] = Coordinate(median_pixel, false);
     }

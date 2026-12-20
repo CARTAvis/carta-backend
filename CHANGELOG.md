@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed key clash affecting some cached channel histograms and stats ([#1651](https://github.com/CARTAvis/carta-backend/issues/1651)).
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
-* Fixed moment images along an axis in frequency or another unit than velocity: the integrated moment used the square of the channel width and the dispersion had a squared unit. Fixed the dispersion losing precision, and being kept for a single channel, and the median coordinate not being interpolated between channels ([#1740](https://github.com/CARTAvis/carta-backend/issues/1740)).
+* Fixed moment images along an axis that is not converted to velocity: the integrated moment used the square of the channel width and the dispersion had a squared unit. Fixed the dispersion losing precision, and being kept for a single nonzero channel, and the median coordinate, which now finds where the running sum of absolute values reaches half of the total, interpolated between channel edges ([#1740](https://github.com/CARTAvis/carta-backend/issues/1740)).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

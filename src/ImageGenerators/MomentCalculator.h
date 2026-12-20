@@ -44,6 +44,26 @@ public:
 private:
     using IM = casa::MomentsBase<T>;
 
+    // Contiguous storage of an array, freed when it goes out of scope
+    template <class V>
+    class Storage {
+    public:
+        explicit Storage(const casacore::Array<V>& array) : _array(array), _data(array.getStorage(_delete)) {}
+        Storage(const Storage&) = delete;
+        Storage& operator=(const Storage&) = delete;
+        ~Storage() {
+            _array.freeStorage(_data, _delete);
+        }
+        const V* data() const {
+            return _data;
+        }
+
+    private:
+        const casacore::Array<V>& _array;
+        bool _delete;
+        const V* _data;
+    };
+
     // Coordinate of a pixel on the moment axis, at the position set in _pixel. casa converts the weighted coordinates with the
     // requested velocity type, and the coordinates of the maximum, minimum and median with the image's own spectral coordinate.
     double Coordinate(double pixel, bool weighted);

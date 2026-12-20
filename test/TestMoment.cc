@@ -10,6 +10,7 @@
 #include "Logger/Logger.h"
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/coordinates/Coordinates/TabularCoordinate.h>
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/TempImage.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
@@ -74,9 +75,11 @@ public:
         EXPECT_TRUE(casacore::allEQ(image1->getMask(), image2->getMask()));
     }
 
-    // Dispersion of each profile along the spectral axis, computed in double precision about the mean coordinate: in radio
-    // velocity if the image has a rest frequency, otherwise in frequency
-    static std::vector<float> ReferenceDispersion(const casacore::ImageInterface<float>& image) {
+    // Dispersion of each profile along the spectral axis 2 of Stokes 0, computed in double precision about the mean coordinate: in
+    // radio velocity if the image has a rest frequency, otherwise in frequency. It is masked for a zero sum or variance, or for
+    // fewer than two nonzero values.
+    static void ReferenceDispersion(
+        const casacore::ImageInterface<float>& image, std::vector<float>& dispersion, std::vector<bool>& valid) {
         casacore::SpectralCoordinate spectral = image.coordinates().spectralCoordinate();
         spectral.setVelocity("km/s", casacore::MDoppler::RADIO);
         bool to_velocity = spectral.restFrequency() > 0;
@@ -92,7 +95,6 @@ public:
             }
         }
 
-        std::vector<float> dispersion;
         for (int y = 0; y < shape[1]; ++y) {
             for (int x = 0; x < shape[0]; ++x) {
                 casacore::IPosition start(shape.size(), 0), length(shape.size(), 1);
@@ -108,7 +110,7 @@ public:
                         double value = values(casacore::IPosition(1, z));
                         sum += value;
                         sum_v += value * coordinates[z];
-                        ++n;
+                        n += (value != 0);
                     }
                 }
                 double variance(0);
@@ -121,10 +123,10 @@ public:
                     }
                     variance = std::abs(variance / sum);
                 }
-                dispersion.push_back((n > 1 && variance > 0) ? std::sqrt(variance) : 0); // a masked pixel has the value 0
+                valid.push_back(n > 1 && variance > 0);
+                dispersion.push_back(valid.back() ? std::sqrt(variance) : 0);
             }
         }
-        return dispersion;
     }
 
     // The image whose moments carta computes: an image with a beam for each plane is first convolved to their common beam
@@ -143,8 +145,7 @@ public:
         return convolver.convolve();
     }
 
-    static void GenerateMoments(
-        const std::shared_ptr<casacore::ImageInterface<float>>& image, int moments_axis, bool check_dispersion = false) {
+    static void GenerateMoments(const std::shared_ptr<casacore::ImageInterface<float>>& image, int moments_axis) {
         ASSERT_TRUE(image) << "Image must not be null";
         // create casa/carta moments generators
         casacore::LogOrigin casa_log("casa::ImageMoment", "createMoments", WHERE);
@@ -204,14 +205,21 @@ public:
             SCOPED_TRACE("moment " + std::to_string(moments[i]));
             if (moments[i] != casa::MomentsBase<float>::WEIGHTED_DISPERSION_COORDINATE) {
                 CompareImageData(casa_moment_image, carta_moment_image);
-            } else if (check_dispersion) {
+            } else {
                 // casa squares the mean coordinate in single precision, so the dispersion is compared with a reference instead
-                std::vector<float> data;
+                std::vector<float> data, reference;
+                std::vector<bool> valid;
                 GetImageData(carta_moment_image, data);
-                auto reference = ReferenceDispersion(*MomentInput(image));
+                ReferenceDispersion(*MomentInput(image), reference, valid);
                 ASSERT_EQ(data.size(), reference.size());
-                for (int j = 0; j < data.size(); ++j) {
-                    EXPECT_NEAR(data[j], reference[j], 1e-6 * std::max(1.0f, reference[j])) << "pixel " << j;
+                casacore::Array<bool> mask = carta_moment_image->getMask();
+                ASSERT_EQ(mask.nelements(), valid.size());
+                auto mask_iter = mask.begin();
+                for (int j = 0; j < data.size(); ++j, ++mask_iter) {
+                    EXPECT_EQ(*mask_iter, valid[j]) << "pixel " << j;
+                    if (valid[j]) {
+                        EXPECT_NEAR(data[j], reference[j], 1e-6 * std::max(1.0f, reference[j])) << "pixel " << j;
+                    }
                 }
             }
         }
@@ -223,15 +231,16 @@ TEST_F(MomentTest, CheckConsistency) {
     std::shared_ptr<casacore::ImageInterface<float>> image = std::make_shared<casacore::FITSImage>(file_path.string());
     int moment_axis(2);
 
-    GenerateMoments(image, moment_axis, true);
+    GenerateMoments(image, moment_axis);
 }
 
 TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     auto file_path = FitsImages() / "small_perplanebeam.fits";
     std::shared_ptr<casacore::ImageInterface<float>> image = std::make_shared<casacore::FITSImage>(file_path.string());
+    ASSERT_TRUE(image->imageInfo().hasMultipleBeams()); // so that the moments are computed from the convolved image
     int moment_axis(2);
 
-    GenerateMoments(image, moment_axis, true);
+    GenerateMoments(image, moment_axis);
 }
 
 class MomentValueTest : public ::testing::Test {
@@ -325,6 +334,25 @@ TEST_F(MomentValueTest, DispersionInHzIsPrecise) {
     EXPECT_TRUE(moment.unit == casacore::Unit("Hz")); // a frequency, not its square
 }
 
+TEST_F(MomentValueTest, DispersionAlongAnAxisWithAnUnknownUnitKeepsItsName) {
+    casacore::CoordinateSystem csys;
+    casacore::CoordinateUtil::addDirAxes(csys);
+    csys.addCoordinate(casacore::TabularCoordinate(0, 1, 0, "customunit", "Depth"));
+    casacore::IPosition shape(3, 1, 1, 3);
+    auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), csys);
+    casacore::Array<float> values(shape);
+    for (int i = 0; i < 3; ++i) {
+        values(casacore::IPosition(3, 0, 0, i)) = i + 1;
+    }
+    image->put(values);
+    image->setUnits("K");
+    MomentValue moment;
+    ASSERT_NO_THROW(moment = GetMoment(image, IM::WEIGHTED_DISPERSION_COORDINATE));
+    EXPECT_TRUE(moment.mask);
+    EXPECT_NEAR(moment.value, std::sqrt(5.0 / 9), 1e-6); // weights 1, 2, 3 at 0, 1, 2: mean 4 / 3
+    EXPECT_EQ(moment.unit.getName(), "customunit");
+}
+
 TEST_F(MomentValueTest, DispersionOfANarrowLineIsPrecise) {
     // A Gaussian line of 10 channels sigma, in channels of 3908 Hz near 1.42 GHz
     std::vector<float> spectrum(64);
@@ -352,21 +380,28 @@ TEST_F(MomentValueTest, DispersionOfOneChannelIsMasked) {
     EXPECT_TRUE(mean.mask);
 }
 
-TEST_F(MomentValueTest, MedianCoordinateInterpolatesTheRunningSumOfAbsoluteValues) {
-    // |values| 1, 1, 3 add up to 1, 2, 5: half of 5 is reached a sixth of the way from channel 1 to channel 2
+TEST_F(MomentValueTest, MedianCoordinateInterpolatesTheRunningSumOfAbsoluteValuesBetweenChannelEdges) {
+    // Each channel adds its |value| from its lower edge (pixel - 0.5) to its upper edge (pixel + 0.5). |values| 1, 1, 3 add up to
+    // 1, 2, 5: half of 5 is reached a sixth of the way into channel 2, at pixel 1.5 + 0.5 / 3.
     auto image = MakeCube({1, -1, 3}, 1e9, 1e6);
     auto moment = GetMoment(image, IM::MEDIAN_COORDINATE, {}, {0.5, 0.9}); // casa needs a range on one side of 0
     EXPECT_TRUE(moment.mask);
-    EXPECT_NEAR(moment.value, 1e9 + (1 + 1.0 / 6) * 1e6, 128); // a float near 1 GHz has a step of 64 Hz
+    EXPECT_NEAR(moment.value, 1e9 + (1.5 + 0.5 / 3) * 1e6, 128); // a float near 1 GHz has a step of 64 Hz
     EXPECT_EQ(moment.unit.getName(), "Hz");
 
-    image = MakeCube({1, 3, 0}, 1e9, 1e6); // 1, 4: half of 4 is reached a third of the way from channel 0 to channel 1
-    moment = GetMoment(image, IM::MEDIAN_COORDINATE, {0.5, 10});
-    EXPECT_NEAR(moment.value, 1e9 + 1e6 / 3, 128);
+    // The example of #1740: 1, 4, 5, 6 reach half of 6 two thirds of the way into channel 1
+    moment = GetMoment(MakeCube({1, 3, 1, 1}, 1e9, 1e6), IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_NEAR(moment.value, 1e9 + (0.5 + 2.0 / 3) * 1e6, 128);
 
-    image = MakeCube({1, 0, 3}, 1e9, 1e6); // channel 1 is left out: 1, 4 at channels 0 and 2
-    moment = GetMoment(image, IM::MEDIAN_COORDINATE, {0.5, 10});
-    EXPECT_NEAR(moment.value, 1e9 + 2e6 / 3, 128);
+    // A symmetric spectrum has its median at its center
+    moment = GetMoment(MakeCube({1, 1, 1}, 1e9, 1e6), IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_NEAR(moment.value, 1e9 + 1e6, 128);
+    moment = GetMoment(MakeCube({2, 2}, 1e9, 1e6), IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_NEAR(moment.value, 1e9 + 0.5e6, 128);
+
+    // Channel 1 is left out and adds nothing: 1, 4 at channels 0 and 2, so half of 4 is a third of the way into channel 2
+    moment = GetMoment(MakeCube({1, 0, 3}, 1e9, 1e6), IM::MEDIAN_COORDINATE, {0.5, 10});
+    EXPECT_NEAR(moment.value, 1e9 + (1.5 + 1.0 / 3) * 1e6, 128);
 }
 
 TEST_F(MomentValueTest, DispersionOfOneNonzeroChannelAmongZerosIsMasked) {
@@ -376,6 +411,19 @@ TEST_F(MomentValueTest, DispersionOfOneNonzeroChannelAmongZerosIsMasked) {
         auto moment = GetMoment(MakeCube({0, 0.3f + i * 0.01f, 0}, 1.42e9 + i * 7, 3908), IM::WEIGHTED_DISPERSION_COORDINATE);
         EXPECT_FALSE(moment.mask) << "case " << i << ": " << moment.value;
     }
+    auto moment = GetMoment(MakeCube({0, 0.7f, 0}, 1420000000, 131071), IM::WEIGHTED_DISPERSION_COORDINATE);
+    EXPECT_FALSE(moment.mask) << moment.value;
+    EXPECT_EQ(moment.value, 0);
+}
+
+TEST_F(MomentValueTest, DispersionOfALineFarFromTheFirstChannelIsPrecise) {
+    // Without a range the zeros before the line are selected, so the coordinate offsets must not start at the first channel
+    std::vector<float> spectrum(32769, 0);
+    spectrum[32767] = 1e-7f;
+    spectrum[32768] = 1;
+    auto moment = GetMoment(MakeCube(spectrum, 1e9, 1024), IM::WEIGHTED_DISPERSION_COORDINATE);
+    EXPECT_TRUE(moment.mask);
+    EXPECT_NEAR(moment.value, 1024 * std::sqrt(double(1e-7f)) / (1 + double(1e-7f)), 1e-4);
 }
 
 TEST_F(MomentValueTest, NothingSelectedOrZeroSumIsMasked) {
