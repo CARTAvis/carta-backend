@@ -447,7 +447,7 @@ namespace {
 std::vector<int> TuneSteps(ReadThreadTuner& tuner, int initial, int max_threads, int steps, const std::function<double(int)>& rate) {
     std::vector<int> used;
     for (int i = 0; i < steps; ++i) {
-        int threads = tuner.Threads(initial, max_threads);
+        int threads = tuner.Threads(initial, max_threads, max_threads);
         tuner.Report(threads, rate(threads), 1.0);
         used.push_back(threads);
     }
@@ -457,7 +457,7 @@ std::vector<int> TuneSteps(ReadThreadTuner& tuner, int initial, int max_threads,
 // The threads that the next read of the same pixels starts with, which tries no other threads at first
 int SettledThreads(ReadThreadTuner& tuner, int max_threads) {
     tuner.Begin(100);
-    return tuner.Threads(1, max_threads);
+    return tuner.Threads(1, max_threads, max_threads);
 }
 } // namespace
 
@@ -505,7 +505,7 @@ TEST(ReadThreadTunerTest, TheNextReadOfTheSameSizeStartsWhereTheLastEnded) {
     TuneSteps(tuner, 2, 64, 20, [](int threads) { return 100.0 * threads; });
     EXPECT_EQ(SettledThreads(tuner, 64), 64);
     // At most the threads allowed now
-    EXPECT_EQ(tuner.Threads(2, 8), 8);
+    EXPECT_EQ(tuner.Threads(2, 8, 8), 8);
 }
 
 TEST(ReadThreadTunerTest, ReadsOfAboutTheSameSizeTuneTogether) {
@@ -514,7 +514,7 @@ TEST(ReadThreadTunerTest, ReadsOfAboutTheSameSizeTuneTogether) {
     ReadThreadTuner tuner;
     for (int read = 0; read < 20; ++read) {
         tuner.Begin(100 + read);
-        int threads = tuner.Threads(2, 64);
+        int threads = tuner.Threads(2, 64, 64);
         tuner.Report(threads, 10.0, 1.0);
         TuneSteps(tuner, 2, 64, 1, [](int threads) { return 100.0 * threads; });
     }
@@ -522,7 +522,7 @@ TEST(ReadThreadTunerTest, ReadsOfAboutTheSameSizeTuneTogether) {
 
     // A read of other pixels starts again
     tuner.Begin(1000);
-    EXPECT_EQ(tuner.Threads(2, 64), 2);
+    EXPECT_EQ(tuner.Threads(2, 64, 64), 2);
 }
 
 TEST(ReadThreadTunerTest, TriesLessOftenWhileTheyFail) {
@@ -531,4 +531,37 @@ TEST(ReadThreadTunerTest, TriesLessOftenWhileTheyFail) {
     tuner.Begin(100);
     auto used = TuneSteps(tuner, 16, 16, 200, [](int threads) { return 100.0 * threads; });
     EXPECT_LE(std::count_if(used.end() - 100, used.end(), [](int threads) { return threads != 16; }), 5);
+}
+
+TEST(ReadThreadTunerTest, ReadsOfOneStepTune) {
+    // The boxes of a PV image of a cube with up to 4096 channels are read in one step each
+    ReadThreadTuner tuner;
+    for (int read = 0; read < 40; ++read) {
+        tuner.Begin(100);
+        TuneSteps(tuner, 2, 64, 1, [](int threads) { return 100.0 * threads; });
+    }
+    EXPECT_EQ(SettledThreads(tuner, 64), 64);
+}
+
+TEST(ReadThreadTunerTest, ReadsThatGrowSlowlyStartAgain) {
+    // Each read is less than twice the last, but the last is 4 times the first
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    TuneSteps(tuner, 2, 64, 20, [](int threads) { return 100.0 * threads; });
+    for (double bytes : {160.0, 260.0, 420.0}) {
+        tuner.Begin(bytes);
+    }
+    EXPECT_EQ(tuner.Threads(2, 64, 64), 2);
+}
+
+TEST(ReadThreadTunerTest, ATryThatAStepCannotUseIsDropped) {
+    // Steps of 3 channels cannot use a try of 32 threads. The try must not wait for a larger step, where the limit may be
+    // lower by then.
+    ReadThreadTuner tuner;
+    tuner.Begin(100);
+    for (int usable : {1000, 1000, 1000, 3, 3, 3, 3}) {
+        const int threads = tuner.Threads(16, 64, usable);
+        tuner.Report(threads, 100.0 * threads, 1.0);
+    }
+    EXPECT_LE(tuner.Threads(16, 8, 1000), 8);
 }

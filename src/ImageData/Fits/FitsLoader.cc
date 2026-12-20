@@ -425,14 +425,17 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
     _cursor_threads.Begin(_pixel_bytes);
     for (int z = 0; z < depth;) {
         int num_z = std::min(step, depth - z);
-        // All the threads at first, as each channel is a small read far from the next
-        const int threads = _cursor_threads.Threads(IoThreads(), IoThreads());
+        // All the threads at first, as each channel is a small read far from the next. Fewer than 64 channels are read by
+        // one thread.
+        const int threads = _cursor_threads.Threads(IoThreads(), IoThreads(), (num_z >= 64) ? num_z : 1);
         auto t_start = std::chrono::steady_clock::now();
         if (!ReadPixelSpectrum(data.data() + z, first_pixel + z_step * z, z_step, num_z, threads)) {
             spdlog::warn("Could not read the cursor spectrum of a FITS image from its file.");
             data.clear();
             return false;
         }
+        auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
+        _cursor_threads.Report(threads, (double)num_z * _pixel_bytes, dt);
 
         z += num_z;
         if (progress && !progress(z, depth)) {
@@ -444,8 +447,7 @@ bool FitsLoader::GetCursorSpectralData(std::vector<float>& data, int stokes, int
             break;
         }
         // The first step was all the channels up to 1024, so the depth is more than 1024 here
-        auto dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
-        _cursor_threads.Report(std::min(threads, num_z), (double)num_z * _pixel_bytes, dt);
+        dt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_start).count();
         step = std::clamp(num_z * (double)TARGET_DELTA_TIME / std::max(dt, 1e-3), 64.0, (double)depth);
     }
 
@@ -848,7 +850,7 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             const size_t count = std::min(step, last - state.channels_done);
             // All the threads at first. Fewer may be faster, such as for a small box in a cached file, which takes about a
             // microsecond for each channel: then many threads mostly wait for each other.
-            const int threads = (int)std::min<size_t>(_region_threads.Threads(max_threads, max_threads), count);
+            const int threads = _region_threads.Threads(max_threads, max_threads, (int)std::min<size_t>(count, max_threads));
             const auto t_start = std::chrono::steady_clock::now();
             if (!read_channels(state.channels_done, count, threads)) {
                 spdlog::warn("Could not read the region spectral profile of a FITS image from its file.");
@@ -863,12 +865,12 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             }
 
             const auto t_end = std::chrono::steady_clock::now();
+            const double dt = std::chrono::duration<double, std::milli>(t_end - t_start).count();
+            _region_threads.Report(threads, (double)count * channel_bytes, dt);
             if (t_end >= deadline) {
                 break;
             }
-            const double dt = std::chrono::duration<double, std::milli>(t_end - t_start).count();
             step = std::clamp(count * TARGET_DELTA_TIME / std::max(dt, 1e-3), 1.0, 65536.0);
-            _region_threads.Report(threads, (double)count * channel_bytes, dt);
         }
     }
 
