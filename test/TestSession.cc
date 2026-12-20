@@ -209,6 +209,41 @@ TEST_F(SessionChannelMapTest, SendsCorrelatedContoursOneChannelAtATime) {
     EXPECT_EQ(session.CurrentChannel(), 0);
 }
 
+TEST_F(SessionChannelMapTest, RejectedContoursPreserveCurrentLevels) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+
+    for (auto request : {ContourRequest(session.Depth()), ContourRequest(1, -1), ContourRequest(1, CARTA::Plinear)}) {
+        request.set_levels(0, 0.75);
+        session.OnSetContourParameters(request, false, 42);
+        auto events = session.TakeContourEvents();
+        EXPECT_TRUE(events.data.empty());
+        ASSERT_EQ(events.flow_control.size(), 1);
+        EXPECT_EQ(events.flow_control.front().first.request_id, 42);
+        EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
+    }
+
+    session.OnSetImageChannels(ChannelRequest(1, false));
+    auto events = session.TakeContourEvents();
+    ASSERT_FALSE(events.data.empty());
+    ASSERT_GT(events.data.front().second.contour_sets_size(), 0);
+    EXPECT_DOUBLE_EQ(events.data.front().second.contour_sets(0).level(), 0.5);
+}
+
+TEST_F(SessionChannelMapTest, RejectsInvalidChannelBeforeClearingContours) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+    auto request = ContourRequest(-1);
+    request.clear_levels();
+    session.OnSetContourParameters(request, false, 43);
+    auto events = session.TakeContourEvents();
+    ASSERT_EQ(events.flow_control.size(), 1);
+    EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
+
+    session.OnSetImageChannels(ChannelRequest(1, false));
+    EXPECT_FALSE(session.TakeContourEvents().data.empty());
+}
+
 TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {
     ChannelMapTestSession session;
     auto request = ContourRequest(0);

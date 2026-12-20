@@ -668,7 +668,6 @@ void Session::DeleteFrame(int file_id) {
         _region_handler->RemoveFrame(file_id);
     }
 
-    std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
     if (file_id == ALL_FILES) {
         _channel_map_contour_files.clear();
     } else {
@@ -1144,60 +1143,59 @@ void Session::OnSetStatsRequirements(const CARTA::SetStatsRequirements& message)
 }
 
 void Session::OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent, uint32_t request_id) {
-    int file_id(message.file_id());
-    const bool channel_map_request(message.has_channel());
-    CARTA::ChannelMapFlowControl::Status status(CARTA::ChannelMapFlowControl::COMPLETED);
-    std::string status_message;
-
-    if (_frames.count(file_id)) {
-        auto frame = _frames.at(file_id);
-        const int num_levels = message.levels_size();
-        const bool settings_changed = frame->SetContourParameters(message);
-
-        if (num_levels && !silent) {
-            if (channel_map_request) {
-                int channel(message.channel());
-                int stokes(message.has_stokes() ? message.stokes() : frame->CurrentStokes());
-                bool valid_channel(channel >= 0 && channel < frame->Depth());
-                bool valid_stokes((stokes >= 0 && stokes < frame->NumStokes()) || Stokes::IsComputed(stokes));
-                if (!valid_channel || !valid_stokes) {
-                    status = CARTA::ChannelMapFlowControl::REJECTED;
-                    status_message = fmt::format("Channel {} or Stokes {} is invalid in image", channel, stokes);
-                } else {
-                    {
-                        std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
-                        _channel_map_contour_files.insert(file_id);
-                    }
-                    if (!SendContourData(file_id, true, channel, stokes, request_id)) {
-                        status = CARTA::ChannelMapFlowControl::REJECTED;
-                        status_message = fmt::format("Failed to generate contours for channel {} and Stokes {}", channel, stokes);
-                    }
-                }
-            } else {
-                // Unchanged settings need the contours again only when the last ones sent were for the channel map
-                bool after_channel_map(false);
-                {
-                    std::lock_guard<std::mutex> contour_lock(_channel_map_contour_mutex);
-                    after_channel_map = _channel_map_contour_files.erase(file_id) > 0;
-                }
-                if (settings_changed || after_channel_map) {
-                    SendContourData(file_id);
-                }
-            }
-        }
-    } else if (channel_map_request) {
-        status = CARTA::ChannelMapFlowControl::REJECTED;
-        status_message = fmt::format("File id {} not found", file_id);
-    }
-
-    if (channel_map_request && request_id) {
+    const auto error = ApplyContourParameters(message, silent, request_id);
+    if (message.has_channel() && request_id) {
         CARTA::ChannelMapFlowControl flow_control;
-        flow_control.set_file_id(file_id);
+        flow_control.set_file_id(message.file_id());
         flow_control.set_completed_channel(message.channel());
-        flow_control.set_status(status);
-        flow_control.set_message(status_message);
+        flow_control.set_status(error.empty() ? CARTA::ChannelMapFlowControl::COMPLETED : CARTA::ChannelMapFlowControl::REJECTED);
+        flow_control.set_message(error);
         SendEvent(CARTA::EventType::CHANNEL_MAP_FLOW_CONTROL, request_id, flow_control);
     }
+}
+
+std::string Session::ApplyContourParameters(const CARTA::SetContourParameters& message, bool silent, uint32_t request_id) {
+    const int file_id = message.file_id();
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    auto it = _frames.find(file_id);
+    if (it == _frames.end()) {
+        return fmt::format("File id {} not found", file_id);
+    }
+
+    auto frame = it->second;
+    auto target = frame->CurrentChannel();
+    if (message.has_channel()) {
+        target.z = message.channel();
+        if (message.has_stokes()) {
+            target.stokes = message.stokes();
+        }
+        std::string error;
+        if (!frame->ValidateImageChannels(target.z, target.stokes, error)) {
+            return error;
+        }
+    }
+
+    const bool changed = frame->SetContourParameters(message);
+    if (!message.levels_size() || silent) {
+        _channel_map_contour_files.erase(file_id);
+        return {};
+    }
+    if (message.has_channel()) {
+        _channel_map_contour_files.insert(file_id);
+    } else {
+        const bool after_channel_map = _channel_map_contour_files.erase(file_id) > 0;
+        if (!changed && !after_channel_map) {
+            return {};
+        }
+    }
+
+    // Snapshot this request before another task can update the frame. Trace without holding the session lock.
+    const auto settings = frame->GetContourParameters();
+    lock.unlock();
+    if (!SendContourData(file_id, frame, settings, target.z, target.stokes, message.has_channel() ? request_id : 0)) {
+        return fmt::format("Failed to generate contours for channel {} and Stokes {}", target.z, target.stokes);
+    }
+    return {};
 }
 
 void Session::OnResumeSession(const CARTA::ResumeSession& message, uint32_t request_id) {
@@ -1960,77 +1958,79 @@ void Session::StopPvPreviewUpdates(int preview_id) {
     }
 }
 
-bool Session::SendContourData(int file_id, bool ignore_empty, int channel, std::optional<int> stokes, uint32_t request_id) {
-    if (_frames.count(file_id)) {
-        auto frame = _frames.at(file_id);
-        const ContourSettings settings = frame->GetContourParameters();
-        int num_levels = settings.levels.size();
-        const auto current = frame->CurrentChannel();
-        if (!frame->IsConnected()) { // the file was closed while this waited
-            return false;
-        }
-        const int contour_channel = channel == CURRENT_Z ? current.z : channel;
-        const int contour_stokes = stokes.value_or(current.stokes);
-
-        if (!num_levels) {
-            if (ignore_empty) {
-                return false;
-            } else {
-                auto empty_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, contour_stokes, 1.0);
-                SendFileEvent(file_id, CARTA::EventType::CONTOUR_IMAGE_DATA, request_id, empty_response);
-                return true;
-            }
-        }
-
-        auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
-            // Currently only supports identical reference file IDs
-            auto partial_response =
-                Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, contour_stokes, progress);
-            std::vector<char> compression_buffer;
-            const float pixel_rounding = std::max(1, std::min(32, settings.decimation));
-#if _DISABLE_CONTOUR_COMPRESSION_
-            const int compression_level = 0;
-#else
-            const int compression_level = std::max(0, std::min(20, settings.compression_level));
-#endif
-            // Fill contour set
-            auto contour_set = partial_response.add_contour_sets();
-            contour_set->set_level(level);
-
-            const int N = vertices.size();
-
-            if (N) {
-                if (compression_level < 1) {
-                    contour_set->set_raw_coordinates(vertices.data(), N * sizeof(float));
-                    contour_set->set_uncompressed_coordinates_size(N * sizeof(float));
-                    contour_set->set_raw_start_indices(indices.data(), indices.size() * sizeof(int32_t));
-                    contour_set->set_decimation_factor(0);
-                } else {
-                    std::vector<int32_t> vertices_shuffled;
-                    RoundAndEncodeVertices(vertices, vertices_shuffled, pixel_rounding);
-
-                    // Compress using Zstd library
-                    const size_t src_size = N * sizeof(int32_t);
-                    compression_buffer.resize(ZSTD_compressBound(src_size));
-                    size_t compressed_size = ZSTD_compress(
-                        compression_buffer.data(), compression_buffer.size(), vertices_shuffled.data(), src_size, compression_level);
-
-                    contour_set->set_raw_coordinates(compression_buffer.data(), compressed_size);
-                    contour_set->set_raw_start_indices(indices.data(), indices.size() * sizeof(int32_t));
-                    contour_set->set_uncompressed_coordinates_size(src_size);
-                    contour_set->set_decimation_factor(pixel_rounding);
-                }
-            }
-            // Only use deflate compression if contours don't have ZSTD compression
-            SendFileEvent(
-                partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, request_id, partial_response, compression_level < 1);
-        };
-
-        if (frame->ContourImage(callback, contour_channel, contour_stokes, settings)) {
-            return true;
-        }
-        SendLogEvent("Error processing contours", {"contours"}, CARTA::ErrorSeverity::WARNING);
+bool Session::SendContourData(int file_id, bool ignore_empty) {
+    if (!_frames.count(file_id)) {
+        return false;
     }
+    auto frame = _frames.at(file_id);
+    const auto settings = frame->GetContourParameters();
+    if (ignore_empty && settings.levels.empty()) {
+        return false;
+    }
+    const auto current = frame->CurrentChannel();
+    return SendContourData(file_id, frame, settings, current.z, current.stokes, 0);
+}
+
+bool Session::SendContourData(int file_id, const std::shared_ptr<Frame>& frame, const ContourSettings& settings, int contour_channel,
+    int contour_stokes, uint32_t request_id) {
+    std::shared_lock task_lock(frame->GetActiveTaskMutex());
+    if (!frame->IsConnected()) {
+        return false;
+    }
+    if (settings.levels.empty()) {
+        auto empty_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, contour_stokes, 1.0);
+        SendEvent(CARTA::EventType::CONTOUR_IMAGE_DATA, request_id, empty_response);
+        return true;
+    }
+
+    auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
+        // Currently only supports identical reference file IDs
+        auto partial_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, contour_stokes, progress);
+        std::vector<char> compression_buffer;
+        const float pixel_rounding = std::max(1, std::min(32, settings.decimation));
+#if _DISABLE_CONTOUR_COMPRESSION_
+        const int compression_level = 0;
+#else
+        const int compression_level = std::max(0, std::min(20, settings.compression_level));
+#endif
+        // Fill contour set
+        auto contour_set = partial_response.add_contour_sets();
+        contour_set->set_level(level);
+
+        const int N = vertices.size();
+
+        if (N) {
+            if (compression_level < 1) {
+                contour_set->set_raw_coordinates(vertices.data(), N * sizeof(float));
+                contour_set->set_uncompressed_coordinates_size(N * sizeof(float));
+                contour_set->set_raw_start_indices(indices.data(), indices.size() * sizeof(int32_t));
+                contour_set->set_decimation_factor(0);
+            } else {
+                std::vector<int32_t> vertices_shuffled;
+                RoundAndEncodeVertices(vertices, vertices_shuffled, pixel_rounding);
+
+                // Compress using Zstd library
+                const size_t src_size = N * sizeof(int32_t);
+                compression_buffer.resize(ZSTD_compressBound(src_size));
+                size_t compressed_size = ZSTD_compress(
+                    compression_buffer.data(), compression_buffer.size(), vertices_shuffled.data(), src_size, compression_level);
+
+                contour_set->set_raw_coordinates(compression_buffer.data(), compressed_size);
+                contour_set->set_raw_start_indices(indices.data(), indices.size() * sizeof(int32_t));
+                contour_set->set_uncompressed_coordinates_size(src_size);
+                contour_set->set_decimation_factor(pixel_rounding);
+            }
+        }
+        // Only use deflate compression if contours don't have ZSTD compression
+        if (frame->IsConnected()) {
+            SendEvent(CARTA::EventType::CONTOUR_IMAGE_DATA, request_id, partial_response, compression_level < 1);
+        }
+    };
+
+    if (frame->ContourImage(callback, contour_channel, contour_stokes, settings)) {
+        return frame->IsConnected();
+    }
+    SendLogEvent("Error processing contours", {"contours"}, CARTA::ErrorSeverity::WARNING);
     return false;
 }
 
