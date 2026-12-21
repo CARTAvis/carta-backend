@@ -135,7 +135,7 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
                 statistics.setDataProvider(provider);
                 double median = DOUBLE_NAN, q1 = DOUBLE_NAN, q3 = DOUBLE_NAN, mad = DOUBLE_NAN;
                 try {
-                    uint64_t npts(0);
+                    casacore::uInt64 npts(0);
                     double min(0), max(0);
                     statistics.getMinMaxNpts(npts, min, max);
                     if (npts > 0) {
@@ -143,7 +143,7 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
                         auto known_min = std::make_shared<double>(min);
                         auto known_max = std::make_shared<double>(max);
                         // The bin counts of ImageStatistics, which keep the number of passes low for large regions.
-                        const casacore::uInt n_bins = std::max<uint64_t>(10000, npts / 1000);
+                        const casacore::uInt n_bins = std::max<casacore::uInt64>(10000, npts / 1000);
                         if (calculate_quantiles) {
                             std::map<double, double> quantiles;
                             median = statistics.getMedianAndQuantiles(
