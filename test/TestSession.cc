@@ -179,8 +179,8 @@ protected:
         message.set_decimation_factor(1);
         message.set_compression_level(0);
         message.set_contour_chunk_size(100000);
-        message.set_channel(channel);
-        message.set_stokes(stokes);
+        message.mutable_channel_map_target()->set_channel(channel);
+        message.mutable_channel_map_target()->set_stokes(stokes);
         return message;
     }
 };
@@ -192,7 +192,7 @@ TEST_F(SessionChannelMapTest, SendsCorrelatedContoursOneChannelAtATime) {
     for (const auto& request_info : {std::pair<int, uint32_t>{1, 41}, std::pair<int, uint32_t>{2, 42}}) {
         int channel = request_info.first;
         uint32_t request_id = request_info.second;
-        request.set_channel(channel);
+        request.mutable_channel_map_target()->set_channel(channel);
         session.OnSetContourParameters(request, false, request_id);
 
         auto events = session.TakeContourEvents();
@@ -247,8 +247,7 @@ TEST_F(SessionChannelMapTest, RejectsInvalidChannelBeforeClearingContours) {
 TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {
     ChannelMapTestSession session;
     auto request = ContourRequest(0);
-    request.clear_channel();
-    request.clear_stokes();
+    request.clear_channel_map_target();
 
     session.OnSetContourParameters(request, false, 41);
     ASSERT_FALSE(session.TakeContourEvents().data.empty());
@@ -262,8 +261,7 @@ TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {
 TEST_F(SessionChannelMapTest, ReappliesUnchangedContoursAfterLeavingChannelMap) {
     ChannelMapTestSession session;
     auto request = ContourRequest(0);
-    request.clear_channel();
-    request.clear_stokes();
+    request.clear_channel_map_target();
 
     session.OnSetContourParameters(request, false, 41);
     ASSERT_FALSE(session.TakeContourEvents().data.empty());

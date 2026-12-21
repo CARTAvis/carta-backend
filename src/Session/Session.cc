@@ -1153,10 +1153,10 @@ void Session::OnSetStatsRequirements(const CARTA::SetStatsRequirements& message)
 
 void Session::OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent, uint32_t request_id) {
     const auto error = ApplyContourParameters(message, silent, request_id);
-    if (message.has_channel() && request_id) {
+    if (message.has_channel_map_target() && request_id) {
         CARTA::ChannelMapFlowControl flow_control;
         flow_control.set_file_id(message.file_id());
-        flow_control.set_completed_channel(message.channel());
+        flow_control.set_completed_channel(message.channel_map_target().channel());
         flow_control.set_status(error.empty() ? CARTA::ChannelMapFlowControl::COMPLETED : CARTA::ChannelMapFlowControl::REJECTED);
         flow_control.set_message(error);
         SendEvent(CARTA::EventType::CHANNEL_MAP_FLOW_CONTROL, request_id, flow_control);
@@ -1173,11 +1173,9 @@ std::string Session::ApplyContourParameters(const CARTA::SetContourParameters& m
 
     auto frame = it->second;
     auto target = frame->CurrentChannel();
-    if (message.has_channel()) {
-        target.z = message.channel();
-        if (message.has_stokes()) {
-            target.stokes = message.stokes();
-        }
+    if (message.has_channel_map_target()) {
+        target.z = message.channel_map_target().channel();
+        target.stokes = message.channel_map_target().stokes();
         std::string error;
         if (!frame->ValidateImageChannels(target.z, target.stokes, error)) {
             return error;
@@ -1189,7 +1187,7 @@ std::string Session::ApplyContourParameters(const CARTA::SetContourParameters& m
         _channel_map_contour_files.erase(file_id);
         return {};
     }
-    if (message.has_channel()) {
+    if (message.has_channel_map_target()) {
         _channel_map_contour_files.insert(file_id);
     } else {
         const bool after_channel_map = _channel_map_contour_files.erase(file_id) > 0;
@@ -1201,7 +1199,7 @@ std::string Session::ApplyContourParameters(const CARTA::SetContourParameters& m
     // Snapshot this request before another task can update the frame. Trace without holding the session lock.
     const auto settings = frame->GetContourParameters();
     lock.unlock();
-    if (!SendContourData(file_id, frame, settings, target.z, target.stokes, message.has_channel() ? request_id : 0)) {
+    if (!SendContourData(file_id, frame, settings, target.z, target.stokes, message.has_channel_map_target() ? request_id : 0)) {
         return fmt::format("Failed to generate contours for channel {} and Stokes {}", target.z, target.stokes);
     }
     return {};
