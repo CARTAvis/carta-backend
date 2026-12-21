@@ -136,9 +136,16 @@ struct ChannelSums {
 } // namespace
 
 std::atomic<int> FitsLoader::_io_threads{0};
+std::atomic<int> FitsLoader::_region_start_threads{0};
 
 void FitsLoader::SetIoThreads(int fits_io, int omp_threads) {
     _io_threads = (fits_io > 0) ? std::min(fits_io, FITS_MAX_THREADS) : std::min(2 * std::max(1, omp_threads), FITS_MAX_THREADS);
+    _region_start_threads = std::min<int>(_io_threads, std::max(1, omp_threads));
+}
+
+int FitsLoader::RegionStartThreads() {
+    const int threads = _region_start_threads;
+    return (threads > 0) ? threads : std::min(IoThreads(), std::max(1, omp_get_max_threads()));
 }
 
 int FitsLoader::IoThreads() {
@@ -913,9 +920,9 @@ bool FitsLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
 
         while (state.channels_done < last) {
             const size_t count = std::min(step, last - state.channels_done);
-            // All the threads at first. Fewer may be faster, such as for a small box in a cached file, which takes about a
+            // The OpenMP thread count at first. Fewer may be faster, such as for a small box in a cached file, which takes about a
             // microsecond for each channel: then many threads mostly wait for each other.
-            const int threads = _region_threads.Threads(max_threads, max_threads, (int)std::min<size_t>(count, max_threads));
+            const int threads = _region_threads.Threads(RegionStartThreads(), max_threads, (int)std::min<size_t>(count, max_threads));
             const auto t_start = std::chrono::steady_clock::now();
             if (!read_channels(state.channels_done, count, threads)) {
                 spdlog::warn("Could not read the region spectral profile of a FITS image from its file.");

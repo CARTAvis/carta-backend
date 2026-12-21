@@ -323,6 +323,18 @@ TEST(FitsIoThreadsTest, SettingGivesTheThreadCount) {
     FitsLoader::SetIoThreads(0, omp_get_max_threads());
 }
 
+TEST(FitsIoThreadsTest, RegionReadsStartWithTheOpenMpThreads) {
+    FitsLoader::SetIoThreads(0, 8);
+    EXPECT_EQ(FitsLoader::RegionStartThreads(), 8);
+    FitsLoader::SetIoThreads(0, 0);
+    EXPECT_EQ(FitsLoader::RegionStartThreads(), 1);
+    FitsLoader::SetIoThreads(6, 8);
+    EXPECT_EQ(FitsLoader::RegionStartThreads(), 6);
+    FitsLoader::SetIoThreads(32, 8);
+    EXPECT_EQ(FitsLoader::RegionStartThreads(), 8);
+    FitsLoader::SetIoThreads(0, omp_get_max_threads());
+}
+
 TEST(FitsCursorSpectralProfileFallbackTest, ReplacedFileIsLeftToTheImage) {
     // The loader's descriptor still reads the old file after another file is moved to its path
     auto path = TestRoot() / "data" / "generated" / "replaced.fits";
