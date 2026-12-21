@@ -34,6 +34,9 @@ public:
     // because a thread that waits for a read uses no CPU. A count above FITS_MAX_THREADS is capped.
     static void SetIoThreads(int fits_io, int omp_threads);
     static int IoThreads();
+    // The threads that a region read starts with: the OpenMP thread count, or fits_io if that is less. More threads
+    // mostly cost CPU time there, as each read is large.
+    static int RegionStartThreads();
 
     // Reads the pixel of each channel straight from the file, in parallel, for an uncompressed 32-bit or 64-bit float
     // image whose first two axes are the render axes. Returns false for another image, and the caller then reads image slices.
@@ -72,6 +75,7 @@ private:
     PixelFile _pixel_file;
     // The most threads that read a file at once. Zero until SetIoThreads.
     static std::atomic<int> _io_threads;
+    static std::atomic<int> _region_start_threads;
     // The threads that read this file, for the cursor and for regions, which read differently
     ReadThreadTuner _cursor_threads;
     ReadThreadTuner _region_threads;
