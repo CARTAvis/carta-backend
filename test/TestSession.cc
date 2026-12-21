@@ -169,6 +169,12 @@ protected:
         return message;
     }
 
+    static CARTA::SetImageChannels MainViewChannelRequest(int channel) {
+        auto message = ChannelRequest(channel, false);
+        message.set_channel_map_enabled(false);
+        return message;
+    }
+
     static CARTA::SetContourParameters ContourRequest(int channel, int stokes = 0) {
         CARTA::SetContourParameters message;
         message.set_file_id(ChannelMapTestSession::FILE_ID);
@@ -223,7 +229,7 @@ TEST_F(SessionChannelMapTest, RejectedContoursPreserveCurrentLevels) {
         EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
     }
 
-    session.OnSetImageChannels(ChannelRequest(1, false));
+    session.OnSetImageChannels(MainViewChannelRequest(1));
     auto events = session.TakeContourEvents();
     ASSERT_FALSE(events.data.empty());
     ASSERT_GT(events.data.front().second.contour_sets_size(), 0);
@@ -240,8 +246,23 @@ TEST_F(SessionChannelMapTest, RejectsInvalidChannelBeforeClearingContours) {
     ASSERT_EQ(events.flow_control.size(), 1);
     EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
 
-    session.OnSetImageChannels(ChannelRequest(1, false));
+    session.OnSetImageChannels(MainViewChannelRequest(1));
     EXPECT_FALSE(session.TakeContourEvents().data.empty());
+}
+
+TEST_F(SessionChannelMapTest, ChannelMapChannelChangeSendsNoContours) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+
+    // Selecting a panel sets the current channel of the channel map. Its contours are requested one channel at a time.
+    session.OnSetImageChannels(ChannelRequest(1, false));
+    EXPECT_EQ(session.CurrentChannel(), 1);
+    EXPECT_TRUE(session.TakeContourEvents().data.empty());
+
+    session.OnSetImageChannels(MainViewChannelRequest(2));
+    auto events = session.TakeContourEvents();
+    ASSERT_FALSE(events.data.empty());
+    EXPECT_TRUE(std::all_of(events.data.begin(), events.data.end(), [](const auto& event) { return event.second.channel() == 2; }));
 }
 
 TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {

@@ -797,8 +797,10 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
         bool stokes_changed(stokes_target != current.stokes);
         std::string err_message;
         if (frame->SetImageChannels(z_target, stokes_target, err_message)) {
-            // Send Contour data if required
-            SendContourData(file_id);
+            // Send Contour data if required. The channel map requests the contours of each channel itself.
+            if (!message.channel_map_enabled()) {
+                SendContourData(file_id);
+            }
             // Send vector field data if required
             SendVectorFieldData(file_id);
             bool send_histogram(true);
