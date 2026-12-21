@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
+* Updated the code format check from clang-format 14 to clang-format 23.1.2 ([#1462](https://github.com/CARTAvis/carta-backend/issues/1462)).
 
 ## [6.0.1]
 
