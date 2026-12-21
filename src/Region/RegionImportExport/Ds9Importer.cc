@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <cstdio>
 #include <limits>
 
 #define REGION_COLOR "#2EE6D6"
@@ -55,7 +54,6 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
     bool ds9_coord_ok(true);            // flag for invalid coord line
     bool is_combo_region(false);        // flag for combining two region lines (textbox + text)
     RegionProperties region_properties; // for combined regions
-    std::string textbox_line;           // the textbox line of a combined region, to match the center of its text line
 
     for (auto& line : file_lines) {
         // skip blank line and comment (check for annotation region)
@@ -86,12 +84,7 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
 
         // Skip lines defined in that coord sys if not ok
         if (ds9_coord_ok) {
-            // A textbox line is followed by a text line with its style. This line still has the leading # that parsing strips.
-            size_t name_start = line.find_first_not_of("# ");
-            bool is_text = (name_start != std::string::npos) && (line.compare(name_start, 4, "text") == 0) &&
-                           (line.compare(name_start, 7, "textbox") != 0);
-            bool is_textbox_text = is_combo_region && is_text && HaveSameCenter(textbox_line, line);
-            if (is_textbox_text) {
+            if (is_combo_region) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
                 if (region_properties.state.RegionDefined() && text_properties.state.RegionDefined()) {
@@ -99,72 +92,14 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
                     AddTextStyleToProperties(text_properties.style, region_properties);
                 }
             } else {
-                if (is_combo_region && region_properties.state.RegionDefined()) {
-                    // A textbox without its text line
-                    _regions.push_back(region_properties);
-                }
                 region_properties = SetRegion(line);
             }
             is_combo_region = (line.find("textbox") == 0); // parsing line strips leading #
-            if (is_combo_region) {
-                textbox_line = line;
-            }
 
             if (!is_combo_region && region_properties.state.RegionDefined()) {
                 _regions.push_back(region_properties);
             }
         }
-    }
-
-    if (is_combo_region && region_properties.state.RegionDefined()) {
-        // A textbox on the last line
-        _regions.push_back(region_properties);
-    }
-}
-
-bool Ds9Importer::HaveSameCenter(std::string textbox_line, std::string text_line) {
-    std::vector<std::string> textbox_parameters, text_parameters;
-    std::unordered_map<std::string, std::string> properties;
-    ParseRegionParameters(textbox_line, textbox_parameters, properties);
-    ParseRegionParameters(text_line, text_parameters, properties);
-    if (textbox_parameters.size() < 3 || text_parameters.size() < 3) {
-        return false;
-    }
-
-    for (size_t i = 1; i < 3; ++i) {
-        if (!IsSameCoordinate(textbox_parameters[i], text_parameters[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-bool Ds9Importer::IsSameCoordinate(const std::string& a, const std::string& b) {
-    if (a == b) {
-        return true;
-    }
-
-    // Sexagesimal formats, as Ds9ToCasacoreUnit accepts them: the same format and the same three numbers
-    for (const char* format : {"%lf:%lf:%lf%n", "%lfh%lfm%lfs%n", "%lfd%lfm%lfs%n"}) {
-        double a_values[3], b_values[3];
-        int a_end(0), b_end(0);
-        bool a_matches = (std::sscanf(a.c_str(), format, &a_values[0], &a_values[1], &a_values[2], &a_end) == 3) &&
-                         (static_cast<size_t>(a_end) == a.size());
-        bool b_matches = (std::sscanf(b.c_str(), format, &b_values[0], &b_values[1], &b_values[2], &b_end) == 3) &&
-                         (static_cast<size_t>(b_end) == b.size());
-        if (a_matches || b_matches) {
-            return a_matches && b_matches && std::equal(a_values, a_values + 3, b_values);
-        }
-    }
-
-    // A number with the same unit after it, or with no unit
-    try {
-        size_t a_end, b_end;
-        double a_value = std::stod(a, &a_end);
-        double b_value = std::stod(b, &b_end);
-        return (a_value == b_value) && (a.substr(a_end) == b.substr(b_end));
-    } catch (const std::logic_error&) { // std::invalid_argument or std::out_of_range
-        return false;
     }
 }
 

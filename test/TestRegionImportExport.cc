@@ -572,52 +572,6 @@ TEST_F(RegionImportExportTest, Ds9TextboxKeepsStyleWhenTextIsRejected) {
     EXPECT_NE(import_ack.message().find("textangle"), std::string::npos) << import_ack.message();
 }
 
-class Ds9ImportTextboxTest : public ::testing::TestWithParam<std::tuple<std::string, std::vector<std::string>>> {};
-
-TEST_P(Ds9ImportTextboxTest, PairsTextboxWithItsTextOnly) {
-    // A textbox takes the style of the text line after it, at the same center. Any other line, or a rejected textbox, keeps its own
-    // regions.
-    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
-    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
-    carta::RegionHandler region_handler;
-    auto [lines, colors] = GetParam();
-    CARTA::ImportRegionAck import_ack;
-    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + lines + "\n", false, import_ack));
-    EXPECT_EQ(import_ack.success(), !colors.empty());
-    std::vector<std::string> imported;
-    for (int region_id = 1; region_id <= import_ack.region_styles_size(); ++region_id) {
-        ASSERT_EQ(import_ack.region_styles().count(region_id), 1);
-        const auto& style = import_ack.region_styles().at(region_id);
-        imported.push_back(
-            style.color() + (style.annotation_style().text_label0().empty() ? "" : ":" + style.annotation_style().text_label0()));
-    }
-    EXPECT_EQ(imported, colors) << import_ack.message();
-}
-
-INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportTextboxTest,
-    ::testing::Values(
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5,5) text={a} color=blue", std::vector<std::string>{"blue:a"}),
-        std::make_tuple("# textbox(5,5,1e999,2,0) color=red\ncircle(5,5,2) color=blue", std::vector<std::string>{"blue"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\ncircle(5,5,2) color=blue", std::vector<std::string>{"red", "blue"}),
-        std::make_tuple("# textbox(5,5,1e999,2,0) color=red\n# text(5,5) text={a} color=blue", std::vector<std::string>{}),
-        std::make_tuple("circle(5,5,2) color=blue\n# textbox(5,5,4,2,0) color=red", std::vector<std::string>{"blue", "red"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\nglobal color=green\nimage\n-circle(5,5,2)\n# text(5,5) text={a} color=blue",
-            std::vector<std::string>{"blue:a"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# textbox(6,6,4,2,0) color=green\n# text(6,6) text={b} color=blue",
-            std::vector<std::string>{"red", "blue:b"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5,5) text={a} color=blue\n# text(6,6) text={b} color=green",
-            std::vector<std::string>{"blue:a", "green:b"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(5.0,5.00) text={a} color=blue", std::vector<std::string>{"blue:a"}),
-        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(5.0i,5.0i) text={a} color=blue", std::vector<std::string>{"blue:a"}),
-        std::make_tuple("# textbox(5d,5d,4,2,0) color=red\n# text(5.00d,5.00d) text={a} color=blue", std::vector<std::string>{"blue:a"}),
-        std::make_tuple(
-            "# textbox(0:0:5,0:0:5,4,2,0) color=red\n# text(0:0:5.0,0:0:5.0) text={a} color=blue", std::vector<std::string>{"blue:a"}),
-        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(8i,8i) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
-        std::make_tuple("# textbox(5i,5i,4,2,0) color=red\n# text(5d,5d) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
-        std::make_tuple("# textbox(5,5,4,2,0) color=red\n# text(8,8) text={b} color=blue", std::vector<std::string>{"red", "blue:b"}),
-        std::make_tuple("# textbox(5,5,1e999,2,0) color=red\n# text(8,8) text={b} color=blue\ncircle(3,3,1) color=green",
-            std::vector<std::string>{"blue:b", "green"})));
-
 TEST_F(RegionImportExportTest, Ds9TextboxStyleSurvivesExportAndImport) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
