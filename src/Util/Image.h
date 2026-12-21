@@ -331,4 +331,18 @@ struct DimsInfo {
           z_range(Range(depth)) {}
 };
 
+/**
+ * @brief Sets the range of one axis in the start and end positions of a slicer.
+ * @param start The start position.
+ * @param end The end position (inclusive).
+ * @param axis The axis index. Nothing is set if it is negative, because the image does not have the axis.
+ * @param range The range of the axis.
+ */
+inline void SetSlicerAxis(casacore::IPosition& start, casacore::IPosition& end, int axis, const AxisRange& range) {
+    if (axis >= 0) {
+        start(axis) = range.from;
+        end(axis) = range.to;
+    }
+}
+
 #endif // CARTA_SRC_UTIL_IMAGE_H_
