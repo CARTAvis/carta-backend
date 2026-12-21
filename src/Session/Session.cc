@@ -771,8 +771,17 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
             if (message.required_tiles().file_id() != file_id) {
                 return {CARTA::ChannelMapFlowControl::REJECTED, "Channel map tile request has a different file ID"};
             }
+            std::vector<Tile> tiles;
+            for (auto encoded_tile : message.required_tiles().tiles()) {
+                tiles.push_back(Tile::Decode(encoded_tile));
+            }
+            // Downsampled tiles without a mipmap read the full channel once, instead of once for each tile
+            if (!frame->SetChannelMapChannel(z_target, stokes_target, frame->TilesNeedFullChannel(stokes_target, tiles), error)) {
+                // The tiles can still read their own areas
+                spdlog::warn("{} for the channel map.", error);
+            }
             if (!OnAddRequiredTiles(message.required_tiles(), z_target, 0, false, stokes_target, request_id)) {
-                auto error = fmt::format("Failed to generate requested tiles for channel {} and Stokes {}", z_target, stokes_target);
+                error = fmt::format("Failed to generate requested tiles for channel {} and Stokes {}", z_target, stokes_target);
                 return {CARTA::ChannelMapFlowControl::REJECTED, error};
             }
             return {CARTA::ChannelMapFlowControl::COMPLETED, ""};

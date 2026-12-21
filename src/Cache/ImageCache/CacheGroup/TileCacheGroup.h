@@ -20,7 +20,7 @@ public:
     TileCacheGroup(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool);
 
     bool SetChannel(int z_index, int stokes_index) override;
-    bool SetChannelMapChannel(int z_index, int stokes_index) override;
+    bool SetChannelMapChannel(int z_index, int stokes_index, bool needs_full_channel) override;
     void DisableChannelMap() override;
     void SetContoursEnabled(bool enable) override;
     void KeepChannel(int z_index, int stokes_index) override;

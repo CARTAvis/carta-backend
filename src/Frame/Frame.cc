@@ -274,7 +274,6 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     }
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
-    _channel_map_z.clear();
 
     if (!ZStokesChanged(new_z, new_stokes)) {
         // Disable the channel map, and load the channel if an earlier load failed
@@ -298,23 +297,23 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     return true;
 }
 
-bool Frame::SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message) {
-    if (!_valid) {
-        message = "No file loaded";
-        return false;
-    }
+bool Frame::TilesNeedFullChannel(int stokes, const std::vector<Tile>& tiles) {
+    return std::any_of(tiles.begin(), tiles.end(), [&](const Tile& tile) {
+        int mip = Tile::LayerToMip(tile.layer, _dims.width, _dims.height, TILE_SIZE, TILE_SIZE);
+        return mip > 1 && (Stokes::IsComputed(stokes) || !_loader->HasMip(mip));
+    });
+}
 
-    if (!CheckZ(new_z)) {
-        message = fmt::format("Channel {} is invalid in image", new_z);
+bool Frame::SetChannelMapChannel(int z, int stokes, bool needs_full_channel, std::string& message) {
+    if (!ValidateImageChannels(z, stokes, message)) {
         return false;
     }
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
-    if (!_image_cache->SetChannelMapChannel(new_z, RequestedChannel().stokes)) {
-        message = fmt::format("Cannot load channel {}", new_z);
+    if (!_image_cache->SetChannelMapChannel(z, stokes, needs_full_channel)) {
+        message = fmt::format("Cannot load channel {} and Stokes {}", z, stokes);
         return false;
     }
-    _channel_map_z = channel_map_z;
     return true;
 }
 

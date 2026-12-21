@@ -29,8 +29,11 @@ public:
     /** @brief Change the current channel, load the data that it needs, and disable the channel map cache. */
     virtual bool SetChannel(int z_index, int stokes_index) = 0;
 
-    /** @brief Enable the channel map cache, and load the data that it needs for this channel. */
-    virtual bool SetChannelMapChannel(int z_index, int stokes_index) = 0;
+    /** @brief Enable the channel map cache for this channel.
+     *  @details The full channel is loaded only if needs_full_channel is true, such as for downsampled tiles that no mipmap has.
+     *  Otherwise the channel map cache keeps no channel, and tiles read only their own area.
+     */
+    virtual bool SetChannelMapChannel(int z_index, int stokes_index, bool needs_full_channel) = 0;
     virtual void DisableChannelMap() = 0;
 
     virtual void SetContoursEnabled(bool enable) {}
