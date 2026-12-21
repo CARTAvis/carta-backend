@@ -48,10 +48,6 @@ public:
         return channel ? std::vector<float>(channel.get(), channel.get() + _dims.xy_size) : std::vector<float>();
     }
 
-    const std::set<int>& ChannelMapZ() {
-        return _channel_map_z;
-    }
-
     bool GetCachedSlice(const StokesSlicer& stokes_slicer, float* data) {
         return _image_cache->GetSlice(stokes_slicer, data);
     }
@@ -76,8 +72,8 @@ class HookedImage : public casacore::TempImage<float> {
 public:
     using Hook = std::function<void(const casacore::Slicer&)>;
 
-    HookedImage(std::shared_ptr<Hook> hook)
-        : TempImage<float>(casacore::IPosition(3, 300, 3, 2), casacore::CoordinateUtil::defaultCoords3D()), _hook(hook) {
+    HookedImage(std::shared_ptr<Hook> hook, const casacore::IPosition& image_shape = casacore::IPosition(3, 300, 3, 2))
+        : TempImage<float>(image_shape, casacore::CoordinateUtil::defaultCoords3D()), _hook(hook) {
         casacore::Array<float> pixels(shape());
         casacore::indgen(pixels);
         put(pixels);
@@ -152,15 +148,25 @@ public:
         OnSetStatsRequirements(requirements);
     }
 
-    // Return the channel of each region statistics message, and remove all messages
-    std::vector<int> PopStatsChannels() {
-        std::vector<int> channels;
+    // Return the messages of one type, and remove all messages
+    template <typename T>
+    std::vector<T> PopMessages(CARTA::EventType type) {
+        std::vector<T> messages;
         std::pair<std::vector<char>, bool> message;
         while (_out_msgs.try_pop(message)) {
             std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::REGION_STATS_DATA) {
-                channels.push_back(Message::DecodeMessage<CARTA::RegionStatsData>(view).channel());
+            if (Message::GetEventHeader(view).GetType() == type) {
+                messages.push_back(Message::DecodeMessage<T>(view));
             }
+        }
+        return messages;
+    }
+
+    // Return the channel of each region statistics message, and remove all messages
+    std::vector<int> PopStatsChannels() {
+        std::vector<int> channels;
+        for (auto& message : PopMessages<CARTA::RegionStatsData>(CARTA::EventType::REGION_STATS_DATA)) {
+            channels.push_back(message.channel());
         }
         return channels;
     }
@@ -169,12 +175,8 @@ public:
     std::set<int> RequestContours() {
         SendContourData(FILE_ID);
         std::set<int> stokes;
-        std::pair<std::vector<char>, bool> message;
-        while (_out_msgs.try_pop(message)) {
-            std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::CONTOUR_IMAGE_DATA) {
-                stokes.insert(Message::DecodeMessage<CARTA::ContourImageData>(view).stokes());
-            }
+        for (auto& message : PopMessages<CARTA::ContourImageData>(CARTA::EventType::CONTOUR_IMAGE_DATA)) {
+            stokes.insert(message.stokes());
         }
         return stokes;
     }
@@ -190,15 +192,7 @@ public:
         request.mutable_spectral_range()->set_max(z_max);
         OnMomentRequest(request, 1);
 
-        std::vector<CARTA::MomentResponse> responses;
-        std::pair<std::vector<char>, bool> message;
-        while (_out_msgs.try_pop(message)) {
-            std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::MOMENT_RESPONSE) {
-                responses.push_back(Message::DecodeMessage<CARTA::MomentResponse>(view));
-            }
-        }
-        return responses;
+        return PopMessages<CARTA::MomentResponse>(CARTA::EventType::MOMENT_RESPONSE);
     }
 };
 
@@ -225,9 +219,9 @@ public:
         EXPECT_TRUE(frame.SetImageChannels(z, stokes, message)) << message;
     }
 
-    static void SetChannelMap(Frame& frame, int z, const std::set<int>& channel_map_z) {
+    static void SetChannelMap(Frame& frame, int z, int stokes, bool needs_full_channel = true) {
         std::string message;
-        EXPECT_TRUE(frame.SetImageChannels(z, channel_map_z, message)) << message;
+        EXPECT_TRUE(frame.SetChannelMapChannel(z, stokes, needs_full_channel, message)) << message;
     }
 
     static void SetContours(Frame& frame, bool enable) {
@@ -461,27 +455,40 @@ TEST_F(ImageCacheTest, HeldChannelDataDoesNotChange) {
     }
 }
 
-TEST_F(ImageCacheTest, ChannelMapUsesCurrentStokes) {
+TEST_F(ImageCacheTest, ChannelMapUsesRequestedStokes) {
     auto path = FitsImages() / "noise_iquv.fits";
     FitsDataReader reader(path);
     auto frame = OpenIquvFrame(path);
     SetChannel(*frame, 0, 1);
-    SetChannelMap(*frame, 2, {2, 3});
-    EXPECT_EQ(frame->ChannelMapZ(), std::set<int>({2, 3}));
+    SetChannelMap(*frame, 2, 1);
     EXPECT_EQ(frame->CurrentZ(), 0);
     EXPECT_TRUE(frame->IsCached(0, 1));
     EXPECT_TRUE(frame->IsCached(2, 1));
     EXPECT_TRUE(SameValues(frame->ChannelData(2, 1), reader.ReadXY(2, 1)));
 
-    SetChannelMap(*frame, 3, {2, 3});
-    EXPECT_TRUE(SameValues(frame->ChannelData(3, 1), reader.ReadXY(3, 1)));
+    // The next channel map channel replaces the previous one, so at most two channels are in memory
+    SetChannelMap(*frame, 3, 0);
+    EXPECT_EQ(frame->CurrentStokes(), 1);
+    EXPECT_FALSE(frame->IsCached(2, 1));
+    EXPECT_TRUE(SameValues(frame->ChannelData(3, 0), reader.ReadXY(3, 0)));
+}
+
+TEST_F(ImageCacheTest, ChannelMapAtFullResolutionKeepsNoChannel) {
+    auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
+    SetChannelMap(*frame, 2, 0);
+    EXPECT_TRUE(frame->IsCached(2, 0));
+
+    SetChannelMap(*frame, 3, 0, false);
+    EXPECT_FALSE(frame->IsCached(2, 0));
+    EXPECT_FALSE(frame->IsCached(3, 0));
+    EXPECT_TRUE(frame->IsCached(0, 0));
 }
 
 TEST_F(ImageCacheTest, ChannelMapFirstReadIsSlice) {
     auto path = FitsImages() / "noise_iquv.fits";
     FitsDataReader reader(path);
     auto frame = OpenIquvFrame(path);
-    SetChannelMap(*frame, 2, {2});
+    SetChannelMap(*frame, 2, 0);
     float value;
     ASSERT_TRUE(frame->GetCachedSlice(frame->GetImageSlicer(AxisRange(3), AxisRange(4), AxisRange(2), 0), &value));
     EXPECT_EQ(value, reader.ReadPointXY(3, 4, 2, 0));
@@ -489,7 +496,7 @@ TEST_F(ImageCacheTest, ChannelMapFirstReadIsSlice) {
 
 TEST_F(ImageCacheTest, ClosedChannelMapIsReleased) {
     auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
-    SetChannelMap(*frame, 2, {2});
+    SetChannelMap(*frame, 2, 0);
     EXPECT_TRUE(frame->IsCached(2, 0));
 
     // The user closes the channel map and stays on the same channel
@@ -497,7 +504,6 @@ TEST_F(ImageCacheTest, ClosedChannelMapIsReleased) {
     EXPECT_FALSE(frame->SetImageChannels(0, 0, message));
     EXPECT_TRUE(message.empty());
     EXPECT_FALSE(frame->IsCached(2, 0));
-    EXPECT_TRUE(frame->ChannelMapZ().empty());
     EXPECT_TRUE(frame->IsCached(0, 0));
 }
 
@@ -509,11 +515,15 @@ TEST_F(ImageCacheTest, ChannelMapOfTiledImage) {
     for (int stokes : {0, StokesIndex(*frame, "Plinear")}) {
         std::string message;
         frame->SetImageChannels(0, stokes, message);
-        SetChannelMap(*frame, 1, {1});
-        EXPECT_EQ(frame->IsCached(1, stokes), carta::Stokes::IsComputed(stokes));
+        const std::vector<Tile> tiles = {Tile{0, 0, 2}, Tile{0, 0, 0}}; // full resolution and downsampled
+        // This image has no mipmaps, so only the downsampled tile needs the full channel
+        EXPECT_FALSE(frame->TilesNeedFullChannel(stokes, {tiles[0]}));
+        EXPECT_TRUE(frame->TilesNeedFullChannel(stokes, tiles));
+        SetChannelMap(*frame, 1, stokes, frame->TilesNeedFullChannel(stokes, tiles));
+        EXPECT_TRUE(frame->IsCached(1, stokes));
         SetChannel(*other_frame, 1, stokes);
 
-        for (auto tile : {Tile{0, 0, 2}, Tile{0, 0, 0}}) { // full resolution and downsampled
+        for (auto tile : tiles) {
             std::vector<float> data, expected;
             ASSERT_TRUE(frame->GetTile(1, stokes, tile, data) && other_frame->GetTile(1, stokes, tile, expected));
             EXPECT_TRUE(SameValues(data, expected));
@@ -565,7 +575,7 @@ TEST_F(ImageCacheTest, RequestsDuringChannelChange) {
             frame->SetImageChannels(z, stokes, message);
             SetContours(*frame, i % 3 == 0);
             if (i % 4 == 0) {
-                SetChannelMap(*frame, 1 - z, {1 - z});
+                SetChannelMap(*frame, 1 - z, stokes);
             }
             WaitForRequest(num_finished);
         }
@@ -1022,6 +1032,45 @@ TEST_F(ImageCacheTest, CloseFileDuringChannelMap) {
     auto close = std::async(std::launch::async, [&]() { session.DeleteFrame(CacheTestSession::FILE_ID); });
     EXPECT_EQ(close.wait_for(std::chrono::seconds(10)), std::future_status::ready);
     EXPECT_EQ(send.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+}
+
+TEST_F(ImageCacheTest, ChannelMapReadsChannelOnceForDownsampledTiles) {
+    auto hook = std::make_shared<HookedImage::Hook>();
+    auto image = std::make_shared<HookedImage>(hook, casacore::IPosition(3, 1100, 1100, 2));
+    CacheTestSession session(FileLoader::GetLoader(image, "hooked"));
+    auto frame = session.GetFrame();
+    std::atomic<int> num_reads(0), num_channel_reads(0);
+    *hook = [&](const casacore::Slicer& section) {
+        if (section.start()(2) == 1) {
+            ++num_reads;
+            num_channel_reads += section.length()(0) == 1100 && section.length()(1) == 1100;
+        }
+    };
+
+    // Four downsampled tiles of a channel that is not the current one, from an image without mipmaps
+    CARTA::SetImageChannels message;
+    message.set_file_id(CacheTestSession::FILE_ID);
+    message.set_channel(1);
+    message.set_channel_map_enabled(true);
+    message.mutable_required_tiles()->set_file_id(CacheTestSession::FILE_ID);
+    for (int x : {0, 1}) {
+        for (int y : {0, 1}) {
+            message.mutable_required_tiles()->add_tiles(Tile::Encode(x, y, 1));
+        }
+    }
+    EXPECT_EQ(session.OnSetImageChannels(message, 1).status, CARTA::ChannelMapFlowControl::COMPLETED);
+    EXPECT_EQ(num_reads, 1);
+    EXPECT_EQ(num_channel_reads, 1);
+    EXPECT_EQ(frame->CurrentZ(), 0);
+
+    // Full-resolution tiles read only their own area, and the channel map keeps no channel
+    num_reads = 0;
+    num_channel_reads = 0;
+    message.mutable_required_tiles()->clear_tiles();
+    message.mutable_required_tiles()->add_tiles(Tile::Encode(0, 0, 3));
+    EXPECT_EQ(session.OnSetImageChannels(message, 2).status, CARTA::ChannelMapFlowControl::COMPLETED);
+    EXPECT_EQ(num_reads, 1);
+    EXPECT_EQ(num_channel_reads, 0);
 }
 
 TEST_F(ImageCacheTest, ImageStatsForMoreTypes) {

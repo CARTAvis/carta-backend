@@ -4,8 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# Frame.h: represents an open image file.  Handles slicing data and region calculations
-//# (profiles, histograms, stats)
+// # Frame.h: represents an open image file.  Handles slicing data and region calculations
+// # (profiles, histograms, stats)
 
 #ifndef CARTA_SRC_FRAME_FRAME_H_
 #define CARTA_SRC_FRAME_FRAME_H_
@@ -86,7 +86,7 @@ struct ImageChannel {
 class Frame {
 public:
     Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std::string& hdu);
-    ~Frame(){};
+    ~Frame() {};
 
     bool IsValid();
     std::string GetErrorMessage();
@@ -133,7 +133,11 @@ public:
 
     bool ValidateImageChannels(int new_z, int new_stokes, std::string& message);
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
-    bool SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message);
+    // Whether some of these tiles are downsampled and no mipmap has them, so that they are made from the full channel
+    bool TilesNeedFullChannel(int stokes, const std::vector<Tile>& tiles);
+    // Prepare the cache for the tiles of a channel map channel, which may not be the current channel. Loads the full channel only if
+    // needs_full_channel is true, so that all the tiles read it once. Otherwise tiles read only their own area.
+    bool SetChannelMapChannel(int z, int stokes, bool needs_full_channel, std::string& message);
 
     // Cursor
     bool SetCursor(float x, float y);
@@ -293,7 +297,6 @@ protected:
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
     std::atomic<ImageChannel> _requested_channel;
-    std::set<int> _channel_map_z;
     std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
 
     // Image settings
