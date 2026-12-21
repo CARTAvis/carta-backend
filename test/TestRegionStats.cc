@@ -614,4 +614,68 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
     }
 }
 
+// Image that advises reading it in tiles, as a FITS or HDF5 image does, instead of all at once as an image in memory does.
+// Its iterators read through doGetSlice, as for those images, instead of referring to the pixels in memory.
+class TiledReadHookImage : public ReadHookImage {
+public:
+    TiledReadHookImage(const casacore::IPosition& shape, const casacore::IPosition& tile) : ReadHookImage(shape), _tile(tile) {}
+
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new TiledReadHookImage(*this);
+    }
+    casacore::uInt advisedMaxPixels() const override {
+        return _tile.product();
+    }
+
+protected:
+    casacore::IPosition doNiceCursorShape(casacore::uInt) const override {
+        return _tile;
+    }
+    casacore::LatticeIterInterface<float>* makeIter(const casacore::LatticeNavigator& navigator, casacore::Bool use_ref) const override {
+        return casacore::Lattice<float>::makeIter(navigator, use_ref);
+    }
+
+private:
+    casacore::IPosition _tile;
+};
+
+TEST_F(RegionStatsTest, TestQuantileStatisticsReadLargeImageInTiles) {
+    // The quantiles need several passes over the data. Holding a large image in memory for them used several times its size,
+    // so they read it a tile at a time, as the basic statistics do.
+    const casacore::IPosition shape(3, 2500, 2500, 2), tile(3, 1000, 1000, 1);
+    auto image = std::make_shared<TiledReadHookImage>(shape, tile);
+    casacore::Array<float> pixels(shape);
+    indgen(pixels);
+    image->put(pixels);
+    const std::vector<float> values(pixels.begin(), pixels.end());
+    const size_t plane_size = shape[0] * shape[1];
+    const std::vector<CARTA::StatsType> requested = {
+        CARTA::StatsType::Median, CARTA::StatsType::Q1, CARTA::StatsType::Q3, CARTA::StatsType::Quartile, CARTA::StatsType::MedAbsDevMed};
+
+    for (bool per_channel : {false, true}) {
+        SCOPED_TRACE(per_channel ? "per channel" : "whole image");
+        size_t largest_read(0);
+        image->SetReadHook(
+            [&](const casacore::Slicer& section) { largest_read = std::max<size_t>(largest_read, section.length().product()); });
+        std::map<CARTA::StatsType, std::vector<double>> stats_values;
+        ASSERT_TRUE(CalcStatsValues(stats_values, requested, *image, per_channel));
+        image->SetReadHook(nullptr);
+        EXPECT_GT(largest_read, 0);
+        EXPECT_LE(largest_read, tile.product());
+
+        std::vector<std::vector<float>> expected_pixels;
+        if (per_channel) {
+            expected_pixels = {{values.begin(), values.begin() + plane_size}, {values.begin() + plane_size, values.end()}};
+        } else {
+            expected_pixels = {values};
+        }
+        for (size_t i = 0; i < expected_pixels.size(); ++i) {
+            for (const auto& [type, value] : ExpectedStatistics(expected_pixels[i])) {
+                ASSERT_EQ(stats_values[type].size(), expected_pixels.size()) << CARTA::StatsType_Name(type);
+                EXPECT_DOUBLE_EQ(stats_values[type][i], value) << CARTA::StatsType_Name(type) << " " << i;
+            }
+        }
+    }
+}
+
 INSTANTIATE_TEST_SUITE_P(RegionStatsTest, FluxDensityImageStatsTest, ::testing::ValuesIn(FluxDensityCases()), FluxDensityCaseName);
