@@ -45,7 +45,8 @@ std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
 }
 
 bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-    StokesRegion& stokes_region, CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged) {
+    StokesRegion& stokes_region, CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged,
+    const std::function<bool()>& is_cancelled) {
     bool success(false);
     int z(stokes_region.stokes_source.z_range.from);
     int stokes_index(stokes_region.stokes_source.stokes);
@@ -93,7 +94,7 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     std::vector<CARTA::StatsType> missing_stats;
     std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(missing_stats),
         [&stats_results](CARTA::StatsType type) { return !stats_results.count(type); });
-    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map)) {
+    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map, is_cancelled)) {
         // convert vector to single value in map
         for (const auto& [type, statistic] : stats_map) {
             stats_results[type] = statistic[0];

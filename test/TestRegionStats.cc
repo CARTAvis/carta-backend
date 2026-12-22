@@ -253,6 +253,31 @@ TEST_F(RegionStatsTest, TestRapidStatisticsRequestsCalculateOnlyLatestRequiremen
     EXPECT_EQ(frame->_image_stats.begin()->second.size(), 5);
 }
 
+// Image that advises reading it in tiles, as a FITS or HDF5 image does, instead of all at once as an image in memory does.
+// Its iterators read through doGetSlice, as for those images, instead of referring to the pixels in memory.
+class TiledReadHookImage : public ReadHookImage {
+public:
+    TiledReadHookImage(const casacore::IPosition& shape, const casacore::IPosition& tile) : ReadHookImage(shape), _tile(tile) {}
+
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new TiledReadHookImage(*this);
+    }
+    casacore::uInt advisedMaxPixels() const override {
+        return _tile.product();
+    }
+
+protected:
+    casacore::IPosition doNiceCursorShape(casacore::uInt) const override {
+        return _tile;
+    }
+    casacore::LatticeIterInterface<float>* makeIter(const casacore::LatticeNavigator& navigator, casacore::Bool use_ref) const override {
+        return casacore::Lattice<float>::makeIter(navigator, use_ref);
+    }
+
+private:
+    casacore::IPosition _tile;
+};
+
 // Session with a file of 1000x1000 pixels whose first pixel read after Start() blocks for 100 ms, and tells the test when it starts.
 class CloseDuringStatsTest : public RegionStatsTest {
 public:
@@ -338,6 +363,106 @@ TEST_F(CloseDuringStatsTest, RemoveRegionDuringRegionStatistics) {
     CARTA::RemoveRegion remove_region;
     remove_region.set_region_id(region_id);
     ExpectNothingSentAfter([&] { _session->OnRemoveRegion(remove_region); });
+}
+
+// Closes the file or removes the region while statistics read an image in 100 tiles, 10 ms each. Without a cancellation, the main
+// thread waits until the calculation has read them all.
+struct CancelStatsCase {
+    std::string name;
+    int region_id;
+    CARTA::StatsType stats_type; // calculated by casacore::ImageStatistics (Sum), or in several passes (Median)
+    std::function<void(StatsQueueSession&)> cancel;
+};
+
+class CancelStatsTest : public ::testing::TestWithParam<CancelStatsCase> {};
+
+TEST_P(CancelStatsTest, StopsReadingPixels) {
+    const casacore::IPosition shape(3, 2500, 2500, 1), tile(3, 250, 250, 1);
+    const int num_tiles = 100;
+    auto image = std::make_shared<TiledReadHookImage>(shape, tile);
+    casacore::Array<float> pixels(shape);
+    indgen(pixels);
+    image->put(pixels);
+    StatsQueueSession session(std::make_shared<Frame>(0, FileLoader::GetLoader(image, "read-hook-test"), "0"));
+    if (GetParam().region_id > 0) {
+        CARTA::SetRegion set_region;
+        set_region.set_file_id(0);
+        set_region.set_region_id(-1);
+        auto region_info = set_region.mutable_region_info();
+        region_info->set_region_type(CARTA::RegionType::RECTANGLE);
+        *region_info->add_control_points() = Message::Point(1250, 1250);
+        *region_info->add_control_points() = Message::Point(2490, 2490);
+        ASSERT_TRUE(session.OnSetRegion(set_region, 0, true));
+    }
+
+    std::atomic<int> reads(0);
+    std::promise<void> reading;
+    image->SetReadHook([&](const casacore::Slicer&) {
+        if (++reads == 3) {
+            reading.set_value();
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    });
+    CARTA::SetStatsRequirements request;
+    request.set_file_id(0);
+    request.set_region_id(GetParam().region_id);
+    auto config = request.add_stats_configs();
+    config->set_coordinate("z");
+    config->add_stats_types(GetParam().stats_type);
+    session.QueueStatsRequirements(request);
+    ASSERT_EQ(reading.get_future().wait_for(std::chrono::seconds(30)), std::future_status::ready);
+
+    GetParam().cancel(session);
+    EXPECT_LT(reads, num_tiles / 2);
+    ASSERT_TRUE(session.WaitForStatsTask());
+    EXPECT_LT(reads, num_tiles / 2);
+    EXPECT_EQ(session._out_msgs.size(), 0); // neither statistics nor an error
+}
+
+static std::vector<CancelStatsCase> CancelStatsCases() {
+    auto close_file = [](StatsQueueSession& session) { session.DeleteFrame(0); };
+    auto remove_region = [](StatsQueueSession& session) {
+        CARTA::RemoveRegion message;
+        message.set_region_id(1);
+        session.OnRemoveRegion(message);
+    };
+    std::vector<CancelStatsCase> cases;
+    for (auto type : {CARTA::StatsType::Sum, CARTA::StatsType::Median}) {
+        const auto name = CARTA::StatsType_Name(type);
+        cases.push_back({"CloseFileImage" + name, IMAGE_REGION_ID, type, close_file});
+        cases.push_back({"CloseFileRegion" + name, 1, type, close_file});
+        cases.push_back({"RemoveRegion" + name, 1, type, remove_region});
+    }
+    return cases;
+}
+
+INSTANTIATE_TEST_SUITE_P(RegionStatsTest, CancelStatsTest, ::testing::ValuesIn(CancelStatsCases()),
+    [](const ::testing::TestParamInfo<CancelStatsCase>& info) { return info.param.name; });
+
+TEST_F(RegionStatsTest, TestCancelledStatisticsHaveNoResults) {
+    // A cancelled calculation fails without results, also when it was calculating some statistics per channel already.
+    const casacore::IPosition shape(3, 2500, 2500, 2), tile(3, 1000, 1000, 1);
+    TiledReadHookImage image(shape, tile);
+    casacore::Array<float> pixels(shape);
+    indgen(pixels);
+    image.put(pixels);
+    int reads(0);
+    image.SetReadHook([&reads](const casacore::Slicer&) { ++reads; });
+    const std::vector<CARTA::StatsType> requested = {CARTA::StatsType::Sum, CARTA::StatsType::Median};
+
+    std::map<CARTA::StatsType, std::vector<double>> stats_values;
+    ASSERT_TRUE(CalcStatsValues(stats_values, requested, image, true, [] { return false; }));
+    EXPECT_EQ(stats_values.size(), 5); // the quantiles are calculated together
+    const int all_reads(reads);
+
+    for (int reads_before_cancel : {0, 1, all_reads / 2, all_reads - 1}) {
+        SCOPED_TRACE(reads_before_cancel);
+        reads = 0;
+        stats_values.clear();
+        EXPECT_FALSE(CalcStatsValues(stats_values, requested, image, true, [&] { return reads >= reads_before_cancel; }));
+        EXPECT_EQ(reads, reads_before_cancel);
+        EXPECT_TRUE(stats_values.empty());
+    }
 }
 
 TEST_F(RegionStatsTest, TestRegionMovedDuringStatisticsIsCalculatedAgain) {
@@ -613,31 +738,6 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
         }
     }
 }
-
-// Image that advises reading it in tiles, as a FITS or HDF5 image does, instead of all at once as an image in memory does.
-// Its iterators read through doGetSlice, as for those images, instead of referring to the pixels in memory.
-class TiledReadHookImage : public ReadHookImage {
-public:
-    TiledReadHookImage(const casacore::IPosition& shape, const casacore::IPosition& tile) : ReadHookImage(shape), _tile(tile) {}
-
-    casacore::ImageInterface<float>* cloneII() const override {
-        return new TiledReadHookImage(*this);
-    }
-    casacore::uInt advisedMaxPixels() const override {
-        return _tile.product();
-    }
-
-protected:
-    casacore::IPosition doNiceCursorShape(casacore::uInt) const override {
-        return _tile;
-    }
-    casacore::LatticeIterInterface<float>* makeIter(const casacore::LatticeNavigator& navigator, casacore::Bool use_ref) const override {
-        return casacore::Lattice<float>::makeIter(navigator, use_ref);
-    }
-
-private:
-    casacore::IPosition _tile;
-};
 
 TEST_F(RegionStatsTest, TestQuantileStatisticsReadLargeImageInTiles) {
     // The quantiles need several passes over the data. Holding a large image in memory for them used several times its size,

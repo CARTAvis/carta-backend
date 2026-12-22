@@ -1791,6 +1791,9 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         // Get 3D region for z range and stokes_index
         AxisRange partial_z_range(start_z, end_z);
 
+        // The frame checks whether the file is closing
+        auto is_cancelled = [&region] { return !region->IsConnected(); };
+
         auto get_stokes_profiles_data = [&](ProfilesMap& tmp_partial_profiles, int tmp_stokes_index) {
             casacore::ImageRegion image_region;
             bool per_z(true); // Get per-z stats data for region for all stats (for cache)
@@ -1798,7 +1801,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             if (GetImageRegion(region, frame, partial_z_range, tmp_stokes_index, lc_region, image_region)) {
                 StokesSource stokes_source(tmp_stokes_index, partial_z_range);
                 StokesRegion stokes_region(stokes_source, image_region);
-                return frame->GetRegionStats(stokes_region, stats_to_calculate, per_z, tmp_partial_profiles);
+                return frame->GetRegionStats(stokes_region, stats_to_calculate, per_z, tmp_partial_profiles, is_cancelled);
             }
             return false;
         };
@@ -1832,7 +1835,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
             }
             StokesRegion computed_region(computed_source, computed_image_region);
             ProfilesMap computed_profiles;
-            if (!frame->GetRegionStats(computed_region, extra_stats, true, computed_profiles)) {
+            if (!frame->GetRegionStats(computed_region, extra_stats, true, computed_profiles, is_cancelled)) {
                 return false;
             }
             for (const auto& [type, values] : computed_profiles) {
@@ -1972,7 +1975,7 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
             }
 
             auto frame = _frames.at(stats_file_id);
-            // Closing the file or removing the region waits for the calculation, as for spectral profiles.
+            // Closing the file or removing the region cancels the calculation and waits for it to stop, as for spectral profiles.
             std::shared_lock frame_lock(frame->GetActiveTaskMutex());
             std::shared_lock region_lock(region->GetActiveTaskMutex());
             if (!frame->IsConnected() || !region->IsConnected()) {
@@ -1995,6 +1998,7 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 // Record the region before its LCRegion, to know whether it changes during the calculation.
                 auto region_state = region->GetRegionState();
                 auto is_region_unchanged = [&region, &region_state] { return region->GetRegionState() == region_state; };
+                auto is_cancelled = [&region] { return !region->IsConnected(); };
 
                 // Get StokesRegion
                 int z(frame->CurrentZ());
@@ -2009,9 +2013,12 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 CARTA::RegionStatsData stats_data_message;
 
                 if (region_statistics->GetRegionStatsData(
-                        stats_file_id, frame, stats_config, stokes_region, stats_data_message, is_region_unchanged)) {
+                        stats_file_id, frame, stats_config, stokes_region, stats_data_message, is_region_unchanged, is_cancelled)) {
                     cb(stats_data_message);
                     success = true;
+                } else if (!frame->IsConnected() || !region->IsConnected()) {
+                    success = true; // cancelled: there is nothing to send, but it did not fail
+                    break;
                 }
             }
         }

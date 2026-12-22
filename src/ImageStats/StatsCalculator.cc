@@ -9,10 +9,12 @@
 #include "StatsCalculator.h"
 
 #include <algorithm>
+#include <exception>
 #include <limits>
 #include <memory>
 
 #include <casacore/casa/Arrays/ArrayMath.h>
+#include <casacore/images/Images/SubImage.h>
 #include <casacore/lattices/LatticeMath/LatticeStatsDataProvider.h>
 #include <casacore/lattices/LatticeMath/MaskedLatticeStatsDataProvider.h>
 #include <casacore/lattices/Lattices/LatticeStepper.h>
@@ -27,6 +29,37 @@ namespace carta {
 // Above this size, ClassicalStatistics finds quantiles by binning instead of sorting the values, so that it
 // does not copy a large region. This is the casacore default.
 static constexpr casacore::uInt QUANTILE_ARRAY_BYTES = 4096 * 4096;
+
+// Not an AipsError, so that the handlers for failed statistics do not catch it.
+class StatsCancelled : public std::exception {};
+
+// Stops a calculation in casacore, which has no way to interrupt it: casacore reads the image in chunks, and each read checks
+// first whether to throw StatsCancelled.
+class CancellableImage : public casacore::SubImage<float> {
+public:
+    CancellableImage(const casacore::ImageInterface<float>& image, const std::function<bool()>& is_cancelled)
+        : casacore::SubImage<float>(image), _is_cancelled(is_cancelled) {}
+
+    // The iterators of casacore read a clone.
+    casacore::ImageInterface<float>* cloneII() const override {
+        return new CancellableImage(*this);
+    }
+
+protected:
+    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+        if (_is_cancelled && _is_cancelled()) {
+            throw StatsCancelled();
+        }
+        return casacore::SubImage<float>::doGetSlice(buffer, section);
+    }
+    casacore::LatticeIterInterface<float>* makeIter(const casacore::LatticeNavigator& navigator, casacore::Bool use_ref) const override {
+        // That of SubImage iterates over the image inside, without the check.
+        return casacore::Lattice<float>::makeIter(navigator, use_ref);
+    }
+
+private:
+    std::function<bool()> _is_cancelled;
+};
 
 void CalcBasicStats(BasicStats<float>& stats, const float* data, const size_t data_size) {
     // Calculate stats in BasicStats struct
@@ -43,11 +76,15 @@ Histogram CalcHistogram(int num_bins, const HistogramBounds& bounds, const float
     return Histogram(num_bins, bounds, data, data_size);
 }
 
-bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
-    const casacore::ImageInterface<float>& image, bool per_channel) {
+static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stats_values,
+    const std::vector<CARTA::StatsType>& requested_stats, const casacore::ImageInterface<float>& image, bool per_channel,
+    const std::function<bool()>& is_cancelled) {
+    // Read the pixels through this image only; use the original image for its region and metadata.
+    const CancellableImage cancellable_image(image, is_cancelled);
+
     // Use ImageStatistics to fill statistics values according to type;
     // template type matches image type
-    casacore::ImageStatistics<float> image_stats(image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
+    casacore::ImageStatistics<float> image_stats(cancellable_image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
 
     size_t result_size(1); // expected size of returned vector per stat
     if (per_channel) {     // get stats per xy plane
@@ -119,7 +156,7 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
             casacore::LatticeStepper stepper(image_shape, cursor_shape);
             for (stepper.reset(); !stepper.atEnd(); stepper++) {
                 casacore::SubLattice<float> plane(
-                    image, casacore::Slicer(stepper.position(), stepper.endPosition(), casacore::Slicer::endIsLast));
+                    cancellable_image, casacore::Slicer(stepper.position(), stepper.endPosition(), casacore::Slicer::endIsLast));
                 casacore::LatticeStatsDataProvider<float> lattice_provider;
                 casacore::MaskedLatticeStatsDataProvider<float> masked_provider;
                 casacore::LatticeStatsDataProviderBase<float>* provider;
@@ -251,6 +288,17 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
     }
 
     return true;
+}
+
+bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
+    const casacore::ImageInterface<float>& image, bool per_channel, const std::function<bool()>& is_cancelled) {
+    try {
+        return CalcImageStats(stats_values, requested_stats, image, per_channel, is_cancelled);
+    } catch (const StatsCancelled&) {
+        spdlog::debug("Statistics calculation cancelled.");
+        stats_values.clear();
+        return false;
+    }
 }
 
 void GetPositionStats(const casacore::ImageInterface<float>& image, casacore::ImageStatistics<float> image_stats,

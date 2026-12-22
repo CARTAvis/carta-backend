@@ -1764,7 +1764,7 @@ bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
 }
 
 bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
-    std::map<CARTA::StatsType, std::vector<double>>& stats_values) {
+    std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::function<bool()>& is_cancelled) {
     // Get stats for image data with a region applied
     casacore::SubImage<float> sub_image;
     bool subimage_ok = GetRegionSubImage(stokes_region, sub_image);
@@ -1772,7 +1772,8 @@ bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<
 
     if (subimage_ok) {
         std::lock_guard<std::mutex> guard(_image_mutex);
-        return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        return CalcStatsValues(
+            stats_values, required_stats, sub_image, per_z, [&] { return !IsConnected() || (is_cancelled && is_cancelled()); });
     }
 
     return subimage_ok;
@@ -1787,7 +1788,7 @@ bool Frame::GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA:
 
     if (subimage_ok) {
         std::lock_guard<std::mutex> guard(_image_mutex);
-        return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        return CalcStatsValues(stats_values, required_stats, sub_image, per_z, [this] { return !IsConnected(); });
     }
     return subimage_ok;
 }

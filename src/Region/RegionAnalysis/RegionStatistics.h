@@ -62,11 +62,13 @@ public:
      * @param[in, out] stats_data_message Region stats data message
      * @param[in] is_region_unchanged Whether the region is still the one that stokes_region was made from. Results for a region that
      * changed during the calculation are sent but not cached, so that the request for the new region does not get them.
+     * @param[in] is_cancelled Stops the calculation when it returns true. Closing the file of the frame stops it too.
      * @return Whether statistics were added
      */
     bool GetRegionStatsData(
         int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config, StokesRegion& stokes_region,
-        CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged = [] { return true; });
+        CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged = [] { return true; },
+        const std::function<bool()>& is_cancelled = nullptr);
 
     /** @brief Clear cache when region changes. */
     void ClearCache();

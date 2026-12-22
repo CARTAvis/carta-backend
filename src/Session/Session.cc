@@ -1992,7 +1992,8 @@ bool Session::SendRegionStatsData(int file_id, int region_id) {
         // Region stats
         data_sent = _region_handler->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
     } else if (region_id == IMAGE_REGION_ID) {
-        // Image stats. The stats task runs outside _frame_mutex, so keep the frame and make DeleteFrame() wait for the calculation.
+        // Image stats. The stats task runs outside _frame_mutex, so keep the frame and make DeleteFrame() wait
+        // until the calculation, which it cancels, has stopped.
         std::shared_ptr<Frame> frame;
         {
             std::lock_guard<std::mutex> lock(_frame_mutex);
