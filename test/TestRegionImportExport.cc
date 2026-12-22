@@ -517,3 +517,15 @@ TEST_F(RegionImportExportTest, Ds9TextboxKeepsStyleWhenTextIsRejected) {
     EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
     EXPECT_NE(import_ack.message().find("textangle"), std::string::npos) << import_ack.message();
 }
+
+TEST_F(RegionImportExportTest, ImporterExceptionIsAFailedImport) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    CARTA::ImportRegionAck import_ack;
+    // The importer throws std::out_of_range for a property without a value at the end of the line
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\ncircle(5,5,2) text=\n", false, import_ack));
+    EXPECT_FALSE(import_ack.success());
+    EXPECT_EQ(import_ack.regions_size(), 0);
+    EXPECT_FALSE(import_ack.message().empty());
+}
