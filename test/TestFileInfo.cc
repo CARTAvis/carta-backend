@@ -4,6 +4,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <algorithm>
+#include <fstream>
+#include <optional>
+
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -186,8 +190,8 @@ public:
     }
 };
 
-// Writes HDUs (header cards, data) to a gzip FITS file, padding each part to 2880 bytes
-static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus) {
+// Makes a FITS file of HDUs (header cards, data), padding each part to 2880 bytes
+static std::string FitsBytes(const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus) {
     std::string fits;
     auto pad = [&](char c) { fits.append((2880 - fits.size() % 2880) % 2880, c); };
     for (const auto& [cards, data] : hdus) {
@@ -199,6 +203,12 @@ static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::v
         fits += data;
         pad('\0');
     }
+    return fits;
+}
+
+// Writes HDUs (header cards, data) to a gzip FITS file
+static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus) {
+    auto fits = FitsBytes(hdus);
     gzFile file = gzopen(path.c_str(), "wb");
     gzwrite(file, fits.data(), fits.size());
     gzclose(file);
@@ -470,3 +480,153 @@ TEST_P(FileExtInfoTestWithParam, Issue1632) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Issue1632Files, FileExtInfoTestWithParam, ::testing::Values("bad.fits", "bad.fits.gz"));
+
+TEST(SpectralFrameFromCtype, LegacyAipsSuffix) {
+    std::string frame("unchanged");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("VELO-LSR", frame));
+    EXPECT_EQ(frame, "LSRK");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FELO-HEL", frame));
+    EXPECT_EQ(frame, "BARYCENT");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-OBS", frame));
+    EXPECT_EQ(frame, "TOPOCENT");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("VELO-LSD", frame));
+    EXPECT_EQ(frame, "LSRD");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-GEO", frame));
+    EXPECT_EQ(frame, "GEOCENTR");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("VELO-SOU", frame));
+    EXPECT_EQ(frame, "SOURCE");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FELO-GAL", frame));
+    EXPECT_EQ(frame, "GALACTOC");
+    EXPECT_TRUE(GetSpectralFrameFromCtype("FREQ-LSRK", frame));
+    EXPECT_EQ(frame, "LSRK");
+
+    frame = "unchanged";
+    for (const std::string ctype :
+        {"WAVE-LOG", "FREQ-F2W", "VELO-F2V", "FELO-TAB", "FREQ-A2F", "FREQ-A2W", "VELO-A2V", "VRAD-LSR", "FREQ", "VELO-", ""}) {
+        EXPECT_FALSE(GetSpectralFrameFromCtype(ctype, frame)) << ctype;
+        EXPECT_EQ(frame, "unchanged") << ctype;
+    }
+}
+
+struct SpectralFrameCase {
+    std::string ctype3;
+    std::optional<std::string> specsys; // no SPECSYS card if unset
+    std::string expect_frame;           // no "Spectral frame" entry if empty
+    std::string expect_fits_ctype3;     // CTYPE3 header entry of .fits
+    std::string expect_fits_specsys;    // SPECSYS header entry of .fits, none if empty
+    std::string expect_gz_range;        // spectral range entry of .fits.gz, none if empty
+    std::string expect_fits_frame = {}; // "Spectral frame" of .fits, if casacore makes it rather than expect_frame
+};
+
+class SpectralFrameTest : public testing::TestWithParam<std::tuple<SpectralFrameCase, std::string>> {
+public:
+    static std::vector<std::string> Cards(const SpectralFrameCase& test_case) {
+        auto type = test_case.ctype3.substr(0, 4);
+        std::string cunit3("'Hz'"), crval3("1.42E9"), cdelt3("1.0E6");
+        if (type == "VELO" || type == "FELO") {
+            cunit3 = "'m/s'";
+            crval3 = "1000.0";
+            cdelt3 = "1000.0";
+        } else if (type == "WAVE") {
+            cunit3 = "'m'";
+            crval3 = "0.21";
+            cdelt3 = "1.0E-4";
+        }
+        std::vector<std::string> cards = {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"),
+            Card("NAXIS2", "2"), Card("NAXIS3", "2"), Card("CTYPE1", "'RA---SIN'"), Card("CRVAL1", "10.0"), Card("CDELT1", "-1.0E-3"),
+            Card("CRPIX1", "1.0"), Card("CUNIT1", "'deg'"), Card("CTYPE2", "'DEC--SIN'"), Card("CRVAL2", "-30.0"), Card("CDELT2", "1.0E-3"),
+            Card("CRPIX2", "1.0"), Card("CUNIT2", "'deg'"), Card("CTYPE3", "'" + test_case.ctype3 + "'"), Card("CRVAL3", crval3),
+            Card("CDELT3", cdelt3), Card("CRPIX3", "1.0"), Card("CUNIT3", cunit3), Card("RESTFRQ", "1.42E9"), Card("EQUINOX", "2000.0")};
+        if (test_case.specsys) {
+            cards.push_back(Card("SPECSYS", "'" + *test_case.specsys + "'"));
+        }
+        return cards;
+    }
+};
+
+TEST_P(SpectralFrameTest, FileExtInfo) {
+    auto [test_case, extension] = GetParam();
+    auto path = TestRoot() / "data" / "generated" / ("spectral_frame" + extension);
+    std::vector<std::pair<std::vector<std::string>, std::string>> hdus = {{Cards(test_case), std::string(32, '\0')}};
+    if (extension == ".fits.gz") {
+        WriteGzFits(path, hdus);
+    } else {
+        std::ofstream(path, std::ios::binary) << FitsBytes(hdus);
+    }
+
+    auto loader = FileLoader::GetLoader(path);
+    FileExtInfoLoader ext_info_loader(loader);
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    std::string message;
+    ASSERT_TRUE(ext_info_loader.FillFitsFileInfoMap(hdu_info_map, path, message)) << message;
+    ASSERT_EQ(hdu_info_map.size(), 1);
+    const auto& file_info = hdu_info_map.begin()->second;
+
+    std::map<std::string, std::vector<std::string>> headers, computed;
+    for (const auto& entry : file_info.header_entries()) {
+        headers[entry.name()].push_back(entry.value());
+    }
+    for (const auto& entry : file_info.computed_entries()) {
+        computed[entry.name()].push_back(entry.value());
+    }
+
+    auto expect_frame = test_case.expect_frame;
+    if (extension == ".fits" && !test_case.expect_fits_frame.empty()) {
+        expect_frame = test_case.expect_fits_frame;
+    }
+    if (expect_frame.empty()) {
+        EXPECT_EQ(computed.count("Spectral frame"), 0);
+    } else {
+        EXPECT_EQ(computed["Spectral frame"], std::vector<std::string>{expect_frame});
+    }
+
+    if (extension == ".fits") {
+        // header-string parser: CTYPE3 keeps an algorithm code, at most one SPECSYS
+        EXPECT_EQ(headers["CTYPE3"], std::vector<std::string>{test_case.expect_fits_ctype3});
+        std::vector<std::string> expect_specsys;
+        if (!test_case.expect_fits_specsys.empty()) {
+            expect_specsys = {test_case.expect_fits_specsys};
+        } else if (test_case.specsys) {
+            expect_specsys = {*test_case.specsys};
+        }
+        EXPECT_EQ(headers["SPECSYS"], expect_specsys);
+    } else if (!test_case.expect_gz_range.empty()) {
+        // casacore builds the spectral coordinate from the frame name
+        EXPECT_EQ(computed.count(test_case.expect_gz_range), 1);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(SpectralFrameCases, SpectralFrameTest,
+    testing::Combine(testing::Values(
+                         // #1633: an algorithm code is not a frame
+                         SpectralFrameCase{"WAVE-LOG", std::nullopt, "", "WAVE-LOG", "", ""},
+                         SpectralFrameCase{"WAVE-LOG", "BARYCENT", "BARYCENT", "WAVE-LOG", "", ""},
+                         SpectralFrameCase{"FREQ-F2W", std::nullopt, "", "FREQ-F2W", "", ""},
+                         SpectralFrameCase{"VELO-F2V", std::nullopt, "", "VELO-F2V", "", ""},
+                         SpectralFrameCase{"FREQ-A2F", std::nullopt, "", "FREQ-A2F", "", ""},
+                         SpectralFrameCase{"VELO-A2V", std::nullopt, "", "VELO-A2V", "", ""},
+                         // legacy AIPS frame suffix, without SPECSYS; casacore converts the FELO-HEL header of .fits
+                         SpectralFrameCase{"FREQ-LSR", std::nullopt, "LSRK", "FREQ-LSR", "", "Frequency range"},
+                         SpectralFrameCase{"FELO-HEL", std::nullopt, "BARYCENT", "VRAD", "BARYCENT", "", "BARY"},
+                         SpectralFrameCase{"VELO-LSR", std::nullopt, "LSRK", "VELO", "LSRK", "Velocity range"},
+                         SpectralFrameCase{"VELO-OBS", std::nullopt, "TOPOCENT", "VELO", "TOPOCENT", "Velocity range"},
+                         SpectralFrameCase{"VELO-LSD", std::nullopt, "LSRD", "VELO", "LSRD", "Velocity range"},
+                         SpectralFrameCase{"VELO-GEO", std::nullopt, "GEOCENTR", "VELO", "GEOCENTR", "Velocity range"},
+                         SpectralFrameCase{"VELO-SOU", std::nullopt, "SOURCE", "VELO", "SOURCE", "Velocity range"},
+                         SpectralFrameCase{"VELO-GAL", std::nullopt, "GALACTOC", "VELO", "GALACTOC", "Velocity range"},
+                         // with an empty SPECSYS
+                         SpectralFrameCase{"VELO-LSR", "", "LSRK", "VELO", "LSRK", "Velocity range"},
+                         // SPECSYS values that casacore does not match by prefix
+                         SpectralFrameCase{"VELO", "HELIOCEN", "HELIOCEN", "VELO", "", "Velocity range"},
+                         SpectralFrameCase{"VELO", "LOCALGRP", "LOCALGRP", "VELO", "", "Velocity range"},
+                         // SPECSYS wins over the suffix
+                         SpectralFrameCase{"VELO-HEL", "LSRK", "LSRK", "VELO", "", "Velocity range"}),
+        testing::Values(".fits", ".fits.gz")),
+    [](const testing::TestParamInfo<SpectralFrameTest::ParamType>& info) {
+        const auto& test_case = std::get<0>(info.param);
+        const auto& extension = std::get<1>(info.param);
+        std::string name = test_case.ctype3 + (test_case.specsys ? "_SPECSYS_" + *test_case.specsys : "") + extension;
+        std::replace_if(
+            name.begin(), name.end(), [](char c) { return !std::isalnum(c); }, '_');
+        return name;
+    });

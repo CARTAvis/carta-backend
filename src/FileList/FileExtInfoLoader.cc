@@ -9,6 +9,8 @@
 #include "FileExtInfoLoader.h"
 
 #include <cmath>
+#include <unordered_map>
+#include <unordered_set>
 
 #include <fitsio.h>
 #include <spdlog/fmt/fmt.h>
@@ -34,6 +36,36 @@
 #include "Util/String.h"
 
 using namespace carta;
+
+bool carta::GetSpectralFrameFromCtype(const std::string& ctype, std::string& frame) {
+    auto delim_pos = ctype.find('-');
+    if (delim_pos == std::string::npos) {
+        return false;
+    }
+    auto suffix_pos = ctype.find_first_not_of('-', delim_pos);
+    if (suffix_pos == std::string::npos) {
+        return false;
+    }
+
+    std::string type = ctype.substr(0, delim_pos);
+    std::string suffix = ctype.substr(suffix_pos);
+    if (type != "FREQ" && type != "VELO" && type != "FELO") {
+        return false;
+    }
+
+    static const std::unordered_set<std::string> algorithm_codes = {
+        "F2W", "F2V", "F2A", "W2F", "W2V", "W2A", "V2F", "V2W", "V2A", "A2F", "A2W", "A2V", "LOG", "GRI", "GRA", "TAB"};
+    if (algorithm_codes.count(suffix)) {
+        return false;
+    }
+
+    // AIPS frame names, as casacore FITSSpectralUtil::frameFromTag reads them
+    static const std::unordered_map<std::string, std::string> aips_frames = {{"LSR", "LSRK"}, {"HEL", "BARYCENT"}, {"OBS", "TOPOCENT"},
+        {"LSD", "LSRD"}, {"GEO", "GEOCENTR"}, {"SOU", "SOURCE"}, {"GAL", "GALACTOC"}};
+    auto aips_frame = aips_frames.find(suffix);
+    frame = (aips_frame == aips_frames.end() ? suffix : aips_frame->second);
+    return true;
+}
 
 FileExtInfoLoader::FileExtInfoLoader(std::shared_ptr<FileLoader> loader) : _loader(loader) {}
 
@@ -236,13 +268,14 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
     const casacore::Vector<casacore::String>& headers, const std::string& hdu, CARTA::FileInfoExtended& extended_info) {
     // Parse each header in vector and add header entry to FileInfoExtended
     casacore::String extname;
-    casacore::String specsys;          // if separated from VELO ctype
+    std::string velo_frame;            // if separated from VELO ctype
     casacore::String stokes_ctype_num; // used to set stokes values in loader
+    int specsys_index(-1);             // header entry of SPECSYS card
+    bool has_specsys(false);           // SPECSYS card with a value
 
     // CartaHdf5Image shortens keywords to FITS length 8
     std::unordered_map<std::string, std::string> hdf5_keys = {
         {"H5SCHEMA", "SCHEMA_VERSION"}, {"H5CNVRTR", "HDF5_CONVERTER"}, {"H5CONVSN", "HDF5_CONVERTER_VERSION"}, {"H5DATE", "HDF5_DATE"}};
-    bool has_specsys(false);
 
     for (auto& header : headers) {
         // Parse header into name, value, comment
@@ -308,17 +341,17 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
         }
 
         if (name == "SPECSYS") {
-            has_specsys = true;
-            specsys = value;
+            specsys_index = extended_info.header_entries_size();
+            has_specsys = !value.empty();
         }
 
         if (name.startsWith("CTYPE")) {
+            std::string ctype_frame;
             if ((value == "STOKES") || (value == "Stokes") || (value == "stokes")) {
                 stokes_ctype_num = name.back();
-            } else if (value.startsWith("VELO-")) {
-                if (specsys.empty()) {
-                    specsys = value.after('-');
-                }
+            } else if (value.startsWith("VELO-") && GetSpectralFrameFromCtype(value, ctype_frame)) {
+                // Legacy AIPS VELO-LSR: frame moves to SPECSYS, unless set there
+                velo_frame = ctype_frame;
                 value = "VELO";
             }
             is_string_value = true;
@@ -368,9 +401,11 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
         }
     }
 
-    if (!has_specsys && !specsys.empty()) {
-        // separated from VELO CTYPE
-        auto entry = Message::AddHeaderEntry(extended_info, "SPECSYS", specsys);
+    if (!has_specsys && !velo_frame.empty()) {
+        // separated from VELO CTYPE, into the empty SPECSYS card if there is one
+        auto entry = (specsys_index < 0 ? Message::AddHeaderEntry(extended_info, "SPECSYS", velo_frame)
+                                        : extended_info.mutable_header_entries(specsys_index));
+        entry->set_value(velo_frame);
         entry->set_comment("separated from VELO CTYPE");
     }
 
@@ -885,7 +920,7 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
     int velref(min_int);
 
     // Whether to add computed entries for these items
-    bool found_frame(false), found_radesys(false), found_specsys(false), found_velref(false);
+    bool found_frame(false), found_radesys(false), found_velref(false);
     bool calc_spectral_range(false), calc_stokes_range(false);
 
     for (int i = 0; i < extended_info.header_entries_size(); ++i) {
@@ -980,7 +1015,6 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
             found_radesys = true;
         } else if (entry_name.find("SPECSYS") == 0) {
             specsys = entry.value();
-            found_specsys = true;
         } else if (entry_name.find("VELREF") == 0) {
             velref = entry.numeric_value();
             found_velref = true;
@@ -1057,9 +1091,13 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         Message::AddComputedEntry(extended_info, "Celestial frame", direction_frame);
     }
 
-    if (!found_specsys) {
-        // Set if appended to CTYPE3 rather than in SPECSYS
-        SplitCtypeDescriptor(spectral_ctype, specsys);
+    // Spectral frame from SPECSYS, else from a legacy AIPS CTYPE such as VELO-LSR, else undefined
+    std::string ctype_frame;
+    if (GetSpectralFrameFromCtype(spectral_ctype, ctype_frame)) {
+        spectral_ctype = spectral_ctype.before('-'); // the spectral range needs the bare type
+        if (specsys.empty()) {
+            specsys = ctype_frame;
+        }
     }
 
     if (!specsys.empty()) {
@@ -1097,8 +1135,12 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
 
         // Make a spectral coordinate (if any) and add it to the coordinate system
         if (calc_spectral_range && axes.spectral >= 0 && axes.spectral < shape.size()) {
+            // casacore matches TOPOCENT, BARYCENT, GEOCENTR and GALACTOC by prefix, but not these SPECSYS values
+            static const std::unordered_map<std::string, std::string> specsys_frames = {
+                {"SOURCE", "REST"}, {"HELIOCEN", "BARY"}, {"LOCALGRP", "LGROUP"}};
+            auto specsys_frame = specsys_frames.find(specsys);
             casacore::MFrequency::Types frequency_type;
-            if (casacore::MFrequency::getType(frequency_type, specsys)) {
+            if (casacore::MFrequency::getType(frequency_type, specsys_frame == specsys_frames.end() ? specsys : specsys_frame->second)) {
                 // Convert velocities to frequencies
                 casacore::SpectralCoordinate spectral_coordinate;
                 double fits_offset(1.0); // FITS is one-based
