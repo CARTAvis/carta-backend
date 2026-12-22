@@ -143,17 +143,17 @@ public:
 
     // Functions used for smoothing and contouring
     bool SetContourParameters(const CARTA::SetContourParameters& message);
-    ContourSettings GetContourParameters();
-    bool ContourImage(ContourCallback& partial_contour_callback, int z, int stokes, const ContourSettings& settings);
+    inline ContourSettings& GetContourParameters() {
+        return _contour_settings;
+    };
+    bool ContourImage(ContourCallback& partial_contour_callback, int z, int stokes);
 
     // Histograms: image and cube
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> region_histogram_callback, int region_id,
         int file_id, bool channel_changed);
-    // Also return the channel data in `channel_data`, if it was read. The current channel then stays in the cache.
-    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data = nullptr);
-    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
-        SharedAlignedDataPtr<float> channel = nullptr);
+    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats);
+    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist);
     bool GetCubeHistogramConfig(HistogramConfig& config);
     void CacheCubeStats(int stokes, BasicStats<float>& stats);
     void CacheCubeHistogram(int stokes, Histogram& hist);
@@ -165,8 +165,8 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor = false);
+    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
 
     // Spectral: cursor
     bool SetSpectralRequirements(int region_id, const std::vector<CARTA::SetSpectralRequirements_SpectralConfig>& configs);

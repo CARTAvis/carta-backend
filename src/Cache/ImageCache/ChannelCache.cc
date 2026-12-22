@@ -31,12 +31,7 @@ bool ChannelCache::Load(int z_index, int stokes_index) {
 
     // Do not overwrite data that a reader still holds
     if (!_image_data || _image_data.use_count() > 1) {
-        try {
-            _image_data = MakeSharedAlignedDataPtr<float>(dims.xy_size);
-        } catch (const std::bad_alloc&) {
-            spdlog::error("Not enough memory for the image cache.");
-            return false;
-        }
+        _image_data = MakeSharedAlignedDataPtr<float>(dims.xy_size);
     }
 
     _valid = false;
@@ -110,7 +105,7 @@ bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
         slicer_end(axes.stokes) = 0;
     }
 
-    casacore::Slicer cache_slicer(slicer_start, slicer_end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
+    casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
 
     // Wrap destination buffer in an array
     casacore::Array<float> data_as_array(cache_slicer.length(), data, casacore::StorageInitPolicy::SHARE);

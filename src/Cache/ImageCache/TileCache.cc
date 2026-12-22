@@ -117,7 +117,7 @@ bool TileCache::LoadChunk(Key key) {
     int data_width = std::min(CHUNK_SIZE, (int)dims.width - chunk_x_min);
     int data_height = std::min(CHUNK_SIZE, (int)dims.height - chunk_y_min);
 
-    if (key.x_min < 0 || key.y_min < 0 || data_width <= 0 || data_height <= 0) { // chunk is outside the image
+    if (data_width <= 0 || data_height <= 0) { // chunk is outside the image
         return false;
     }
 

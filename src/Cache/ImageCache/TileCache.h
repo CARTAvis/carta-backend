@@ -38,7 +38,7 @@ public:
     using Key = TileKey;
 
     /** @brief Default constructor */
-    TileCache() : _capacity(0) {}
+    TileCache() {}
 
     /** @brief Main constructor
      *  @param loader The image loader to use to load chunk data
