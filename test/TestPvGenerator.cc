@@ -392,8 +392,7 @@ TEST_F(PvGeneratorTest, PvImageSpectralRangeHasSameValues) {
             auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 3, z_min, z_max);
             CARTA::PvResponse pv_response;
             carta::GeneratedImage pv_image;
-            region_handler.CalculatePvImage(
-                pv_request, frame, [](float progress) {}, pv_response, pv_image);
+            region_handler.CalculatePvImage(pv_request, frame, [](float progress) {}, pv_response, pv_image);
             EXPECT_TRUE(pv_response.success());
             return pv_image.image->get(true); // without degenerate axes
         };
@@ -425,8 +424,7 @@ TEST_F(PvGeneratorTest, PvImageInvalidSpectralRange) {
             }
             CARTA::PvResponse pv_response;
             carta::GeneratedImage pv_image;
-            region_handler.CalculatePvImage(
-                pv_request, frame, [](float) {}, pv_response, pv_image);
+            region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
             EXPECT_FALSE(pv_response.success()) << z_min << " to " << z_max << (is_preview ? " preview" : "");
             EXPECT_EQ(pv_image.image.get(), nullptr);
             EXPECT_FALSE(pv_response.message().empty());

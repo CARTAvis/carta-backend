@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# RegionImportExportUtil.cc: functions common to CRTF and DS9 import and export
+// # RegionImportExportUtil.cc: functions common to CRTF and DS9 import and export
 
 #include "RegionImportExportUtil.h"
 
