@@ -16,7 +16,7 @@ public:
     ChannelCacheGroup(std::shared_ptr<FileLoader> loader) : _main_cache(loader), _supplementary_cache(loader) {}
 
     bool SetChannel(int z_index, int stokes_index) override;
-    bool SetChannelMapChannel(int z_index, int stokes_index) override;
+    bool SetChannelMapChannel(int z_index, int stokes_index, bool needs_full_channel) override;
     void DisableChannelMap() override;
 
     /** @brief Release the memory of all caches. */
