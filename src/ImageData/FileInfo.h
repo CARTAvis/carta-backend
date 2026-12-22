@@ -8,12 +8,16 @@
 #define CARTA_SRC_IMAGEDATA_FILEINFO_H_
 
 #include <map>
+#include <mutex>
 #include <vector>
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
 #include <casacore/images/Images/ImageInterface.h>
 #include <casacore/images/Images/SubImage.h>
 
 #include <carta-protobuf/defs.pb.h>
+
+#include "Util/Image.h"
 
 namespace carta {
 namespace FileInfo {
@@ -44,15 +48,21 @@ struct RegionStatsId {
 };
 
 struct RegionSpectralStats {
+    // Not changed after construction
     casacore::IPosition origin;
-    casacore::IPosition shape;
+    casacore::Array<casacore::Bool> mask; // shares the mask of the LCRegion
+    AxisRange z_range;
+
+    std::mutex mutex; // protects the members below; lock before the image mutex
     std::map<CARTA::StatsType, std::vector<double>> stats;
-    volatile bool completed = false;
+    bool completed = false;
     size_t latest_x = 0;
 
     RegionSpectralStats() {}
 
-    RegionSpectralStats(casacore::IPosition origin, casacore::IPosition shape, int num_channels) : origin(origin), shape(shape) {
+    RegionSpectralStats(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range)
+        : origin(origin), mask(mask), z_range(z_range) {
+        int num_channels(z_range.to - z_range.from + 1);
         std::vector<CARTA::StatsType> supported_stats = {CARTA::StatsType::NumPixels, CARTA::StatsType::NanCount, CARTA::StatsType::Sum,
             CARTA::StatsType::Mean, CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min,
             CARTA::StatsType::Max, CARTA::StatsType::Extrema, CARTA::StatsType::FluxDensity};
@@ -62,8 +72,12 @@ struct RegionSpectralStats {
         }
     }
 
-    bool IsValid(casacore::IPosition origin, casacore::IPosition shape) {
-        return (origin.isEqual(this->origin) && shape.isEqual(this->shape));
+    // Compares the mask too, because a region can change and keep its bounding box
+    bool IsValid(const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask, const AxisRange& z_range) const {
+        if (!origin.isEqual(this->origin) || !(z_range == this->z_range) || !mask.shape().isEqual(this->mask.shape())) {
+            return false;
+        }
+        return mask.data() == this->mask.data() || casacore::allEQ(mask, this->mask); // usually the same mask
     }
     bool IsCompleted() {
         return completed;
