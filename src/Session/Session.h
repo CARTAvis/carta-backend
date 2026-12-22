@@ -17,6 +17,7 @@
 #include <optional>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -82,7 +83,7 @@ public:
     void OnSetHistogramRequirements(const CARTA::SetHistogramRequirements& message, uint32_t request_id);
     void OnSetSpectralRequirements(const CARTA::SetSpectralRequirements& message);
     void OnSetStatsRequirements(const CARTA::SetStatsRequirements& message);
-    void OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent = false);
+    void OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent = false, uint32_t request_id = 0);
     void OnRegionListRequest(const CARTA::RegionListRequest& request, uint32_t request_id);
     void OnRegionFileInfoRequest(const CARTA::RegionFileInfoRequest& request, uint32_t request_id);
     void OnResumeSession(const CARTA::ResumeSession& message, uint32_t request_id);
@@ -264,7 +265,10 @@ protected:
     bool CalculateCubeHistogram(int file_id, CARTA::RegionHistogramData& cube_histogram_message);
 
     // Send data streams
-    bool SendContourData(int file_id, bool ignore_empty = true, int channel = CURRENT_Z);
+    std::string ApplyContourParameters(const CARTA::SetContourParameters& message, bool silent, uint32_t request_id);
+    bool SendContourData(int file_id, bool ignore_empty = true);
+    bool SendContourData(
+        int file_id, const std::shared_ptr<Frame>& frame, const ContourSettings& settings, int channel, int stokes, uint32_t request_id);
     bool SendSpatialProfileData(int file_id, int region_id);
     bool SendRegionHistogramData(int file_id, int region_id, bool channel_changed = false);
     bool SendRegionStatsData(int file_id, int region_id);
@@ -315,6 +319,9 @@ protected:
     // Manage image channels. Key is file_id.
     std::unordered_map<int, std::mutex> _image_channel_mutexes;
     std::unordered_map<int, bool> _image_channel_task_active;
+
+    // Protected by _frame_mutex. Restore the current channel once when leaving the channel map.
+    std::unordered_set<int> _channel_map_contour_files;
 
     // Cube histogram progress: 0.0 to 1.0 (complete)
     float _histogram_progress;

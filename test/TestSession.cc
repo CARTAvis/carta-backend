@@ -43,6 +43,11 @@ public:
 
 class ChannelMapTestSession : public Session {
 public:
+    struct ContourEvents {
+        std::vector<std::pair<EventHeader, CARTA::ContourImageData>> data;
+        std::vector<std::pair<EventHeader, CARTA::ChannelMapFlowControl>> flow_control;
+    };
+
     ChannelMapTestSession(fs::path image = FitsImages() / "10x10x10.fits") : Session(nullptr, nullptr, 0, "", nullptr) {
         auto loader = FileLoader::GetLoader(image);
         _frames.emplace(FILE_ID, std::make_shared<InspectableFrame>(0, loader, "0"));
@@ -85,6 +90,21 @@ public:
             auto header = Message::GetEventHeader(message_view);
             if (header.GetType() == CARTA::EventType::CHANNEL_MAP_FLOW_CONTROL) {
                 events.emplace_back(header, Message::DecodeMessage<CARTA::ChannelMapFlowControl>(message_view));
+            }
+        }
+        return events;
+    }
+
+    ContourEvents TakeContourEvents() {
+        ContourEvents events;
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view message_view(message.first.data(), message.first.size());
+            auto header = Message::GetEventHeader(message_view);
+            if (header.GetType() == CARTA::EventType::CONTOUR_IMAGE_DATA) {
+                events.data.emplace_back(header, Message::DecodeMessage<CARTA::ContourImageData>(message_view));
+            } else if (header.GetType() == CARTA::EventType::CHANNEL_MAP_FLOW_CONTROL) {
+                events.flow_control.emplace_back(header, Message::DecodeMessage<CARTA::ChannelMapFlowControl>(message_view));
             }
         }
         return events;
@@ -148,7 +168,138 @@ protected:
         }
         return message;
     }
+
+    static CARTA::SetImageChannels MainViewChannelRequest(int channel) {
+        auto message = ChannelRequest(channel, false);
+        message.set_channel_map_enabled(false);
+        return message;
+    }
+
+    static CARTA::SetContourParameters ContourRequest(int channel, int stokes = 0) {
+        CARTA::SetContourParameters message;
+        message.set_file_id(ChannelMapTestSession::FILE_ID);
+        message.set_reference_file_id(ChannelMapTestSession::FILE_ID);
+        message.add_levels(0.5);
+        message.set_smoothing_mode(CARTA::SmoothingMode::NoSmoothing);
+        message.set_smoothing_factor(1);
+        message.set_decimation_factor(1);
+        message.set_compression_level(0);
+        message.set_contour_chunk_size(100000);
+        message.mutable_channel_map_target()->set_channel(channel);
+        message.mutable_channel_map_target()->set_stokes(stokes);
+        return message;
+    }
 };
+
+TEST_F(SessionChannelMapTest, SendsCorrelatedContoursOneChannelAtATime) {
+    ChannelMapTestSession session;
+    auto request = ContourRequest(1);
+
+    for (const auto& request_info : {std::pair<int, uint32_t>{1, 41}, std::pair<int, uint32_t>{2, 42}}) {
+        int channel = request_info.first;
+        uint32_t request_id = request_info.second;
+        request.mutable_channel_map_target()->set_channel(channel);
+        session.OnSetContourParameters(request, false, request_id);
+
+        auto events = session.TakeContourEvents();
+        ASSERT_FALSE(events.data.empty());
+        ASSERT_EQ(events.flow_control.size(), 1);
+        EXPECT_TRUE(std::all_of(events.data.begin(), events.data.end(), [channel, request_id](const auto& event) {
+            return event.first.request_id == request_id && event.second.channel() == channel && event.second.stokes() == 0;
+        }));
+        EXPECT_EQ(events.flow_control.front().first.request_id, request_id);
+        EXPECT_EQ(events.flow_control.front().second.completed_channel(), channel);
+        EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::COMPLETED);
+    }
+
+    EXPECT_EQ(session.CurrentChannel(), 0);
+}
+
+TEST_F(SessionChannelMapTest, RejectedContoursPreserveCurrentLevels) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+
+    for (auto request : {ContourRequest(session.Depth()), ContourRequest(1, -1), ContourRequest(1, CARTA::Plinear)}) {
+        request.set_levels(0, 0.75);
+        session.OnSetContourParameters(request, false, 42);
+        auto events = session.TakeContourEvents();
+        EXPECT_TRUE(events.data.empty());
+        ASSERT_EQ(events.flow_control.size(), 1);
+        EXPECT_EQ(events.flow_control.front().first.request_id, 42);
+        EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
+    }
+
+    session.OnSetImageChannels(MainViewChannelRequest(1));
+    auto events = session.TakeContourEvents();
+    ASSERT_FALSE(events.data.empty());
+    ASSERT_GT(events.data.front().second.contour_sets_size(), 0);
+    EXPECT_DOUBLE_EQ(events.data.front().second.contour_sets(0).level(), 0.5);
+}
+
+TEST_F(SessionChannelMapTest, RejectsInvalidChannelBeforeClearingContours) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+    auto request = ContourRequest(-1);
+    request.clear_levels();
+    session.OnSetContourParameters(request, false, 43);
+    auto events = session.TakeContourEvents();
+    ASSERT_EQ(events.flow_control.size(), 1);
+    EXPECT_EQ(events.flow_control.front().second.status(), CARTA::ChannelMapFlowControl::REJECTED);
+
+    session.OnSetImageChannels(MainViewChannelRequest(1));
+    EXPECT_FALSE(session.TakeContourEvents().data.empty());
+}
+
+TEST_F(SessionChannelMapTest, ChannelMapChannelChangeSendsNoContours) {
+    ChannelMapTestSession session;
+    session.EnableContours();
+
+    // Selecting a panel sets the current channel of the channel map. Its contours are requested one channel at a time.
+    session.OnSetImageChannels(ChannelRequest(1, false));
+    EXPECT_EQ(session.CurrentChannel(), 1);
+    EXPECT_TRUE(session.TakeContourEvents().data.empty());
+
+    session.OnSetImageChannels(MainViewChannelRequest(2));
+    auto events = session.TakeContourEvents();
+    ASSERT_FALSE(events.data.empty());
+    EXPECT_TRUE(std::all_of(events.data.begin(), events.data.end(), [](const auto& event) { return event.second.channel() == 2; }));
+}
+
+TEST_F(SessionChannelMapTest, DoesNotResendUnchangedContours) {
+    ChannelMapTestSession session;
+    auto request = ContourRequest(0);
+    request.clear_channel_map_target();
+
+    session.OnSetContourParameters(request, false, 41);
+    ASSERT_FALSE(session.TakeContourEvents().data.empty());
+
+    session.OnSetContourParameters(request, false, 42);
+    auto events = session.TakeContourEvents();
+    EXPECT_TRUE(events.data.empty());
+    EXPECT_TRUE(events.flow_control.empty());
+}
+
+TEST_F(SessionChannelMapTest, ReappliesUnchangedContoursAfterLeavingChannelMap) {
+    ChannelMapTestSession session;
+    auto request = ContourRequest(0);
+    request.clear_channel_map_target();
+
+    session.OnSetContourParameters(request, false, 41);
+    ASSERT_FALSE(session.TakeContourEvents().data.empty());
+
+    session.OnSetContourParameters(ContourRequest(1), false, 42);
+    ASSERT_FALSE(session.TakeContourEvents().data.empty());
+
+    session.OnSetContourParameters(request, false, 43);
+    auto events = session.TakeContourEvents();
+    EXPECT_FALSE(events.data.empty());
+    EXPECT_TRUE(std::all_of(events.data.begin(), events.data.end(),
+        [](const auto& event) { return event.first.request_id == 0 && event.second.channel() == 0; }));
+    EXPECT_TRUE(events.flow_control.empty());
+
+    session.OnSetContourParameters(request, false, 44);
+    EXPECT_TRUE(session.TakeContourEvents().data.empty());
+}
 
 TEST_F(SessionChannelMapTest, RejectsInvalidChannelDataRequests) {
     ChannelMapTestSession session;
