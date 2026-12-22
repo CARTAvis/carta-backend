@@ -270,8 +270,7 @@ struct DimsInfo {
     size_t num_channels; ///< Number of spectral channels.
     size_t num_stokes;   ///< Number of Stokes parameters.
 
-    size_t xy_size;  ///< Size of one XY plane (width * height).
-    size_t xyz_size; ///< Size of one XYZ cube (width * height * depth).
+    size_t xy_size; ///< Size of one XY plane (width * height).
 
     AxisRange x_range; ///< Full X range
     AxisRange y_range; ///< Full Y range
@@ -311,7 +310,6 @@ struct DimsInfo {
           num_channels(1),
           num_stokes(1),
           xy_size(1),
-          xyz_size(1),
           x_range(Range(1)),
           y_range(Range(1)),
           z_range(Range(1)) {}
@@ -328,10 +326,23 @@ struct DimsInfo {
           num_channels(FromAxis(axes.spectral, shape)),
           num_stokes(FromAxis(axes.stokes, shape)),
           xy_size(width * height),
-          xyz_size(width * height * depth),
           x_range(Range(width)),
           y_range(Range(height)),
           z_range(Range(depth)) {}
 };
+
+/**
+ * @brief Sets the range of one axis in the start and end positions of a slicer.
+ * @param start The start position.
+ * @param end The end position (inclusive).
+ * @param axis The axis index. Nothing is set if it is negative, because the image does not have the axis.
+ * @param range The range of the axis.
+ */
+inline void SetSlicerAxis(casacore::IPosition& start, casacore::IPosition& end, int axis, const AxisRange& range) {
+    if (axis >= 0) {
+        start(axis) = range.from;
+        end(axis) = range.to;
+    }
+}
 
 #endif // CARTA_SRC_UTIL_IMAGE_H_

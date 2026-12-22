@@ -63,7 +63,7 @@ public:
             progresses[level] = progress;
             ulock.unlock();
         };
-        EXPECT_TRUE(frame->ContourImage(callback, frame->CurrentZ()));
+        EXPECT_TRUE(frame->ContourImage(callback, frame->CurrentZ(), frame->CurrentStokes(), frame->GetContourParameters()));
 
         // Check the number of resulting contour levels
         EXPECT_EQ(progresses.size(), levels.size());
