@@ -269,7 +269,6 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     }
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
-    _channel_map_z.clear();
 
     if (!ZStokesChanged(new_z, new_stokes)) {
         // Disable the channel map, and load the channel if an earlier load failed
@@ -293,7 +292,7 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     return true;
 }
 
-bool Frame::SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message) {
+bool Frame::SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message) {
     if (!_valid) {
         message = "No file loaded";
         return false;
@@ -309,20 +308,13 @@ bool Frame::SetImageChannels(int new_z, const std::set<int>& channel_map_z, std:
         message = fmt::format("Cannot load channel {}", new_z);
         return false;
     }
-    _channel_map_z = channel_map_z;
     return true;
 }
 
 bool Frame::SetCursor(float x, float y) {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
     bool changed = ((x != _cursor.x) || (y != _cursor.y));
     _cursor = PointXy(x, y);
     return changed;
-}
-
-PointXy Frame::Cursor() {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
-    return _cursor;
 }
 
 // ****************************************************
@@ -333,14 +325,9 @@ SharedAlignedDataPtr<float> Frame::GetChannel(int z_index, int stokes_index) {
         return channel;
     }
 
-    try {
-        // Not page-aligned, because glibc then cannot reuse the memory of the last read. Cube histograms were 50% slower.
-        SharedAlignedDataPtr<float> data(new float[_dims.xy_size]);
-        return _loader->GetChannel(z_index, stokes_index, data.get()) ? data : nullptr;
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory for channel {}.", z_index);
-        return nullptr;
-    }
+    // Not page-aligned, because glibc then cannot reuse the memory of the last read. Cube histograms were 50% slower.
+    SharedAlignedDataPtr<float> data(new float[_dims.xy_size]);
+    return _loader->GetChannel(z_index, stokes_index, data.get()) ? data : nullptr;
 }
 
 SharedAlignedDataPtr<float> Frame::GetAndKeepChannel(int z_index, int stokes_index) {
@@ -351,14 +338,9 @@ SharedAlignedDataPtr<float> Frame::GetAndKeepChannel(int z_index, int stokes_ind
 }
 
 SharedAlignedDataPtr<float> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
-    try {
-        SharedAlignedDataPtr<float> data(new float[stokes_slicer.slicer.length().product()]);
-        bool data_ok = _image_cache->GetSlice(stokes_slicer, data.get()) || _loader->GetSlice(stokes_slicer, data.get());
-        return data_ok ? data : nullptr;
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory for an image slice.");
-        return nullptr;
-    }
+    SharedAlignedDataPtr<float> data(new float[stokes_slicer.slicer.length().product()]);
+    bool data_ok = _image_cache->GetSlice(stokes_slicer, data.get()) || _loader->GetSlice(stokes_slicer, data.get());
+    return data_ok ? data : nullptr;
 }
 
 bool Frame::GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter) {
@@ -561,14 +543,6 @@ bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<flo
         }
     }
 
-    // Without the full channel in the cache, read only the tile
-    if (!loaded_data && mip == 1 && !_image_cache->HasChannel(z, stokes)) {
-        auto slicer = GetImageSlicer(
-            AxisRange(bounds.x_min(), bounds.x_max() - 1), AxisRange(bounds.y_min(), bounds.y_max() - 1), AxisRange(z), stokes);
-        tile_data_ptr->resize(width * height);
-        return _loader->GetSlice(slicer, tile_data_ptr->data());
-    }
-
     // Fall back to using the full image cache.
     if (!loaded_data) {
         loaded_data = GetRasterData(z, stokes, *tile_data_ptr, bounds, mip, true);
@@ -683,7 +657,6 @@ bool Frame::SetHistogramRequirements(int region_id, const std::vector<CARTA::His
         return false;
     }
 
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     if (region_id == IMAGE_REGION_ID) {
         _image_histogram_configs.clear();
     } else {
@@ -712,7 +685,6 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
     }
 
     std::vector<HistogramConfig> requirements;
-    std::unique_lock<std::mutex> lock(_stats_mutex);
     if (region_id == IMAGE_REGION_ID) {
         requirements = _image_histogram_configs;
         if (channel_changed) {
@@ -721,7 +693,6 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
     } else {
         requirements = _cube_histogram_configs;
     }
-    lock.unlock();
 
     int stokes;
     bool have_valid_histogram(false);
@@ -845,7 +816,6 @@ bool Frame::FillHistogramFromFrameCache(int z, int stokes, int num_bins, const H
 
 bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data) {
     // Return basic stats from cache, or calculate (no loader option); also used for cube histogram
-    std::unique_lock<std::mutex> lock(_stats_mutex);
     if (z == ALL_Z) { // cube
         if (_cube_basic_stats.count(stokes)) {
             stats = _cube_basic_stats[stokes]; // get from cache
@@ -858,7 +828,6 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
             stats = _image_basic_stats[cache_key]; // get from cache
             return true;
         }
-        lock.unlock();
 
         auto channel = channel_data ? GetAndKeepChannel(z, stokes) : GetChannel(z, stokes);
         if (!channel) {
@@ -869,7 +838,6 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
         CalcBasicStats(stats, channel.get(), _dims.xy_size);
 
         // cache results
-        lock.lock();
         _image_basic_stats[cache_key] = stats;
         if (channel_data) {
             *channel_data = channel;
@@ -881,7 +849,6 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAli
 
 bool Frame::GetCachedImageHistogram(int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist) {
     // Get image histogram results from cache
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     ChannelKey cache_key(stokes, z);
     if (_image_histograms.count(cache_key)) {
         // get from cache if correct num_bins
@@ -899,7 +866,6 @@ bool Frame::GetCachedImageHistogram(int z, int stokes, int num_bins, const Histo
 
 bool Frame::GetCachedCubeHistogram(int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist) {
     // Get cube histogram results from cache
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     if (_cube_histograms.count(stokes)) {
         for (auto& result : _cube_histograms[stokes]) {
             // get from cache if correct num_bins
@@ -939,7 +905,6 @@ bool Frame::CalculateHistogram(
     // cache image histogram
     if ((region_id == IMAGE_REGION_ID) || (Depth() == 1)) {
         ChannelKey cache_key(stokes, z);
-        std::lock_guard<std::mutex> guard(_stats_mutex);
         _image_histograms[cache_key].push_back(hist);
     }
 
@@ -947,7 +912,6 @@ bool Frame::CalculateHistogram(
 }
 
 bool Frame::GetCubeHistogramConfig(HistogramConfig& config) {
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     bool have_config(!_cube_histogram_configs.empty());
     if (have_config) {
         config = _cube_histogram_configs[0];
@@ -956,12 +920,10 @@ bool Frame::GetCubeHistogramConfig(HistogramConfig& config) {
 }
 
 void Frame::CacheCubeStats(int stokes, BasicStats<float>& stats) {
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     _cube_basic_stats[stokes] = stats;
 }
 
 void Frame::CacheCubeHistogram(int stokes, Histogram& hist) {
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     _cube_histograms[stokes].push_back(hist);
 }
 
@@ -973,7 +935,6 @@ bool Frame::SetStatsRequirements(int region_id, const std::vector<CARTA::SetStat
         return false;
     }
 
-    std::lock_guard<std::mutex> guard(_stats_mutex);
     _image_required_stats = configs;
     return true;
 }
@@ -983,10 +944,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    std::unique_lock<std::mutex> lock(_stats_mutex);
-    const auto requirements = _image_required_stats;
-    lock.unlock();
-    if (requirements.empty()) {
+    if (_image_required_stats.empty()) {
         return false; // not requested
     }
 
@@ -995,7 +953,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    for (auto stats_config : requirements) {
+    for (auto stats_config : _image_required_stats) {
         // Get stokes index
         int stokes;
         if (!GetStokesTypeIndex(stats_config.coordinate(), stokes, current_stokes)) {
@@ -1019,16 +977,11 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             continue;
         }
 
-        // Use cached stats if they have every required type
+        // Use cached stats
         ChannelKey cache_key(stokes, z);
-        lock.lock();
-        auto cached = _image_stats.find(cache_key);
-        auto has_type = [&](CARTA::StatsType type) { return cached->second.count(type) > 0; };
-        const bool is_cached = cached != _image_stats.end() && std::all_of(required_stats.begin(), required_stats.end(), has_type);
-        auto cached_stats = is_cached ? cached->second : std::map<CARTA::StatsType, double>();
-        lock.unlock();
-        if (is_cached) {
-            FillStatistics(stats_data, required_stats, cached_stats);
+        if (_image_stats.count(cache_key)) {
+            auto stats_map = _image_stats[cache_key];
+            FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
             continue;
         }
@@ -1049,13 +1002,8 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
 
-            // Add to the cache, and keep the types that other requests cached
-            lock.lock();
-            auto& cache = _image_stats[cache_key];
-            for (const auto& [type, value] : stats_map) {
-                cache[type] = value;
-            }
-            lock.unlock();
+            // cache results
+            _image_stats[cache_key] = stats_map;
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }
@@ -1068,17 +1016,14 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 // Spatial Requirements and Data
 
 void Frame::SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs) {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
-    _cursor_spatial_configs = configs;
+    _cursor_spatial_configs.clear();
+    for (auto& config : configs) {
+        _cursor_spatial_configs.push_back(config);
+    }
 }
 
 bool Frame::FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages) {
-    std::unique_lock<std::mutex> lock(_cursor_mutex);
-    auto cursor = _cursor;
-    auto configs = _cursor_spatial_configs;
-    lock.unlock();
-
-    return FillSpatialProfileData(cursor, configs, spatial_profile_messages, true);
+    return FillSpatialProfileData(_cursor, _cursor_spatial_configs, spatial_profile_messages, true);
 }
 
 bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
@@ -1261,7 +1206,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_x = tile_index(start); tile_x <= tile_index(end - 1); tile_x += TILE_SIZE) {
                                 // The cursor has moved outside this chunk row
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().y), tile_y)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.y), tile_y)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1287,7 +1232,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_y = tile_index(start); tile_y <= tile_index(end - 1); tile_y += TILE_SIZE) {
                                 // The cursor has moved outside this chunk column
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().x), tile_x)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.x), tile_x)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1438,12 +1383,12 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
     std::shared_lock lock(GetActiveTaskMutex());
 
-    PointXy start_cursor = Cursor(); // if cursor changes, cancel profiles
+    PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
 
     Timer t;
 
     for (auto& config : current_configs) {
-        if (!(Cursor() == start_cursor) || !IsConnected()) {
+        if (!(_cursor == start_cursor) || !IsConnected()) {
             // cursor changed or file closed, cancel profiles
             return false;
         }
@@ -1538,7 +1483,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                     }
 
                     // Check for cancel before sending
-                    if (!(Cursor() == start_cursor) || !IsConnected()) { // cursor changed or file closed, cancel all profiles
+                    if (!(_cursor == start_cursor) || !IsConnected()) { // cursor changed or file closed, cancel all profiles
                         return false;
                     }
                     if (!HasSpectralConfig(config)) {
@@ -1649,10 +1594,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
     } catch (const casacore::AipsError& err) {
         // ImageRegion underlying region was not LCRegion
         data.clear();
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory for the region data.");
-        data.clear();
-        return false;
     }
 
     // TODO some or all of this should be moved into the loader
@@ -1694,10 +1635,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             sub_image.doGetMaskSlice(tmpmask, slicer);
             region_mask = tmpmask.tovector();
         } catch (const casacore::AipsError& err) {
-            data.clear();
-            return false;
-        } catch (const std::bad_alloc&) {
-            spdlog::error("Not enough memory for the region data.");
             data.clear();
             return false;
         }

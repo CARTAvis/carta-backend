@@ -132,7 +132,7 @@ public:
     };
 
     bool SetImageChannels(int new_z, int new_stokes, std::string& message);
-    bool SetImageChannels(int new_z, const std::set<int>& channel_map_z, std::string& message);
+    bool SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message);
 
     // Cursor
     bool SetCursor(float x, float y);
@@ -293,16 +293,13 @@ protected:
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
     std::atomic<ImageChannel> _requested_channel;
-    std::set<int> _channel_map_z;
-    std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
+    std::mutex _channel_mutex; // held while the current channel, cached channels or contour settings change
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;
 
     // Current cursor position
     PointXy _cursor;
-    std::mutex _cursor_mutex; // for _cursor and _cursor_spatial_configs
-    PointXy Cursor();
 
     // Contour settings
     ContourSettings _contour_settings;
@@ -316,9 +313,6 @@ protected:
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
-
-    // For the histogram and statistics requirements, and the cache maps. Do not hold it during a calculation.
-    std::mutex _stats_mutex;
 
     // Requirements
     std::vector<HistogramConfig> _image_histogram_configs;

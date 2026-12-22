@@ -537,7 +537,6 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                 if (_frames.count(file_id) > 0) {
                     DeleteFrame(file_id);
                 }
-                RemoveChannelMapReceivedChannel(file_id);
                 std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
                 _frames[file_id] = std::move(frame);
                 _last_file_id = file_id;
@@ -610,7 +609,6 @@ bool Session::OnOpenFile(
             if (_frames.count(file_id) > 0) {
                 DeleteFrame(file_id);
             }
-            RemoveChannelMapReceivedChannel(file_id);
             std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
             _frames[file_id] = std::move(frame);
             _last_file_id = file_id;
@@ -675,8 +673,6 @@ void Session::DeleteFrame(int file_id) {
     if (_channel_map_settings) {
         _channel_map_settings->RemoveFile(file_id);
     }
-
-    RemoveChannelMapReceivedChannel(file_id);
 }
 
 void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data) {
@@ -756,21 +752,11 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
 
 void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
     auto file_id(message.file_id());
-    std::lock_guard<std::mutex> set_channel_guard(_set_channel_mutex);
     std::unique_lock<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
         auto frame = _frames.at(file_id);
 
         if (message.has_channel_range()) {
-            // Release the lock, so that the event loop can close a file and receive the flow control messages.
-            // Returns false if the file was closed.
-            auto sleep_unlocked = [&](std::chrono::microseconds duration) {
-                lock.unlock();
-                std::this_thread::sleep_for(duration);
-                lock.lock();
-                return frame->IsConnected();
-            };
-
             int start_channel(message.channel_range().min());
             int end_channel(message.channel_range().max());
             int num_channel(frame->Depth());
@@ -798,14 +784,14 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
                 }
 
                 // Check received channel gap if not start channel, or have not skipped channels causing gap
-                int received_channel;
-                if (chan > start_channel && !skipped_channel && GetChannelMapReceivedChannel(file_id, received_channel)) {
+                if (chan > start_channel && !skipped_channel &&
+                    _channel_map_received_channel.find(file_id) != _channel_map_received_channel.end()) {
+                    int received_channel = _channel_map_received_channel[file_id];
+
                     // Flow control for received channel gap
                     while (IsInChannelMapRange(file_id, chan) && chan - received_channel > max_channel_gap) {
-                        if (!sleep_unlocked(channel_interval)) {
-                            return;
-                        }
-                        GetChannelMapReceivedChannel(file_id, received_channel);
+                        std::this_thread::sleep_for(channel_interval);
+                        received_channel = _channel_map_received_channel[file_id];
                     }
 
                     // Check valid channel/tiles again
@@ -833,9 +819,7 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
                         // Wait until interval elapsed to execute next channel.
                         auto wait_us = std::chrono::duration_cast<std::chrono::microseconds>(
                             interval_start_time + channel_interval - std::chrono::high_resolution_clock::now());
-                        if (!sleep_unlocked(wait_us)) {
-                            return;
-                        }
+                        std::this_thread::sleep_for(wait_us);
                     }
                 } else {
                     spdlog::debug(
@@ -1383,20 +1367,20 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         // Do calculations
         std::vector<GeneratedImage> collapse_results;
         CARTA::MomentResponse moment_response;
-        int z_min(moment_request.spectral_range().min());
-        int z_max(moment_request.spectral_range().max());
-
-        if (z_min < 0 || z_min > z_max || z_max >= frame->Depth()) {
-            string error = fmt::format("Invalid spectral range: ({}, {})", z_min, z_max);
-            SendLogEvent(error, {"Moments"}, CARTA::ErrorSeverity::DEBUG);
-            moment_response.set_success(false);
-            moment_response.set_message(error);
-        } else if (region_id > 0) {
+        if (region_id > 0) {
             _region_handler->CalculateMoments(
                 file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
         } else {
             StokesRegion stokes_region;
-            if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), frame->CurrentStokes(), stokes_region)) {
+            int z_min(moment_request.spectral_range().min());
+            int z_max(moment_request.spectral_range().max());
+
+            if (z_min < 0 || z_min > z_max || z_max >= frame->Depth()) {
+                string error = fmt::format("Invalid spectral range: ({}, {})", z_min, z_max);
+                SendLogEvent(error, {"Moments"}, CARTA::ErrorSeverity::DEBUG);
+                moment_response.set_success(false);
+                moment_response.set_message(error);
+            } else if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), frame->CurrentStokes(), stokes_region)) {
                 frame->CalculateMoments(file_id, progress_callback, stokes_region, moment_request, moment_response, collapse_results);
             }
         }
@@ -2014,6 +1998,8 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             }
         }
 
+        int64_t total_vertices = 0;
+
         auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
             // Currently only supports identical reference file IDs
             auto partial_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
@@ -2029,6 +2015,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             contour_set->set_level(level);
 
             const int N = vertices.size();
+            total_vertices += N;
 
             if (N) {
                 if (compression_level < 1) {
@@ -2642,25 +2629,5 @@ bool Session::GetValidChannelMapTiles(int file_id, const CARTA::AddRequiredTiles
 }
 
 void Session::HandleChannelMapFlowControlEvt(CARTA::ChannelMapFlowControl& message) {
-    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
     _channel_map_received_channel[message.file_id()] = message.received_channel();
-}
-
-void Session::RemoveChannelMapReceivedChannel(int file_id) {
-    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
-    if (file_id == ALL_FILES) {
-        _channel_map_received_channel.clear();
-    } else {
-        _channel_map_received_channel.erase(file_id);
-    }
-}
-
-bool Session::GetChannelMapReceivedChannel(int file_id, int& received_channel) {
-    std::lock_guard<std::mutex> guard(_channel_map_received_mutex);
-    auto it = _channel_map_received_channel.find(file_id);
-    if (it == _channel_map_received_channel.end()) {
-        return false;
-    }
-    received_channel = it->second;
-    return true;
 }
