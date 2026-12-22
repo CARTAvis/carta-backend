@@ -189,8 +189,8 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
+    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor = false);
 
     // Spectral: cursor
     bool SetSpectralRequirements(int region_id, const std::vector<CARTA::SetSpectralRequirements_SpectralConfig>& configs);
@@ -267,9 +267,9 @@ protected:
     std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
 
     // Downsampled data from image cache if current z
-    bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
+    bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
-        int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+        int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
@@ -321,6 +321,8 @@ protected:
 
     // Current cursor position
     PointXy _cursor;
+    std::mutex _cursor_mutex; // for _cursor and _cursor_spatial_configs
+    PointXy Cursor();
 
     // Contour settings
     ContourSettings _contour_settings;

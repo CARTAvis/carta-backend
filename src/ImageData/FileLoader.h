@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_IMAGEDATA_FILELOADER_H_
 #define CARTA_SRC_IMAGEDATA_FILELOADER_H_
 
+#include <atomic>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -66,11 +67,10 @@ public:
     bool GetAipsBeamSupport();
 
     // If not in use, temp close image to prevent caching
-    // This function acquires an image lock
+    // This function tries to acquire an image lock, and does nothing if another thread has it
     void CloseImageIfUpdated();
 
     // Check whether the image has been modified on disk
-    // This function acquires an image lock
     bool ImageUpdated();
 
     // Return the opened casacore image or its class name
@@ -125,7 +125,6 @@ public:
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
     virtual bool GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip);
-    virtual bool GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes);
 
     virtual bool HasMip(int mip) const;
     virtual bool UseTileCache() const;
@@ -166,7 +165,7 @@ protected:
     std::string _hdu;
     bool _is_gz;
     bool _is_generated;
-    unsigned int _modify_time;
+    std::atomic<unsigned int> _modify_time;
 
     // AIPS HISTORY beam support
     bool _support_aips_beam;
@@ -226,7 +225,6 @@ protected:
 
     // Functions with no image lock, to be used internally where a lock has already been acquired
     void UnlockedCloseImageIfUpdated();
-    bool UnlockedImageUpdated();
 };
 
 } // namespace carta
