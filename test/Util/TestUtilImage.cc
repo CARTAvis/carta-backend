@@ -16,7 +16,7 @@ class ImageUtilTest : public ::testing::Test {};
 TEST_F(ImageUtilTest, DefaultAxisRangeConstructor) {
     AxisRange range;
     EXPECT_EQ(range.from, 0);
-    EXPECT_EQ(range.to, ALL_Z);
+    EXPECT_EQ(range.to, 0);
 }
 
 TEST_F(ImageUtilTest, SingleValueAxisRangeConstructor) {

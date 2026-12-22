@@ -1434,6 +1434,11 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
                     continue;
                 }
 
+                // This placeholder is only used for the cube histogram, which is calculated in the session
+                if (histogram_config.channel == ALL_Z) {
+                    continue;
+                }
+
                 // Get StokesRegion
                 int z = (histogram_config.channel == CURRENT_Z ? frame->CurrentZ() : histogram_config.channel);
                 AxisRange z_range(z);
