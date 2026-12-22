@@ -62,7 +62,7 @@ public:
 
     /** @brief Retrieve a tile from the cache.
      *  @param key The tile key
-     *  @details This function locks the cache because it modifies the cache state.
+     *  @details This function locks the cache because it modifies the cache state. It returns a null pointer if the cache has no capacity.
      */
     TilePtr GetTile(Key key);
 

@@ -439,7 +439,8 @@ bool RegionHandler::SetSpectralRequirements(int region_id, int file_id, std::sha
         // check stokes coordinate
         std::string profile_coordinate(profile.coordinate());
         int stokes_index;
-        if (!frame->GetStokesTypeIndex(profile_coordinate, stokes_index)) {
+        // Only checks the coordinate. This runs in the event loop, so do not wait for a channel change.
+        if (!frame->GetStokesTypeIndex(profile_coordinate, stokes_index, frame->RequestedChannel().stokes)) {
             continue;
         }
 
@@ -1433,8 +1434,9 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     // Save frame pointer
     SetFrame(file_id, frame);
 
-    AxisRange z_range(frame->CurrentZ());
-    int stokes_index = frame->CurrentStokes();
+    const auto current = frame->CurrentChannel();
+    AxisRange z_range(current.z);
+    int stokes_index = current.stokes;
     StokesSource stokes_source(stokes_index, z_range);
 
     auto region = GetRegion(region_id);
@@ -1522,8 +1524,9 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
 
             for (auto& histogram_config : histogram_configs) {
                 // Create data message for each configuration
+                const auto current = frame->CurrentChannel();
                 int stokes_index(0);
-                if (!frame->GetStokesTypeIndex(histogram_config.coordinate, stokes_index)) {
+                if (!frame->GetStokesTypeIndex(histogram_config.coordinate, stokes_index, current.stokes)) {
                     continue;
                 }
 
@@ -1533,7 +1536,7 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
                 }
 
                 // Get StokesRegion
-                int z = (histogram_config.channel == CURRENT_Z ? frame->CurrentZ() : histogram_config.channel);
+                int z = (histogram_config.channel == CURRENT_Z ? current.z : histogram_config.channel);
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
 
@@ -1808,7 +1811,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
                 if (region->GetRegionState() != initial_region_state) {
                     return false;
                 }
-                if (use_current_stokes && (stokes_index != frame->CurrentStokes())) {
+                if (use_current_stokes && (stokes_index != frame->RequestedChannel().stokes)) {
                     return false;
                 }
                 if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
@@ -1958,7 +1961,7 @@ bool RegionHandler::GetRegionSpectralData(int region_id, int file_id, const Axis
         if (region->GetRegionState() != initial_region_state) {
             return false;
         }
-        if (use_current_stokes && (stokes_index != frame->CurrentStokes())) {
+        if (use_current_stokes && (stokes_index != frame->RequestedChannel().stokes)) {
             return false;
         }
         if (!HasSpectralRequirements(region_id, file_id, coordinate, required_stats)) {
@@ -2036,14 +2039,14 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
             // Create data message for each configuration
             for (auto& stats_config : stats_configs) {
                 // Get stokes and channel from config
+                const auto current = frame->CurrentChannel();
                 int stokes_index(0);
-                if (!frame->GetStokesTypeIndex(stats_config.coordinate(), stokes_index)) {
+                if (!frame->GetStokesTypeIndex(stats_config.coordinate(), stokes_index, current.stokes)) {
                     continue; // invalid image/computed Stokes
                 }
 
                 // Get StokesRegion
-                int z(frame->CurrentZ());
-                AxisRange z_range(z);
+                AxisRange z_range(current.z);
                 StokesSource stokes_source(stokes_index, z_range);
 
                 // Get cache entry before the region, so results for an old region are not cached for a changed region
@@ -2124,7 +2127,7 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
             if (!frame) {
                 continue; // file was closed
             }
-            int z = frame->CurrentZ();
+            const auto current = frame->CurrentChannel();
 
             std::vector<CARTA::SetSpatialRequirements_SpatialConfig> spatial_configs;
             if (!spatial_profile->GetConfigurations(spatial_file_id, spatial_configs)) {
@@ -2137,7 +2140,7 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
             }
             auto region_type = region->GetRegionState().type;
             if (region_type == CARTA::POINT) {
-                StokesSource stokes_source(frame->CurrentStokes(), AxisRange(z));
+                StokesSource stokes_source(current.stokes, AxisRange(current.z));
                 auto lc_region = region->GetLCRegion(
                     spatial_file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
                 std::vector<CARTA::SpatialProfileData> spatial_profile_messages;
@@ -2157,7 +2160,7 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
                     }
 
                     int stokes_index(0);
-                    if (!frame->GetStokesTypeIndex(spatial_config.coordinate(), stokes_index)) {
+                    if (!frame->GetStokesTypeIndex(spatial_config.coordinate(), stokes_index, current.stokes)) {
                         continue; // invalid image/computed Stokes
                     }
 
@@ -2165,8 +2168,8 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
                     std::string message;
                     CARTA::SpatialProfileData spatial_profile_message;
 
-                    if (!spatial_profile->GetLineSpatialProfile(
-                            spatial_file_id, frame, region, stokes_index, z, spatial_config, cancelled, message, spatial_profile_message)) {
+                    if (!spatial_profile->GetLineSpatialProfile(spatial_file_id, frame, region, stokes_index, current.z, spatial_config,
+                            cancelled, message, spatial_profile_message)) {
                         if (cancelled) {
                             spdlog::info("Region {} spatial profile was cancelled.", spatial_region_id);
                         } else {

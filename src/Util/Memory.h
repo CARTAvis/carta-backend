@@ -51,8 +51,8 @@ template <typename T>
 using UniqueAlignedDataPtr = std::unique_ptr<T[], AlignedDataDeleter>;
 
 /**
- * @brief Alias for a std::shared_ptr that manages a page-aligned dynamic array. It should be constructed with a custom deleter that
- * deallocates the data appropriately.
+ * @brief Alias for a std::shared_ptr that manages a dynamic array. A page-aligned array needs a custom deleter that deallocates the data
+ * appropriately.
  * @see MakeSharedAlignedDataPtr
  * @tparam T The type of the data in the array managed by the pointer.
  */

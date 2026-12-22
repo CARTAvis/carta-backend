@@ -681,10 +681,11 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
     if (!_frames.count(file_id)) {
         return;
     }
+    auto frame = _frames.at(file_id);
 
     if (skip_data) {
         // Update view settings and skip sending data
-        _frames.at(file_id)->SetAnimationViewSettings(message);
+        frame->SetAnimationViewSettings(message);
         return;
     }
 
@@ -696,12 +697,10 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return;
     }
 
-    int requested_z(z);
-    bool is_current_z(z == CURRENT_Z);
-    if (is_current_z) {
-        requested_z = _frames.at(file_id)->CurrentZ();
-    }
-    auto stokes = _frames.at(file_id)->CurrentStokes();
+    const auto current = frame->RequestedChannel();
+    const bool is_current_z(z == CURRENT_Z);
+    const int requested_z(is_current_z ? current.z : z);
+    const int stokes(current.stokes);
     auto sync_id = ++_sync_id;
 
     int num_tiles = message.tiles_size();
@@ -724,8 +723,8 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
                 auto tile = Tile::Decode(encoded_coordinate);
                 auto raster_tile_data = Message::RasterTileData(file_id, sync_id, animation_id);
                 bool tile_error(false);
-                if (_frames.count(file_id) && _frames.at(file_id)->FillRasterTileData(raster_tile_data, tile, requested_z, stokes,
-                                                  compression_type, compression_quality, is_current_z, tile_error)) {
+                if (frame->IsConnected() && frame->FillRasterTileData(raster_tile_data, tile, requested_z, stokes, compression_type,
+                                                compression_quality, is_current_z, tile_error)) {
                     // Only use deflate on outgoing message if the raster image compression type is NONE
                     SendFileEvent(
                         file_id, CARTA::EventType::RASTER_TILE_DATA, 0, raster_tile_data, compression_type == CARTA::CompressionType::NONE);
@@ -832,8 +831,9 @@ void Session::OnSetImageChannels(const CARTA::SetImageChannels& message) {
             // Set new channel and/or stokes
             auto z_target = message.channel();
             auto stokes_target = message.stokes();
-            bool z_changed(z_target != frame->CurrentZ());
-            bool stokes_changed(stokes_target != frame->CurrentStokes());
+            const auto current = frame->CurrentChannel();
+            bool z_changed(z_target != current.z);
+            bool stokes_changed(stokes_target != current.stokes);
             std::string err_message;
             if (frame->SetImageChannels(z_target, stokes_target, err_message)) {
                 // Send Contour data if required
@@ -1353,7 +1353,7 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
     int region_id(moment_request.region_id());
 
     if (_frames.count(file_id)) {
-        auto& frame = _frames.at(file_id);
+        auto frame = _frames.at(file_id);
         // Set moment progress callback function
         auto progress_callback = [&](float progress) {
             auto moment_progress = Message::MomentProgress(file_id, progress);
@@ -1575,7 +1575,8 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
             success = _region_handler->FitImage(
                 fitting_request, fitting_response, _frames.at(file_id), model_image, residual_image, progress_callback);
         } else {
-            success = _frames.at(file_id)->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
+            auto frame = _frames.at(file_id);
+            success = frame->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
         }
 
         if (success) {
@@ -1818,7 +1819,8 @@ bool Session::SendSpatialProfileData(int file_id, int region_id) {
     } else if (region_id == CURSOR_REGION_ID) {
         // Cursor spatial profile
         if (_frames.find(file_id) != _frames.end()) {
-            if (_frames.at(file_id)->FillSpatialProfileData(spatial_profile_messages)) {
+            auto frame = _frames.at(file_id);
+            if (frame->FillSpatialProfileData(spatial_profile_messages)) {
                 for (auto& spatial_profile_message : spatial_profile_messages) {
                     spatial_profile_message.set_file_id(file_id);
                     spatial_profile_message.set_region_id(region_id);
@@ -1857,7 +1859,8 @@ bool Session::SendSpectralProfileData(int file_id, int region_id, bool stokes_ch
     } else if (region_id == CURSOR_REGION_ID) {
         // Cursor spectral profile
         if (_frames.find(file_id) != _frames.end()) {
-            data_sent = _frames.at(file_id)->FillSpectralProfileData(
+            auto frame = _frames.at(file_id); // keep the frame if the file is closed while this waits for a channel
+            data_sent = frame->FillSpectralProfileData(
                 [&](CARTA::SpectralProfileData profile_data) {
                     if (profile_data.profiles_size() > 0) {
                         profile_data.set_file_id(file_id);
@@ -1892,10 +1895,10 @@ bool Session::SendRegionHistogramData(int file_id, int region_id, bool channel_c
     } else if (region_id < CURSOR_REGION_ID) {
         // Image or cube histogram
         if (_frames.count(file_id)) {
-            bool filled_by_frame(
-                _frames.at(file_id)->FillRegionHistogramData(region_histogram_data_callback, region_id, file_id, channel_changed));
+            auto frame = _frames.at(file_id);
+            bool filled_by_frame(frame->FillRegionHistogramData(region_histogram_data_callback, region_id, file_id, channel_changed));
 
-            if (!filled_by_frame && region_id == CUBE_REGION_ID) { // not in cache, calculate cube histogram
+            if (!filled_by_frame && region_id == CUBE_REGION_ID && frame->IsConnected()) { // not in cache, calculate cube histogram
                 CARTA::RegionHistogramData histogram_data;
                 if (CalculateCubeHistogram(file_id, histogram_data)) {
                     SendFileEvent(file_id, CARTA::EventType::REGION_HISTOGRAM_DATA, 0, histogram_data);
@@ -1929,7 +1932,8 @@ bool Session::SendRegionStatsData(int file_id, int region_id) {
     } else if (region_id == IMAGE_REGION_ID) {
         // Image stats
         if (_frames.count(file_id)) {
-            data_sent = _frames.at(file_id)->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
+            auto frame = _frames.at(file_id);
+            data_sent = frame->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
         }
     }
     return data_sent;
@@ -1973,14 +1977,18 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
         auto frame = _frames.at(file_id);
         const ContourSettings settings = frame->GetContourParameters();
         int num_levels = settings.levels.size();
-        int contour_channel = channel == CURRENT_Z ? frame->CurrentZ() : channel;
+        const auto current = frame->CurrentChannel();
+        if (!frame->IsConnected()) { // the file was closed while this waited
+            return false;
+        }
+        const int contour_channel = channel == CURRENT_Z ? current.z : channel;
+        const int stokes = current.stokes;
 
         if (!num_levels) {
             if (ignore_empty) {
                 return false;
             } else {
-                auto empty_response =
-                    Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, frame->CurrentStokes(), 1.0);
+                auto empty_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, 1.0);
                 SendFileEvent(file_id, CARTA::EventType::CONTOUR_IMAGE_DATA, 0, empty_response);
                 return true;
             }
@@ -1990,8 +1998,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
 
         auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
             // Currently only supports identical reference file IDs
-            auto partial_response =
-                Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, frame->CurrentStokes(), progress);
+            auto partial_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
             std::vector<char> compression_buffer;
             const float pixel_rounding = std::max(1, std::min(32, settings.decimation));
 #if _DISABLE_CONTOUR_COMPRESSION_
@@ -2032,7 +2039,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             SendFileEvent(partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, 0, partial_response, compression_level < 1);
         };
 
-        if (frame->ContourImage(callback, contour_channel)) {
+        if (frame->ContourImage(callback, contour_channel, stokes)) {
             return true;
         }
         SendLogEvent("Error processing contours", {"contours"}, CARTA::ErrorSeverity::WARNING);
@@ -2090,13 +2097,15 @@ void Session::RegionDataStreams(int file_id, int region_id) {
 
 bool Session::SendVectorFieldData(int file_id) {
     if (_frames.count(file_id) && _frames.at(file_id)->IsValid()) {
+        auto frame = _frames.at(file_id); // keep the frame if the file is closed while this waits for a channel
+
         // Set callback function
         auto callback = [&](CARTA::VectorOverlayTileData& partial_response) {
             SendFileEvent(file_id, CARTA::EventType::VECTOR_OVERLAY_TILE_DATA, 0, partial_response);
         };
 
         // Do PI/PA calculations
-        if (_frames.at(file_id)->CalculateVectorField(callback)) {
+        if (frame->CalculateVectorField(callback)) {
             return true;
         }
         SendLogEvent("Error processing vector field image", {"vector field"}, CARTA::ErrorSeverity::WARNING);
@@ -2215,8 +2224,9 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                 return;
             }
 
-            bool z_changed(active_frame_z != active_frame->CurrentZ());
-            bool stokes_changed(active_frame_stokes != active_frame->CurrentStokes());
+            const auto active_channel = active_frame->CurrentChannel();
+            bool z_changed(active_frame_z != active_channel.z);
+            bool stokes_changed(active_frame_stokes != active_channel.stokes);
 
             _animation_object->_current_frame = curr_frame;
             auto offset = active_frame_z - _animation_object->_first_frame.channel();
@@ -2230,7 +2240,7 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                     auto& frame_numbers = entry.second;
                     bool is_active_frame = file_id == active_file_id;
                     if (_frames.count(file_id)) {
-                        auto& frame = _frames.at(file_id);
+                        auto frame = _frames.at(file_id);
                         // Skip out of bounds frames
                         if (!is_active_frame && offset >= frame_numbers.size()) {
                             spdlog::error("Animator: Missing entries in matched frame list for file {}", file_id);
@@ -2244,7 +2254,8 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
-                            if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, frame->CurrentStokes(), err_message)) {
+                            const auto current = frame->CurrentChannel();
+                            if (rounded_z != current.z && frame->SetImageChannels(rounded_z, current.stokes, err_message)) {
                                 // Send image histogram and profiles
                                 // TODO: do we need to send this?
                                 UpdateImageData(file_id, true, z_changed, stokes_changed);
