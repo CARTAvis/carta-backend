@@ -1365,8 +1365,8 @@ bool RegionHandler::UpdatePvPreviewImage(
         }
         CARTA::PvResponse response;
         GeneratedImage image;
-        bool updated = CalculatePvPreviewImage(
-            frame_id, id, no_histogram, it->second, cube, [](float) {}, response, image, std::move(profile_lock));
+        bool updated =
+            CalculatePvPreviewImage(frame_id, id, no_histogram, it->second, cube, [](float) {}, response, image, std::move(profile_lock));
         cut_lock.unlock();
         cb(response, image);
         preview_updated |= updated;

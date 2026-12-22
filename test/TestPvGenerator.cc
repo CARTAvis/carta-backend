@@ -657,8 +657,7 @@ TEST_F(PvGeneratorTest, StopPvCalcDuringPvCalculations) {
             auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 1);
             CARTA::PvResponse pv_response;
             carta::GeneratedImage pv_image;
-            region_handler.CalculatePvImage(
-                pv_request, frame, [](float) {}, pv_response, pv_image);
+            region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
             failures += !pv_response.success();
             ++calculations;
         }
@@ -708,8 +707,7 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
                     preview_settings->set_animation_compression_quality(9);
                     CARTA::PvResponse pv_response;
                     carta::GeneratedImage pv_image;
-                    region_handler.CalculatePvImage(
-                        pv_request, frame, [](float) {}, pv_response, pv_image);
+                    region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
                 }
                 for (int preview_id = t * 8; preview_id < t * 8 + 8; ++preview_id) {
                     region_handler.ClosePvPreview(preview_id);
@@ -740,8 +738,7 @@ TEST_F(PvGeneratorTest, StopPvPreviewDuringPvPreviews) {
     settings->set_rebin_z(1);
     CARTA::PvResponse response;
     GeneratedImage image;
-    EXPECT_TRUE(region_handler.CalculatePvImage(
-        request, frame, [](float) {}, response, image));
+    EXPECT_TRUE(region_handler.CalculatePvImage(request, frame, [](float) {}, response, image));
     EXPECT_FALSE(response.cancel());
     EXPECT_GT(response.preview_data().width(), 0);
 }
@@ -774,8 +771,7 @@ TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
         auto pv_request = make_preview_request(region_id, 0, 9);
         CARTA::PvResponse pv_response;
         carta::GeneratedImage pv_image;
-        ASSERT_TRUE(region_handler.CalculatePvImage(
-            pv_request, frame, [](float) {}, pv_response, pv_image));
+        ASSERT_TRUE(region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image));
     }
 
     std::atomic<bool> stop(false);
@@ -785,8 +781,7 @@ TEST_F(PvGeneratorTest, UpdatePvPreviewDuringPvPreviews) {
                 auto pv_request = make_preview_request(other_region_id, preview_id, 8);
                 CARTA::PvResponse pv_response;
                 carta::GeneratedImage pv_image;
-                region_handler.CalculatePvImage(
-                    pv_request, frame, [](float) {}, pv_response, pv_image);
+                region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
             }
             for (int preview_id = 1; preview_id <= 32; ++preview_id) {
                 region_handler.ClosePvPreview(preview_id);
@@ -826,8 +821,7 @@ TEST_F(PvGeneratorTest, StopPvCalcAtLastProfile) {
     EXPECT_FALSE(response.success());
 
     CARTA::PvResponse retry;
-    region_handler.CalculatePvImage(
-        request, frame, [](float) {}, retry, image);
+    region_handler.CalculatePvImage(request, frame, [](float) {}, retry, image);
     EXPECT_FALSE(retry.cancel());
     EXPECT_TRUE(retry.success());
 }
@@ -845,16 +839,14 @@ TEST_F(PvGeneratorTest, StopOverlappingPvCalculationsForOneFile) {
     // Hold the first calculation at its final callback until the second has consumed the stop and returned.
     auto overlap = [&](float progress) {
         if (progress == 1.0) {
-            handler.CalculatePvImage(
-                request, frame, [&](float) { handler.StopPvCalc(file_id); }, second, second_image);
+            handler.CalculatePvImage(request, frame, [&](float) { handler.StopPvCalc(file_id); }, second, second_image);
         }
     };
     handler.CalculatePvImage(request, frame, overlap, first, first_image);
     EXPECT_TRUE(second.cancel());
     EXPECT_TRUE(first.cancel());
     EXPECT_FALSE(first.success());
-    ASSERT_TRUE(handler.CalculatePvImage(
-        request, frame, [](float) {}, retry, retry_image));
+    ASSERT_TRUE(handler.CalculatePvImage(request, frame, [](float) {}, retry, retry_image));
     EXPECT_EQ(retry_image.name, "noise_3d_pv.fits");
 }
 
@@ -872,8 +864,7 @@ TEST_F(PvGeneratorTest, ClosePreviewWhileSendingUpdate) {
     settings->set_rebin_z(1);
     CARTA::PvResponse response;
     GeneratedImage image;
-    ASSERT_TRUE(handler.CalculatePvImage(
-        request, frame, [](float) {}, response, image));
+    ASSERT_TRUE(handler.CalculatePvImage(request, frame, [](float) {}, response, image));
     auto state = handler.GetRegion(region_id)->GetRegionState();
     ASSERT_TRUE(handler.UpdatePvPreviewRegion(region_id, state));
 
