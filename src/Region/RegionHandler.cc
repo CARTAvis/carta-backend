@@ -223,8 +223,7 @@ void RegionHandler::ImportRegion(int file_id, std::shared_ptr<Frame> frame, CART
 // Style strings go into region file lines, where a control character starts a new line and a ; starts a new DS9 region
 static void CleanStyleText(CARTA::RegionStyle& region_style) {
     auto clean = [](std::string text) {
-        std::replace_if(
-            text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
+        std::replace_if(text.begin(), text.end(), [](unsigned char c) { return std::iscntrl(c) || c == ';'; }, ' ');
         return text;
     };
     region_style.set_name(clean(region_style.name()));
@@ -326,8 +325,8 @@ void RegionHandler::EraseFrame(int file_id) {
 
 void RegionHandler::RemoveFrame(int file_id) {
     if (file_id == ALL_FILES) {
-        EraseFrame(ALL_FILES);
         RemoveRegion(ALL_REGIONS); // removes all regions, requirements, and caches
+        EraseFrame(ALL_FILES);
     } else if (GetFrame(file_id)) {
         StopPvCalc(file_id);
         EraseFrame(file_id);

@@ -607,7 +607,7 @@ TEST_F(RegionSpectralProfileTest, Hdf5ProfileWithNewChannelRange) {
 
     int depth = frame.Depth();
     auto all_channels = get_profiles(AxisRange(0, depth - 1));
-    for (auto& z_range : {AxisRange(0, 1), AxisRange(0, depth - 1), AxisRange(1, 3)}) {
+    for (auto& z_range : {AxisRange(0, 1), AxisRange(0, depth - 1), AxisRange(1, 3), AxisRange(1, 3)}) {
         for (auto& [stats_type, profile] : get_profiles(z_range)) {
             auto& expected = all_channels[stats_type];
             EXPECT_EQ(profile, std::vector<double>(expected.begin() + z_range.from, expected.begin() + z_range.to + 1))

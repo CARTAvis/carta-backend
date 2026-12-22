@@ -325,7 +325,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     std::lock_guard<std::mutex> region_stats_lock(region_stats->mutex);
 
     // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
-    if (all_z && region_stats->IsCompleted()) {
+    if (region_stats->IsCompleted()) {
         results = region_stats->stats;
         progress = 1.0;
         return true;
