@@ -126,18 +126,35 @@ public:
     using Session::SendVectorFieldData;
 
     // The new region has id 1
-    bool SetRectangle() {
+    bool SetRectangle(float center_y = 5) {
         CARTA::SetRegion set_region;
         set_region.set_file_id(FILE_ID);
         set_region.set_region_id(-1);
         set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
-        *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
+        *set_region.mutable_region_info()->add_control_points() = Message::Point(5, center_y);
         *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
         bool ok = OnSetRegion(set_region, 1);
         while (GetRefCount() > 1) { // a task still sends data for the new region
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return ok;
+    }
+
+    // Set requirements of region 1 for the current channel and Stokes, without sending data
+    bool SetRegionRequirements() {
+        CARTA::HistogramConfig histogram_config;
+        histogram_config.set_coordinate("z");
+        histogram_config.set_channel(CURRENT_Z);
+        histogram_config.set_num_bins(2);
+        CARTA::SetStatsRequirements_StatsConfig stats_config;
+        stats_config.set_coordinate("z");
+        stats_config.add_stats_types(CARTA::StatsType::Mean);
+        CARTA::SetSpectralRequirements_SpectralConfig spectral_config;
+        spectral_config.set_coordinate("z");
+        spectral_config.add_stats_types(CARTA::StatsType::Mean);
+        return _region_handler->SetHistogramRequirements(1, FILE_ID, GetFrame(), {histogram_config}) &&
+               _region_handler->SetStatsRequirements(1, FILE_ID, GetFrame(), {stats_config}) &&
+               _region_handler->SetSpectralRequirements(1, FILE_ID, GetFrame(), {spectral_config});
     }
 
     void RequestStats(const std::vector<CARTA::StatsType>& types) {
@@ -908,6 +925,9 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         {[](auto& session) { return session.SendSpatialProfileData(FILE_ID, CURSOR_REGION_ID); }, false},
         {[](auto& session) { return session.SendRegionHistogramData(FILE_ID, IMAGE_REGION_ID, true); }, false},
         {[](auto& session) { return session.SendRegionStatsData(FILE_ID, IMAGE_REGION_ID); }, false},
+        {[](auto& session) { return session.SendSpectralProfileData(FILE_ID, 1); }, false},
+        {[](auto& session) { return session.SendRegionHistogramData(FILE_ID, 1); }, false},
+        {[](auto& session) { return session.SendRegionStatsData(FILE_ID, 1); }, false},
         {[](auto& session) { return session.SendContourData(FILE_ID); }, false},
         {[](auto& session) { return session.SendVectorFieldData(FILE_ID); }, true},
     };
@@ -922,6 +942,8 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         CARTA::SetStatsRequirements_StatsConfig stats_config;
         stats_config.add_stats_types(CARTA::StatsType::Mean);
         ASSERT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {stats_config}));
+        ASSERT_TRUE(session.SetRectangle(1));
+        ASSERT_TRUE(session.SetRegionRequirements());
 
         std::promise<void> loading, finish;
         std::atomic<bool> first(true);
