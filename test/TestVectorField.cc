@@ -112,6 +112,7 @@ class VectorFieldFrame : public Frame {
 public:
     using Frame::CurrentZStokes;
     using Frame::DoVectorFieldCalculation;
+    using Frame::FillImageCache;
     using Frame::GetRasterData;
     using Frame::InvalidateImageCache;
 
@@ -124,6 +125,19 @@ public:
     using Frame::Frame;
     VectorField& GetVectorField() {
         return _vector_field;
+    }
+
+    // Changes the current channel and the image cache, as SetImageChannels does, while waiting() runs with the cache locked
+    void ChangeChannelWhile(int z, float cache_value, std::function<void()> waiting) {
+        queuing_rw_mutex_scoped cache_lock(&_cache_mutex, true);
+        waiting();
+        {
+            std::lock_guard<std::mutex> lock(_z_stokes_mutex);
+            _z_index = z;
+            ++_z_stokes_generation;
+        }
+        std::fill_n(_image_cache.get(), _image_cache_size, cache_value);
+        _image_cache_z = z;
     }
 };
 
@@ -493,4 +507,24 @@ TEST_F(VectorFieldTest, RasterDataOfAnotherChannelLeavesCacheUnlocked) {
     reader.join();
     ASSERT_EQ(data.size(), IMAGE_WIDTH * IMAGE_HEIGHT);
     EXPECT_FLOAT_EQ(data[0], 3);
+}
+
+TEST_F(VectorFieldTest, RasterDataWhenChannelChangesBeforeCacheLock) {
+    // The raster data of channel 0 waits for the cache lock while the cache changes to channel 2
+    ASSERT_TRUE(_frame->FillImageCache());
+    CARTA::ImageBounds bounds;
+    bounds.set_x_min(0);
+    bounds.set_x_max(IMAGE_WIDTH);
+    bounds.set_y_min(0);
+    bounds.set_y_max(IMAGE_HEIGHT);
+    std::vector<float> data;
+    std::thread reader;
+    _frame->ChangeChannelWhile(2, 3.0f, [&] {
+        reader = std::thread([&] { EXPECT_TRUE(_frame->GetRasterData(0, data, bounds, 1)); });
+        // Nothing shows that the reader waits for the lock, so give it time to get there
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    });
+    reader.join();
+    ASSERT_EQ(data.size(), IMAGE_WIDTH * IMAGE_HEIGHT);
+    EXPECT_FLOAT_EQ(data[0], 1);
 }
