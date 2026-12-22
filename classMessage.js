@@ -9,7 +9,7 @@ var classMessage =
     [ "AddFile", "classMessage.html#ae25a17e8f2ee36e44ec70e01f3141a54", null ],
     [ "AddFile", "classMessage.html#aa289e10690867bab405158152724f0d9", null ],
     [ "AddHeaderEntry", "classMessage.html#a05127fe478a39099a4be2810e9240317", null ],
-    [ "AddImportedRegion", "classMessage.html#ac0517a10b6fb0dcd196d8c12c89b0913", null ],
+    [ "AddImportedRegion", "classMessage.html#a32f9062f159197a17a274732b8b5ee91", null ],
     [ "AddLineProfileAxis", "classMessage.html#ad8dca9c939e9fec8587fb583172cf5c0", null ],
     [ "AddProfile", "classMessage.html#a4830fb8d0cb2a4acf8c39cd8615072b9", null ],
     [ "AddProfile", "classMessage.html#ae3ede3f48012609569508da5656b09d3", null ],

@@ -67,7 +67,7 @@ var sectionId = 'dynsection-7';
 <!-- Node2 -->
 <g id="Node000002" class="node">
 <title>Node2</title>
-<g id="a_Node000002"><a xlink:href="classcarta_1_1Region.html#a77abe84c6c73dbad663e8255e362a86f" target="_top" xlink:title=" ">
+<g id="a_Node000002"><a xlink:href="classcarta_1_1Region.html#a2461f3b6a02d0adbc69808b5acf49dd9" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="549,-139.5 381,-139.5 381,-109.5 549,-109.5 549,-139.5"/>
 <text text-anchor="start" x="389" y="-127.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::CompleteRegion</text>
 <text text-anchor="middle" x="465" y="-116.5" font-family="Helvetica,sans-Serif" font-size="10.00">Record</text>
@@ -123,7 +123,7 @@ var sectionId = 'dynsection-7';
 <!-- Node3 -->
 <g id="Node000003" class="node">
 <title>Node3</title>
-<g id="a_Node000003"><a xlink:href="classcarta_1_1Region.html#afeba24c3fc32647d614ed0fe8a2cb63d" target="_top" xlink:title=" ">
+<g id="a_Node000003"><a xlink:href="classcarta_1_1Region.html#af6a920594aa37c4b36eb6a754996bc1c" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="345,-163.5 205,-163.5 205,-133.5 345,-133.5 345,-163.5"/>
 <text text-anchor="start" x="213" y="-151.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetControl</text>
 <text text-anchor="middle" x="275" y="-140.5" font-family="Helvetica,sans-Serif" font-size="10.00">PointsRecord</text>
@@ -161,7 +161,7 @@ var sectionId = 'dynsection-7';
 <!-- Node6 -->
 <g id="Node000006" class="node">
 <title>Node6</title>
-<g id="a_Node000006"><a xlink:href="classcarta_1_1Region.html#a6df7292ce53d0440835844bf74fee9ae" target="_top" xlink:title=" ">
+<g id="a_Node000006"><a xlink:href="classcarta_1_1Region.html#a86ae31e97d3dd57a1ad224d3fbce8dbc" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="344.5,-115.5 205.5,-115.5 205.5,-85.5 344.5,-85.5 344.5,-115.5"/>
 <text text-anchor="start" x="213.5" y="-103.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetRotbox</text>
 <text text-anchor="middle" x="275" y="-92.5" font-family="Helvetica,sans-Serif" font-size="10.00">RecordForLCRegion</text>

@@ -1,16 +1,18 @@
 <map id="carta::Region::GetImageRegionMask" name="carta::Region::GetImageRegionMask">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,77,265,102"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#ad761974201dc977416905a55ed35fb86" title=" " alt="" coords="313,69,500,109"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="265,87,300,87,300,92,265,92"/>
-<area shape="rect" id="Node000003" href="$classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b" title=" " alt="" coords="559,5,743,45"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="483,67,560,46,562,51,484,72"/>
-<area shape="rect" id="Node000005" href="$classcarta_1_1Region.html#a3bcb4285b1e57b69ffe405073361b74c" title=" " alt="" coords="548,69,753,109"/>
-<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="500,87,534,87,534,92,500,92"/>
-<area shape="rect" id="Node000006" href="$structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" title="Checks if this Stokes source represents an original image." alt="" coords="575,133,726,173"/>
-<area shape="poly" id="edge6_Node000002_Node000006" title=" " alt="" coords="484,107,563,128,561,133,483,112"/>
-<area shape="rect" id="Node000004" href="$classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1" title=" " alt="" coords="805,37,989,77"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="743,35,792,41,791,46,743,40"/>
-<area shape="poly" id="edge5_Node000005_Node000004" title=" " alt="" coords="753,73,791,68,792,74,754,79"/>
-<area shape="rect" id="Node000007" href="$classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" title="Determines if a given polarization type is a computed polarization." alt="" coords="801,141,993,166"/>
-<area shape="poly" id="edge7_Node000006_Node000007" title=" " alt="" coords="727,151,788,151,788,156,727,156"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,106,265,131"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#ad761974201dc977416905a55ed35fb86" title=" " alt="" coords="337,69,524,109"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="263,103,324,97,324,103,264,109"/>
+<area shape="rect" id="Node000008" href="$classcarta_1_1Region.html#aeeba3570406e41d4615b7399ece6c8e4" title=" " alt="" coords="313,134,548,159"/>
+<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="266,128,300,132,299,137,265,134"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b" title=" " alt="" coords="607,5,791,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="515,67,601,46,602,51,516,72"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Region.html#a3bcb4285b1e57b69ffe405073361b74c" title=" " alt="" coords="596,69,801,109"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="524,87,583,87,583,92,524,92"/>
+<area shape="rect" id="Node000006" href="$structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" title="Checks if this Stokes source represents an original image." alt="" coords="623,133,774,173"/>
+<area shape="poly" id="edge6_Node000002_Node000006" title=" " alt="" coords="516,107,610,130,609,135,515,112"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1" title=" " alt="" coords="853,37,1037,77"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="791,35,840,41,839,46,791,40"/>
+<area shape="poly" id="edge5_Node000005_Node000004" title=" " alt="" coords="801,73,839,68,840,74,802,79"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" title="Determines if a given polarization type is a computed polarization." alt="" coords="849,141,1041,166"/>
+<area shape="poly" id="edge7_Node000006_Node000007" title=" " alt="" coords="775,151,836,151,836,156,775,156"/>
 </map>

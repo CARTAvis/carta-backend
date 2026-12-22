@@ -1,14 +1,16 @@
 <map id="carta::RegionHandler::FillRegionStatsData" name="carta::RegionHandler::FillRegionStatsData">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,55,164,95"/>
-<area shape="rect" id="Node000002" href="$namespacecarta.html#ae5bfb75401cfd7c9a7ff703988e6e4b7" title="Apply Region to image in Frame in image coordinates." alt="" coords="212,5,384,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="159,53,236,32,238,37,160,58"/>
-<area shape="rect" id="Node000003" href="$classcarta_1_1RegionHandler.html#a4d3eaa8da979a4b0640aa3b598a9415b" title=" " alt="" coords="219,55,377,95"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="164,73,205,73,205,78,164,78"/>
-<area shape="rect" id="Node000005" href="$classcarta_1_1RegionHandler.html#a8c787facbcb265d7fa434e05324f2c9e" title=" " alt="" coords="219,119,377,159"/>
-<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="153,93,218,113,217,118,151,98"/>
-<area shape="rect" id="Node000004" href="$classcarta_1_1RegionHandler.html#a9e8b41c9fe29c95b66a44f78490bbcae" title=" " alt="" coords="432,55,591,95"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="378,73,418,73,418,78,378,78"/>
-<area shape="poly" id="edge6_Node000005_Node000004" title=" " alt="" coords="365,117,430,97,432,102,366,122"/>
-<area shape="rect" id="Node000006" href="$classcarta_1_1RegionHandler.html#a16e8f0e73ba63be909517151bf11a450" title=" " alt="" coords="432,119,591,159"/>
-<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="378,137,418,137,418,142,378,142"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,57,164,97"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1RegionHandler.html#a18810a982bf8b99e355e20ecf8a1252e" title=" " alt="" coords="639,19,797,59"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="121,55,163,35,211,20,266,11,322,6,434,4,538,10,625,20,625,26,537,15,433,9,322,11,267,16,213,25,165,40,123,60"/>
+<area shape="rect" id="Node000003" href="$namespacecarta.html#ae5bfb75401cfd7c9a7ff703988e6e4b7" title="Apply Region to image in Frame in image coordinates." alt="" coords="212,35,384,61"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="164,64,198,59,199,64,165,69"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1RegionHandler.html#a4d3eaa8da979a4b0640aa3b598a9415b" title=" " alt="" coords="219,85,377,125"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="165,85,205,90,205,96,164,90"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1RegionHandler.html#a8c787facbcb265d7fa434e05324f2c9e" title=" " alt="" coords="219,149,377,189"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="127,95,213,135,230,142,228,147,211,140,125,100"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1RegionHandler.html#a16e8f0e73ba63be909517151bf11a450" title=" " alt="" coords="432,60,591,100"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="353,147,383,135,454,103,456,108,385,140,355,152"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1RegionHandler.html#a9e8b41c9fe29c95b66a44f78490bbcae" title=" " alt="" coords="432,149,591,189"/>
+<area shape="poly" id="edge7_Node000005_Node000007" title=" " alt="" coords="378,167,418,167,418,172,378,172"/>
+<area shape="poly" id="edge6_Node000006_Node000002" title=" " alt="" coords="590,61,625,55,626,60,591,67"/>
 </map>

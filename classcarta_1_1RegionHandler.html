@@ -187,6 +187,14 @@ Private Member Functions</h2></td></tr>
 <tr class="separator:a9e8b41c9fe29c95b66a44f78490bbcae"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a16e8f0e73ba63be909517151bf11a450" id="r_a16e8f0e73ba63be909517151bf11a450"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a16e8f0e73ba63be909517151bf11a450">FrameSet</a> (int file_id)</td></tr>
 <tr class="separator:a16e8f0e73ba63be909517151bf11a450"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a18810a982bf8b99e355e20ecf8a1252e" id="r_a18810a982bf8b99e355e20ecf8a1252e"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a18810a982bf8b99e355e20ecf8a1252e">GetFrame</a> (int file_id)</td></tr>
+<tr class="separator:a18810a982bf8b99e355e20ecf8a1252e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1b9dfad96a188e6755967846b7456df9" id="r_a1b9dfad96a188e6755967846b7456df9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a1b9dfad96a188e6755967846b7456df9">SetFrame</a> (int file_id, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame)</td></tr>
+<tr class="separator:a1b9dfad96a188e6755967846b7456df9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac21d91be5ed2502374e62fb7ed6ff650" id="r_ac21d91be5ed2502374e62fb7ed6ff650"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#ac21d91be5ed2502374e62fb7ed6ff650">EraseFrame</a> (int file_id)</td></tr>
+<tr class="separator:ac21d91be5ed2502374e62fb7ed6ff650"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7b00cfc3b5c65c7594003c4f8872f40d" id="r_a7b00cfc3b5c65c7594003c4f8872f40d"><td class="memItemLeft" align="right" valign="top">std::vector&lt; <a class="el" href="structcarta_1_1SpectralConfig.html">SpectralConfig</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a7b00cfc3b5c65c7594003c4f8872f40d">GetSpectralConfigs</a> (const <a class="el" href="namespacecarta.html#a8545648961939c8707e3b43cbc59eaf1">ConfigId</a> &amp;config_id)</td></tr>
+<tr class="separator:a7b00cfc3b5c65c7594003c4f8872f40d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa447d1d2f60c4f8b54e06530329e1b75" id="r_aa447d1d2f60c4f8b54e06530329e1b75"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#aa447d1d2f60c4f8b54e06530329e1b75">HasSpectralRequirements</a> (int region_id, int file_id, const std::string &amp;coordinate, const std::vector&lt; CARTA::StatsType &gt; &amp;required_stats)</td></tr>
 <tr class="separator:aa447d1d2f60c4f8b54e06530329e1b75"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0eb05bb05f83089ec6767553981760a9" id="r_a0eb05bb05f83089ec6767553981760a9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a0eb05bb05f83089ec6767553981760a9">UpdateNewSpectralRequirements</a> (int region_id)</td></tr>
@@ -242,20 +250,26 @@ Private Attributes</h2></td></tr>
 <tr class="separator:a86e8efd8bff3348e82060d6c8c701560"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa383be9b40acecaf9a7302aa6b036127" id="r_aa383be9b40acecaf9a7302aa6b036127"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#aa383be9b40acecaf9a7302aa6b036127">_frames</a></td></tr>
 <tr class="separator:aa383be9b40acecaf9a7302aa6b036127"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a97b8e4e6982dc608a2d113c43658eaea" id="r_a97b8e4e6982dc608a2d113c43658eaea"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::unique_ptr&lt; <a class="el" href="classcarta_1_1RegionHistogram.html">RegionHistogram</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a97b8e4e6982dc608a2d113c43658eaea">_region_histograms</a></td></tr>
-<tr class="separator:a97b8e4e6982dc608a2d113c43658eaea"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9a8fb78f67962c61c3912325546e158c" id="r_a9a8fb78f67962c61c3912325546e158c"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a9a8fb78f67962c61c3912325546e158c">_frame_mutex</a></td></tr>
+<tr class="separator:a9a8fb78f67962c61c3912325546e158c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a7e4f29f0cbe003f20d5f1059a1c4a378" id="r_a7e4f29f0cbe003f20d5f1059a1c4a378"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionHistogram.html">RegionHistogram</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a7e4f29f0cbe003f20d5f1059a1c4a378">_region_histograms</a></td></tr>
+<tr class="separator:a7e4f29f0cbe003f20d5f1059a1c4a378"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6b56a70c7de53fd97c68e767d5fd3d78" id="r_a6b56a70c7de53fd97c68e767d5fd3d78"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionSpatialProfile.html">RegionSpatialProfile</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a6b56a70c7de53fd97c68e767d5fd3d78">_region_spatial_profiles</a></td></tr>
 <tr class="separator:a6b56a70c7de53fd97c68e767d5fd3d78"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a4ee3ba04a3662862334bc3cd4112fa01" id="r_a4ee3ba04a3662862334bc3cd4112fa01"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::unique_ptr&lt; <a class="el" href="classcarta_1_1RegionStatistics.html">RegionStatistics</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a4ee3ba04a3662862334bc3cd4112fa01">_region_statistics</a></td></tr>
-<tr class="separator:a4ee3ba04a3662862334bc3cd4112fa01"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9d2b64ca37604d99fb3af03ab3b3aeb1" id="r_a9d2b64ca37604d99fb3af03ab3b3aeb1"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionStatistics.html">RegionStatistics</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a9d2b64ca37604d99fb3af03ab3b3aeb1">_region_statistics</a></td></tr>
+<tr class="separator:a9d2b64ca37604d99fb3af03ab3b3aeb1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad12a5e005a1ea762765459b4ca9f75e3" id="r_ad12a5e005a1ea762765459b4ca9f75e3"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#ad12a5e005a1ea762765459b4ca9f75e3">_region_analysis_mutex</a></td></tr>
+<tr class="separator:ad12a5e005a1ea762765459b4ca9f75e3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a29231752632059fa71e0234c9a223c7e" id="r_a29231752632059fa71e0234c9a223c7e"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a29231752632059fa71e0234c9a223c7e">_spatial_mutex</a></td></tr>
 <tr class="separator:a29231752632059fa71e0234c9a223c7e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa3d21cd52b9ebb7bc5beba6c7fdf4e69" id="r_aa3d21cd52b9ebb7bc5beba6c7fdf4e69"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#a8545648961939c8707e3b43cbc59eaf1">ConfigId</a>, <a class="el" href="structcarta_1_1RegionSpectralConfig.html">RegionSpectralConfig</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#aa3d21cd52b9ebb7bc5beba6c7fdf4e69">_spectral_req</a></td></tr>
 <tr class="separator:aa3d21cd52b9ebb7bc5beba6c7fdf4e69"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a0b10459c310f3d465404496b78103b65" id="r_a0b10459c310f3d465404496b78103b65"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, <a class="el" href="structcarta_1_1SpectralCache.html">SpectralCache</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a0b10459c310f3d465404496b78103b65">_spectral_cache</a></td></tr>
-<tr class="separator:a0b10459c310f3d465404496b78103b65"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a09f8986e75a20c55ba00f273f412e657" id="r_a09f8986e75a20c55ba00f273f412e657"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, std::shared_ptr&lt; <a class="el" href="structcarta_1_1SpectralCache.html">SpectralCache</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a09f8986e75a20c55ba00f273f412e657">_spectral_cache</a></td></tr>
+<tr class="separator:a09f8986e75a20c55ba00f273f412e657"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a77e45a485c15d880372000c8a11f68db" id="r_a77e45a485c15d880372000c8a11f68db"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a77e45a485c15d880372000c8a11f68db">_spectral_mutex</a></td></tr>
 <tr class="separator:a77e45a485c15d880372000c8a11f68db"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:afc721b0a42a2ab5103a720ae9246837d" id="r_afc721b0a42a2ab5103a720ae9246837d"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#afc721b0a42a2ab5103a720ae9246837d">_spectral_cache_mutex</a></td></tr>
+<tr class="separator:afc721b0a42a2ab5103a720ae9246837d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5b3cc330128db83deff8b70319c123fd" id="r_a5b3cc330128db83deff8b70319c123fd"><td class="memItemLeft" align="right" valign="top">std::vector&lt; CARTA::StatsType &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a5b3cc330128db83deff8b70319c123fd">_spectral_stats</a></td></tr>
 <tr class="separator:a5b3cc330128db83deff8b70319c123fd"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a037682014bb7a934c6b77b337c9ac0e7" id="r_a037682014bb7a934c6b77b337c9ac0e7"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, bool &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHandler.html#a037682014bb7a934c6b77b337c9ac0e7">_stop_pv</a></td></tr>
@@ -339,7 +353,7 @@ Private Attributes</h2></td></tr>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ab51161364a45784bb0f864f517d12a3f_cgraph.svg" width="100%" height="458"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ab51161364a45784bb0f864f517d12a3f_cgraph.svg" width="100%" height="554"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -403,7 +417,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a18c5dbca7dd3627e96767d039a80009d_cgraph.svg" width="596" height="166"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a18c5dbca7dd3627e96767d039a80009d_cgraph.svg" width="100%" height="448"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -766,7 +780,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a1791c682b1123057f3c70c4ed6378252_cgraph.svg" width="583" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a1791c682b1123057f3c70c4ed6378252_cgraph.svg" width="100%" height="410"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -825,7 +839,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a5266dcd3a9f0bb01ea1a2ee2feb53ab4_cgraph.svg" width="399" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a5266dcd3a9f0bb01ea1a2ee2feb53ab4_cgraph.svg" width="399" height="243"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -935,6 +949,37 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="ac21d91be5ed2502374e62fb7ed6ff650" name="ac21d91be5ed2502374e62fb7ed6ff650"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac21d91be5ed2502374e62fb7ed6ff650">&#9670;&#160;</a></span>EraseFrame()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void carta::RegionHandler::EraseFrame </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>file_id</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ac21d91be5ed2502374e62fb7ed6ff650_icgraph.svg" width="583" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
 <a id="ae213e33d178a432e3606ddc04eb624a2" name="ae213e33d178a432e3606ddc04eb624a2"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ae213e33d178a432e3606ddc04eb624a2">&#9670;&#160;</a></span>ExportRegion()</h2>
 
@@ -999,7 +1044,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ae213e33d178a432e3606ddc04eb624a2_cgraph.svg" width="611" height="202"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ae213e33d178a432e3606ddc04eb624a2_cgraph.svg" width="404" height="151"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -1038,7 +1083,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a5939c9fed8588472dd9a4fe10f81b919_cgraph.svg" width="631" height="166"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a5939c9fed8588472dd9a4fe10f81b919_cgraph.svg" width="100%" height="444"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1077,7 +1122,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a409ecbf6d655eab69b1465b819cffb85_cgraph.svg" width="596" height="166"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a409ecbf6d655eab69b1465b819cffb85_cgraph.svg" width="100%" height="446"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1116,7 +1161,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0e8efe303471f6b9f5fd078c4e129868_cgraph.svg" width="591" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0e8efe303471f6b9f5fd078c4e129868_cgraph.svg" width="100%" height="407"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1247,6 +1292,11 @@ Here is the call graph for this function:</div>
 </table>
 </div><div class="memdoc">
 <div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a16e8f0e73ba63be909517151bf11a450_cgraph.svg" width="376" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a16e8f0e73ba63be909517151bf11a450_icgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
@@ -1302,6 +1352,37 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a2bf82912ce8a8d466b1def9f671b73b1_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="a18810a982bf8b99e355e20ecf8a1252e" name="a18810a982bf8b99e355e20ecf8a1252e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a18810a982bf8b99e355e20ecf8a1252e">&#9670;&#160;</a></span>GetFrame()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; carta::RegionHandler::GetFrame </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>file_id</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a18810a982bf8b99e355e20ecf8a1252e_icgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1579,11 +1660,6 @@ Here is the caller graph for this function:</div>
       </table>
 </div><div class="memdoc">
 <div class="dynheader">
-Here is the call graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a4d3eaa8da979a4b0640aa3b598a9415b_cgraph.svg" width="376" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
-<div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a4d3eaa8da979a4b0640aa3b598a9415b_icgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
@@ -1669,6 +1745,37 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a32e479940a3721ce03fd2fb2076b40d9_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="a7b00cfc3b5c65c7594003c4f8872f40d" name="a7b00cfc3b5c65c7594003c4f8872f40d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7b00cfc3b5c65c7594003c4f8872f40d">&#9670;&#160;</a></span>GetSpectralConfigs()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt; <a class="el" href="structcarta_1_1SpectralConfig.html">SpectralConfig</a> &gt; carta::RegionHandler::GetSpectralConfigs </td>
+          <td>(</td>
+          <td class="paramtype">const <a class="el" href="namespacecarta.html#a8545648961939c8707e3b43cbc59eaf1">ConfigId</a> &amp;&#160;</td>
+          <td class="paramname"><em>config_id</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a7b00cfc3b5c65c7594003c4f8872f40d_icgraph.svg" width="100%" height="410"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -2073,6 +2180,11 @@ Here is the caller graph for this function:</div>
 </table>
 </div><div class="memdoc">
 <div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_aa447d1d2f60c4f8b54e06530329e1b75_cgraph.svg" width="416" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_aa447d1d2f60c4f8b54e06530329e1b75_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
@@ -2132,7 +2244,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a4a99befd63473ebea7a0d801833a2ab1_cgraph.svg" width="435" height="151"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a4a99befd63473ebea7a0d801833a2ab1_cgraph.svg" width="435" height="216"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2155,7 +2267,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ab9501617a3845ac3fa32b6b88c5269eb_cgraph.svg" width="583" height="80"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ab9501617a3845ac3fa32b6b88c5269eb_cgraph.svg" width="376" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2183,7 +2295,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0a88beca77cada14a4aba1dbb90b7e5f_cgraph.svg" width="583" height="80"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0a88beca77cada14a4aba1dbb90b7e5f_cgraph.svg" width="376" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2211,7 +2323,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a94d939104654243dec3750ada83b370e_cgraph.svg" width="583" height="80"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a94d939104654243dec3750ada83b370e_cgraph.svg" width="376" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2304,7 +2416,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a8c787facbcb265d7fa434e05324f2c9e_cgraph.svg" width="376" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a8c787facbcb265d7fa434e05324f2c9e_cgraph.svg" width="583" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2404,7 +2516,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a63f395d4e7fa9500f951598eaab516c7_cgraph.svg" width="100%" height="434"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a63f395d4e7fa9500f951598eaab516c7_cgraph.svg" width="100%" height="530"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2473,6 +2585,47 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="a1b9dfad96a188e6755967846b7456df9" name="a1b9dfad96a188e6755967846b7456df9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1b9dfad96a188e6755967846b7456df9">&#9670;&#160;</a></span>SetFrame()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void carta::RegionHandler::SetFrame </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>file_id</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt;&#160;</td>
+          <td class="paramname"><em>frame</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a1b9dfad96a188e6755967846b7456df9_icgraph.svg" width="663" height="531"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
 <a id="ac080cc297d2d25110faca808755a7467" name="ac080cc297d2d25110faca808755a7467"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#ac080cc297d2d25110faca808755a7467">&#9670;&#160;</a></span>SetHistogramRequirements()</h2>
 
@@ -2513,7 +2666,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ac080cc297d2d25110faca808755a7467_cgraph.svg" width="100%" height="398"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ac080cc297d2d25110faca808755a7467_cgraph.svg" width="635" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2552,7 +2705,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a16e2a6c2b25be9784d31a71c14bf6c31_cgraph.svg" width="100%" height="568"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a16e2a6c2b25be9784d31a71c14bf6c31_cgraph.svg" width="468" height="307"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2602,7 +2755,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_afa21461846d5952411c6e6284d962e83_cgraph.svg" width="100%" height="405"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_afa21461846d5952411c6e6284d962e83_cgraph.svg" width="611" height="243"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2647,7 +2800,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ae05f9bc832b30378281c5897edee7339_cgraph.svg" width="100%" height="405"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_ae05f9bc832b30378281c5897edee7339_cgraph.svg" width="619" height="307"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2692,7 +2845,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0917d5f2e048be320f6998267fe808a1_cgraph.svg" width="100%" height="398"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHandler_a0917d5f2e048be320f6998267fe808a1_cgraph.svg" width="599" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -2871,6 +3024,28 @@ Here is the call graph for this function:</div>
 </div>
 </div>
 <h2 class="groupheader">Member Data Documentation</h2>
+<a id="a9a8fb78f67962c61c3912325546e158c" name="a9a8fb78f67962c61c3912325546e158c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9a8fb78f67962c61c3912325546e158c">&#9670;&#160;</a></span>_frame_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::RegionHandler::_frame_mutex</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="aa383be9b40acecaf9a7302aa6b036127" name="aa383be9b40acecaf9a7302aa6b036127"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa383be9b40acecaf9a7302aa6b036127">&#9670;&#160;</a></span>_frames</h2>
 
@@ -3025,8 +3200,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="a97b8e4e6982dc608a2d113c43658eaea" name="a97b8e4e6982dc608a2d113c43658eaea"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a97b8e4e6982dc608a2d113c43658eaea">&#9670;&#160;</a></span>_region_histograms</h2>
+<a id="ad12a5e005a1ea762765459b4ca9f75e3" name="ad12a5e005a1ea762765459b4ca9f75e3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad12a5e005a1ea762765459b4ca9f75e3">&#9670;&#160;</a></span>_region_analysis_mutex</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -3035,7 +3210,29 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::unordered_map&lt;int, std::unique_ptr&lt;<a class="el" href="classcarta_1_1RegionHistogram.html">RegionHistogram</a>&gt; &gt; carta::RegionHandler::_region_histograms</td>
+          <td class="memname">std::mutex carta::RegionHandler::_region_analysis_mutex</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a7e4f29f0cbe003f20d5f1059a1c4a378" name="a7e4f29f0cbe003f20d5f1059a1c4a378"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a7e4f29f0cbe003f20d5f1059a1c4a378">&#9670;&#160;</a></span>_region_histograms</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::unordered_map&lt;int, std::shared_ptr&lt;<a class="el" href="classcarta_1_1RegionHistogram.html">RegionHistogram</a>&gt; &gt; carta::RegionHandler::_region_histograms</td>
         </tr>
       </table>
   </td>
@@ -3091,8 +3288,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="a4ee3ba04a3662862334bc3cd4112fa01" name="a4ee3ba04a3662862334bc3cd4112fa01"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a4ee3ba04a3662862334bc3cd4112fa01">&#9670;&#160;</a></span>_region_statistics</h2>
+<a id="a9d2b64ca37604d99fb3af03ab3b3aeb1" name="a9d2b64ca37604d99fb3af03ab3b3aeb1"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9d2b64ca37604d99fb3af03ab3b3aeb1">&#9670;&#160;</a></span>_region_statistics</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -3101,7 +3298,7 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::unordered_map&lt;int, std::unique_ptr&lt;<a class="el" href="classcarta_1_1RegionStatistics.html">RegionStatistics</a>&gt; &gt; carta::RegionHandler::_region_statistics</td>
+          <td class="memname">std::unordered_map&lt;int, std::shared_ptr&lt;<a class="el" href="classcarta_1_1RegionStatistics.html">RegionStatistics</a>&gt; &gt; carta::RegionHandler::_region_statistics</td>
         </tr>
       </table>
   </td>
@@ -3157,8 +3354,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="a0b10459c310f3d465404496b78103b65" name="a0b10459c310f3d465404496b78103b65"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a0b10459c310f3d465404496b78103b65">&#9670;&#160;</a></span>_spectral_cache</h2>
+<a id="a09f8986e75a20c55ba00f273f412e657" name="a09f8986e75a20c55ba00f273f412e657"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a09f8986e75a20c55ba00f273f412e657">&#9670;&#160;</a></span>_spectral_cache</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -3167,7 +3364,29 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::unordered_map&lt;<a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, <a class="el" href="structcarta_1_1SpectralCache.html">SpectralCache</a>&gt; carta::RegionHandler::_spectral_cache</td>
+          <td class="memname">std::unordered_map&lt;<a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, std::shared_ptr&lt;<a class="el" href="structcarta_1_1SpectralCache.html">SpectralCache</a>&gt; &gt; carta::RegionHandler::_spectral_cache</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="afc721b0a42a2ab5103a720ae9246837d" name="afc721b0a42a2ab5103a720ae9246837d"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#afc721b0a42a2ab5103a720ae9246837d">&#9670;&#160;</a></span>_spectral_cache_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::RegionHandler::_spectral_cache_mutex</td>
         </tr>
       </table>
   </td>

@@ -1,15 +1,13 @@
 <map id="carta::Frame::GetSlicerStats" name="carta::Frame::GetSlicerStats">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,66,209,91"/>
-<area shape="rect" id="Node000002" href="$namespacecarta.html#ad170096e224b353fb6640af99aa07cd2" title="Calculate statistics for an image or a region applied to an image." alt="" coords="271,37,438,62"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="209,64,257,58,258,63,210,69"/>
-<area shape="rect" id="Node000007" href="$classcarta_1_1Frame.html#abfb51ff40ed64be4d295af2d3e448619" title=" " alt="" coords="257,87,452,127"/>
-<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="210,88,244,91,243,97,209,93"/>
-<area shape="rect" id="Node000003" href="$namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image." alt="" coords="500,13,700,38"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="438,39,486,34,487,39,438,44"/>
-<area shape="rect" id="Node000006" href="$namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30" title="Calculate statistics related to the image/region position." alt="" coords="515,62,685,87"/>
-<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="438,55,501,62,501,67,438,61"/>
-<area shape="rect" id="Node000004" href="$namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="748,5,948,45"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="700,23,734,23,734,28,700,28"/>
-<area shape="rect" id="Node000005" href="$namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="996,13,1151,38"/>
-<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="948,23,982,23,982,28,948,28"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,38,209,63"/>
+<area shape="rect" id="Node000002" href="$namespacecarta.html#ad170096e224b353fb6640af99aa07cd2" title="Calculate statistics for an image or a region applied to an image." alt="" coords="257,38,424,63"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="210,48,243,48,243,53,210,53"/>
+<area shape="rect" id="Node000003" href="$namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image." alt="" coords="472,13,672,38"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="424,39,458,35,459,40,425,44"/>
+<area shape="rect" id="Node000006" href="$namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30" title="Calculate statistics related to the image/region position." alt="" coords="487,62,657,87"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="425,57,473,62,473,67,424,62"/>
+<area shape="rect" id="Node000004" href="$namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="720,5,920,45"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="672,23,706,23,706,28,672,28"/>
+<area shape="rect" id="Node000005" href="$namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="968,13,1123,38"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="920,23,954,23,954,28,920,28"/>
 </map>

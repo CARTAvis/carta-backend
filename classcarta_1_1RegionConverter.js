@@ -8,7 +8,7 @@ var classcarta_1_1RegionConverter =
     [ "GetApproximateEllipsePoints", "classcarta_1_1RegionConverter.html#a8018d8b7af5c0be8cfdf3c55eb03bf6d", null ],
     [ "GetApproximatePolygonPoints", "classcarta_1_1RegionConverter.html#af3d0a6f1d47f24076c440c45e0492d7f", null ],
     [ "GetCachedLCRegion", "classcarta_1_1RegionConverter.html#a965e9d79e3c7f757b91ce3eca1c3b21f", null ],
-    [ "GetConvertedLCRegion", "classcarta_1_1RegionConverter.html#a0363c9591e779bc148c9789512976633", null ],
+    [ "GetConvertedLCRegion", "classcarta_1_1RegionConverter.html#a5995fa15c92fbcc7f9367a25933069bf", null ],
     [ "GetEllipseRecord", "classcarta_1_1RegionConverter.html#ad9c0a82a77f9ab97374620d7ff94b14b", null ],
     [ "GetImageRegion", "classcarta_1_1RegionConverter.html#a89824e293ea029863be230ee9136a9c1", null ],
     [ "GetImageRegionRecord", "classcarta_1_1RegionConverter.html#a27a07e5b73b1f32aefadb83b9ba61994", null ],

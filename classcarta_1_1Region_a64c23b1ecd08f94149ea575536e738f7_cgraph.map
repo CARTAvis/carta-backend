@@ -1,22 +1,21 @@
 <map id="carta::Region::GetImageRegionRecord" name="carta::Region::GetImageRegionRecord">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,99,231,139"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#a77abe84c6c73dbad663e8255e362a86f" title=" " alt="" coords="532,5,756,45"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="158,96,214,72,278,52,339,40,401,32,518,23,519,29,402,37,340,45,279,57,216,77,161,101"/>
-<area shape="rect" id="Node000004" href="$classcarta_1_1Region.html#afeba24c3fc32647d614ed0fe8a2cb63d" title=" " alt="" coords="288,67,475,107"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="231,102,274,97,275,102,231,108"/>
-<area shape="rect" id="Node000008" href="$classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b" title=" " alt="" coords="289,131,473,171"/>
-<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="231,130,276,135,275,141,231,135"/>
-<area shape="rect" id="Node000009" href="$classcarta_1_1Region.html#a3bcb4285b1e57b69ffe405073361b74c" title=" " alt="" coords="279,195,484,235"/>
-<area shape="poly" id="edge10_Node000001_Node000009" title=" " alt="" coords="168,136,280,180,302,188,300,193,278,185,166,141"/>
-<area shape="rect" id="Node000003" href="$structcarta_1_1RegionState.html#a1bad91889b88a92413ec04a5f990669f" title=" " alt="" coords="804,5,947,45"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="756,23,790,23,790,28,756,28"/>
-<area shape="poly" id="edge4_Node000004_Node000002" title=" " alt="" coords="467,64,544,46,545,51,468,69"/>
-<area shape="rect" id="Node000005" href="$structcarta_1_1RegionState.html#a66bbe95b7834f84fc0e106412708b929" title=" " alt="" coords="562,69,726,109"/>
-<area shape="poly" id="edge5_Node000004_Node000005" title=" " alt="" coords="475,85,548,86,548,91,475,90"/>
-<area shape="rect" id="Node000007" href="$classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1" title=" " alt="" coords="552,133,736,173"/>
-<area shape="poly" id="edge7_Node000004_Node000007" title=" " alt="" coords="461,104,552,127,551,132,460,109"/>
-<area shape="rect" id="Node000006" href="$structcarta_1_1RegionState.html#a7139199adedd4b7c475aaa66cab8b541" title=" " alt="" coords="804,69,947,109"/>
-<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="727,87,791,87,791,92,727,92"/>
-<area shape="poly" id="edge9_Node000008_Node000007" title=" " alt="" coords="474,149,538,150,538,155,474,154"/>
-<area shape="poly" id="edge11_Node000009_Node000007" title=" " alt="" coords="467,192,544,174,545,179,468,197"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,104,231,144"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#a2461f3b6a02d0adbc69808b5acf49dd9" title=" " alt="" coords="513,5,737,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="158,102,214,77,278,56,391,36,499,26,500,31,392,41,279,61,216,82,160,106"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Region.html#af6a920594aa37c4b36eb6a754996bc1c" title=" " alt="" coords="279,71,465,111"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="230,107,265,102,266,107,231,112"/>
+<area shape="rect" id="Node000008" href="$classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b" title=" " alt="" coords="280,136,464,176"/>
+<area shape="poly" id="edge8_Node000001_Node000008" title=" " alt="" coords="231,136,267,140,266,145,230,141"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1" title=" " alt="" coords="533,197,717,237"/>
+<area shape="poly" id="edge10_Node000001_Node000009" title=" " alt="" coords="161,142,216,165,279,185,341,197,403,206,520,214,519,219,403,211,340,203,278,191,214,170,158,146"/>
+<area shape="rect" id="Node000003" href="$structcarta_1_1RegionState.html#a1bad91889b88a92413ec04a5f990669f" title=" " alt="" coords="785,5,928,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="738,23,771,23,771,28,738,28"/>
+<area shape="poly" id="edge4_Node000004_Node000002" title=" " alt="" coords="450,68,533,46,535,51,451,73"/>
+<area shape="rect" id="Node000005" href="$structcarta_1_1RegionState.html#a66bbe95b7834f84fc0e106412708b929" title=" " alt="" coords="543,69,707,109"/>
+<area shape="poly" id="edge5_Node000004_Node000005" title=" " alt="" coords="466,88,530,87,530,93,466,93"/>
+<area shape="rect" id="Node000007" href="$structcarta_1_1RegionState.html#a90efa1046cc65ceb9ae9a6f32d2cc8e6" title=" " alt="" coords="541,133,709,173"/>
+<area shape="poly" id="edge7_Node000004_Node000007" title=" " alt="" coords="454,108,531,127,530,133,453,113"/>
+<area shape="rect" id="Node000006" href="$structcarta_1_1RegionState.html#a7139199adedd4b7c475aaa66cab8b541" title=" " alt="" coords="785,69,928,109"/>
+<area shape="poly" id="edge6_Node000005_Node000006" title=" " alt="" coords="708,87,772,87,772,92,708,92"/>
+<area shape="poly" id="edge9_Node000008_Node000009" title=" " alt="" coords="456,173,530,191,528,197,455,179"/>
 </map>

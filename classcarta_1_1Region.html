@@ -96,6 +96,7 @@ $(document).ready(function(){initNavTree('classcarta_1_1Region.html',''); initRe
 <div class="header">
   <div class="summary">
 <a href="#pub-methods">Public Member Functions</a> &#124;
+<a href="#pub-static-methods">Static Public Member Functions</a> &#124;
 <a href="#pri-methods">Private Member Functions</a> &#124;
 <a href="#pri-attribs">Private Attributes</a> &#124;
 <a href="classcarta_1_1Region-members.html">List of all members</a>  </div>
@@ -145,6 +146,11 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a64c23b1ecd08f94149ea575536e738f7" id="r_a64c23b1ecd08f94149ea575536e738f7"><td class="memItemLeft" align="right" valign="top">casacore::TableRecord&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a64c23b1ecd08f94149ea575536e738f7">GetImageRegionRecord</a> (int file_id, std::shared_ptr&lt; casacore::CoordinateSystem &gt; csys, const casacore::IPosition &amp;shape)</td></tr>
 <tr class="separator:a64c23b1ecd08f94149ea575536e738f7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
+Static Public Member Functions</h2></td></tr>
+<tr class="memitem:aeeba3570406e41d4615b7399ece6c8e4" id="r_aeeba3570406e41d4615b7399ece6c8e4"><td class="memItemLeft" align="right" valign="top">static casacore::ArrayLattice&lt; casacore::Bool &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#aeeba3570406e41d4615b7399ece6c8e4">GetLCRegionMask</a> (const std::shared_ptr&lt; casacore::LCRegion &gt; &amp;lcregion)</td></tr>
+<tr class="separator:aeeba3570406e41d4615b7399ece6c8e4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pri-methods" name="pri-methods"></a>
 Private Member Functions</h2></td></tr>
 <tr class="memitem:a444b707d8eb2cbaab7215ab75972de79" id="r_a444b707d8eb2cbaab7215ab75972de79"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a444b707d8eb2cbaab7215ab75972de79">CheckPoints</a> (const std::vector&lt; CARTA::Point &gt; &amp;points, CARTA::RegionType type)</td></tr>
@@ -155,12 +161,12 @@ Private Member Functions</h2></td></tr>
 <tr class="separator:a4035873b03a85d741404d08203d94fa1"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad761974201dc977416905a55ed35fb86" id="r_ad761974201dc977416905a55ed35fb86"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; casacore::LCRegion &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#ad761974201dc977416905a55ed35fb86">GetCachedLCRegion</a> (int file_id, const <a class="el" href="structcarta_1_1StokesSource.html">StokesSource</a> &amp;stokes_source)</td></tr>
 <tr class="separator:ad761974201dc977416905a55ed35fb86"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:afeba24c3fc32647d614ed0fe8a2cb63d" id="r_afeba24c3fc32647d614ed0fe8a2cb63d"><td class="memItemLeft" align="right" valign="top">casacore::TableRecord&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#afeba24c3fc32647d614ed0fe8a2cb63d">GetControlPointsRecord</a> (const casacore::IPosition &amp;shape)</td></tr>
-<tr class="separator:afeba24c3fc32647d614ed0fe8a2cb63d"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a6df7292ce53d0440835844bf74fee9ae" id="r_a6df7292ce53d0440835844bf74fee9ae"><td class="memItemLeft" align="right" valign="top">casacore::TableRecord&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a6df7292ce53d0440835844bf74fee9ae">GetRotboxRecordForLCRegion</a> (const casacore::IPosition &amp;shape)</td></tr>
-<tr class="separator:a6df7292ce53d0440835844bf74fee9ae"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a77abe84c6c73dbad663e8255e362a86f" id="r_a77abe84c6c73dbad663e8255e362a86f"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a77abe84c6c73dbad663e8255e362a86f">CompleteRegionRecord</a> (casacore::TableRecord &amp;record, const casacore::IPosition &amp;image_shape)</td></tr>
-<tr class="separator:a77abe84c6c73dbad663e8255e362a86f"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:af6a920594aa37c4b36eb6a754996bc1c" id="r_af6a920594aa37c4b36eb6a754996bc1c"><td class="memItemLeft" align="right" valign="top">casacore::TableRecord&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#af6a920594aa37c4b36eb6a754996bc1c">GetControlPointsRecord</a> (<a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;region_state, const casacore::IPosition &amp;shape)</td></tr>
+<tr class="separator:af6a920594aa37c4b36eb6a754996bc1c"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a86ae31e97d3dd57a1ad224d3fbce8dbc" id="r_a86ae31e97d3dd57a1ad224d3fbce8dbc"><td class="memItemLeft" align="right" valign="top">casacore::TableRecord&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a86ae31e97d3dd57a1ad224d3fbce8dbc">GetRotboxRecordForLCRegion</a> (<a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;region_state, const casacore::IPosition &amp;shape)</td></tr>
+<tr class="separator:a86ae31e97d3dd57a1ad224d3fbce8dbc"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2461f3b6a02d0adbc69808b5acf49dd9" id="r_a2461f3b6a02d0adbc69808b5acf49dd9"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a2461f3b6a02d0adbc69808b5acf49dd9">CompleteRegionRecord</a> (<a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;region_state, casacore::TableRecord &amp;record, const casacore::IPosition &amp;image_shape)</td></tr>
+<tr class="separator:a2461f3b6a02d0adbc69808b5acf49dd9"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a126a08a1266b5a323070cbe2fb8d6f7b" id="r_a126a08a1266b5a323070cbe2fb8d6f7b"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b">GetRegionConverter</a> ()</td></tr>
 <tr class="separator:a126a08a1266b5a323070cbe2fb8d6f7b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -182,14 +188,16 @@ Private Attributes</h2></td></tr>
 <tr class="separator:ae3f5e7cd24bb6ebb98d10c178c7869e3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:abb8ce102f161f209064c9cf4240913f7" id="r_abb8ce102f161f209064c9cf4240913f7"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#abb8ce102f161f209064c9cf4240913f7">_lcregion_set</a></td></tr>
 <tr class="separator:abb8ce102f161f209064c9cf4240913f7"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aeccd251cb3217be5624a86478f69aef8" id="r_aeccd251cb3217be5624a86478f69aef8"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#aeccd251cb3217be5624a86478f69aef8">_lcregion_version</a> = 0</td></tr>
+<tr class="separator:aeccd251cb3217be5624a86478f69aef8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a3a8ab1c3299f928806655940bc4259e2" id="r_a3a8ab1c3299f928806655940bc4259e2"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1RegionConverter.html">RegionConverter</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a3a8ab1c3299f928806655940bc4259e2">_region_converter</a></td></tr>
 <tr class="separator:a3a8ab1c3299f928806655940bc4259e2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a024e20f3d3bcd41eca502f62ec8ed860" id="r_a024e20f3d3bcd41eca502f62ec8ed860"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a024e20f3d3bcd41eca502f62ec8ed860">_region_converter_mutex</a></td></tr>
 <tr class="separator:a024e20f3d3bcd41eca502f62ec8ed860"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a908e71fa967c17a986c975b6dfa01324" id="r_a908e71fa967c17a986c975b6dfa01324"><td class="memItemLeft" align="right" valign="top">std::shared_mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a908e71fa967c17a986c975b6dfa01324">_active_task_mutex</a></td></tr>
 <tr class="separator:a908e71fa967c17a986c975b6dfa01324"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a13edb9e6b8731c8eca833d71fdfe1918" id="r_a13edb9e6b8731c8eca833d71fdfe1918"><td class="memItemLeft" align="right" valign="top">volatile bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a13edb9e6b8731c8eca833d71fdfe1918">_connected</a> = true</td></tr>
-<tr class="separator:a13edb9e6b8731c8eca833d71fdfe1918"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a39e759df696819238e9772b0c99c4d45" id="r_a39e759df696819238e9772b0c99c4d45"><td class="memItemLeft" align="right" valign="top">std::atomic&lt; bool &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Region.html#a39e759df696819238e9772b0c99c4d45">_connected</a> = true</td></tr>
+<tr class="separator:a39e759df696819238e9772b0c99c4d45"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="a948eb15794989faf405ad822b37445a2" name="a948eb15794989faf405ad822b37445a2"></a>
@@ -272,8 +280,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="a77abe84c6c73dbad663e8255e362a86f" name="a77abe84c6c73dbad663e8255e362a86f"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a77abe84c6c73dbad663e8255e362a86f">&#9670;&#160;</a></span>CompleteRegionRecord()</h2>
+<a id="a2461f3b6a02d0adbc69808b5acf49dd9" name="a2461f3b6a02d0adbc69808b5acf49dd9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2461f3b6a02d0adbc69808b5acf49dd9">&#9670;&#160;</a></span>CompleteRegionRecord()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -284,6 +292,12 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">void Region::CompleteRegionRecord </td>
           <td>(</td>
+          <td class="paramtype"><a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;&#160;</td>
+          <td class="paramname"><em>region_state</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype">casacore::TableRecord &amp;&#160;</td>
           <td class="paramname"><em>record</em>, </td>
         </tr>
@@ -308,12 +322,12 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a77abe84c6c73dbad663e8255e362a86f_cgraph.svg" width="426" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a2461f3b6a02d0adbc69808b5acf49dd9_cgraph.svg" width="426" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a77abe84c6c73dbad663e8255e362a86f_icgraph.svg" width="100%" height="407"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a2461f3b6a02d0adbc69808b5acf49dd9_icgraph.svg" width="100%" height="407"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -406,13 +420,13 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_ad761974201dc977416905a55ed35fb86_icgraph.svg" width="506" height="86"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_ad761974201dc977416905a55ed35fb86_icgraph.svg" width="506" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
 </div>
-<a id="afeba24c3fc32647d614ed0fe8a2cb63d" name="afeba24c3fc32647d614ed0fe8a2cb63d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#afeba24c3fc32647d614ed0fe8a2cb63d">&#9670;&#160;</a></span>GetControlPointsRecord()</h2>
+<a id="af6a920594aa37c4b36eb6a754996bc1c" name="af6a920594aa37c4b36eb6a754996bc1c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af6a920594aa37c4b36eb6a754996bc1c">&#9670;&#160;</a></span>GetControlPointsRecord()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -423,9 +437,19 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">casacore::TableRecord Region::GetControlPointsRecord </td>
           <td>(</td>
-          <td class="paramtype">const casacore::IPosition &amp;&#160;</td>
-          <td class="paramname"><em>shape</em></td><td>)</td>
+          <td class="paramtype"><a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;&#160;</td>
+          <td class="paramname"><em>region_state</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">const casacore::IPosition &amp;&#160;</td>
+          <td class="paramname"><em>shape</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
         </tr>
       </table>
   </td>
@@ -437,12 +461,12 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_afeba24c3fc32647d614ed0fe8a2cb63d_cgraph.svg" width="660" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_af6a920594aa37c4b36eb6a754996bc1c_cgraph.svg" width="660" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_afeba24c3fc32647d614ed0fe8a2cb63d_icgraph.svg" width="471" height="102"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_af6a920594aa37c4b36eb6a754996bc1c_icgraph.svg" width="471" height="102"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -504,7 +528,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a64c23b1ecd08f94149ea575536e738f7_cgraph.svg" width="100%" height="480"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a64c23b1ecd08f94149ea575536e738f7_cgraph.svg" width="100%" height="482"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -556,6 +580,37 @@ Here is the call graph for this function:</div>
 Here is the call graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_aeba57756538a53c49bde207d14008ac9_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="aeeba3570406e41d4615b7399ece6c8e4" name="aeeba3570406e41d4615b7399ece6c8e4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeeba3570406e41d4615b7399ece6c8e4">&#9670;&#160;</a></span>GetLCRegionMask()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">casacore::ArrayLattice&lt; casacore::Bool &gt; Region::GetLCRegionMask </td>
+          <td>(</td>
+          <td class="paramtype">const std::shared_ptr&lt; casacore::LCRegion &gt; &amp;&#160;</td>
+          <td class="paramname"><em>lcregion</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_aeeba3570406e41d4615b7399ece6c8e4_icgraph.svg" width="100%" height="400"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -625,8 +680,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="a6df7292ce53d0440835844bf74fee9ae" name="a6df7292ce53d0440835844bf74fee9ae"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6df7292ce53d0440835844bf74fee9ae">&#9670;&#160;</a></span>GetRotboxRecordForLCRegion()</h2>
+<a id="a86ae31e97d3dd57a1ad224d3fbce8dbc" name="a86ae31e97d3dd57a1ad224d3fbce8dbc"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a86ae31e97d3dd57a1ad224d3fbce8dbc">&#9670;&#160;</a></span>GetRotboxRecordForLCRegion()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -637,9 +692,19 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">casacore::TableRecord Region::GetRotboxRecordForLCRegion </td>
           <td>(</td>
-          <td class="paramtype">const casacore::IPosition &amp;&#160;</td>
-          <td class="paramname"><em>shape</em></td><td>)</td>
+          <td class="paramtype"><a class="el" href="structcarta_1_1RegionState.html">RegionState</a> &amp;&#160;</td>
+          <td class="paramname"><em>region_state</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">const casacore::IPosition &amp;&#160;</td>
+          <td class="paramname"><em>shape</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
         </tr>
       </table>
   </td>
@@ -651,12 +716,12 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a6df7292ce53d0440835844bf74fee9ae_cgraph.svg" width="659" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a86ae31e97d3dd57a1ad224d3fbce8dbc_cgraph.svg" width="659" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a6df7292ce53d0440835844bf74fee9ae_icgraph.svg" width="444" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a86ae31e97d3dd57a1ad224d3fbce8dbc_icgraph.svg" width="444" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -744,7 +809,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a3bcb4285b1e57b69ffe405073361b74c_icgraph.svg" width="100%" height="424"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Region_a3bcb4285b1e57b69ffe405073361b74c_icgraph.svg" width="100%" height="376"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -993,8 +1058,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="a13edb9e6b8731c8eca833d71fdfe1918" name="a13edb9e6b8731c8eca833d71fdfe1918"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a13edb9e6b8731c8eca833d71fdfe1918">&#9670;&#160;</a></span>_connected</h2>
+<a id="a39e759df696819238e9772b0c99c4d45" name="a39e759df696819238e9772b0c99c4d45"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a39e759df696819238e9772b0c99c4d45">&#9670;&#160;</a></span>_connected</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1003,7 +1068,7 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">volatile bool carta::Region::_connected = true</td>
+          <td class="memname">std::atomic&lt;bool&gt; carta::Region::_connected = true</td>
         </tr>
       </table>
   </td>
@@ -1092,6 +1157,28 @@ Here is the call graph for this function:</div>
       <table class="memname">
         <tr>
           <td class="memname">bool carta::Region::_lcregion_set</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="aeccd251cb3217be5624a86478f69aef8" name="aeccd251cb3217be5624a86478f69aef8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aeccd251cb3217be5624a86478f69aef8">&#9670;&#160;</a></span>_lcregion_version</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">int carta::Region::_lcregion_version = 0</td>
         </tr>
       </table>
   </td>

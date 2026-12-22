@@ -1,27 +1,25 @@
 <map id="carta::Frame::GetRegionData" name="carta::Frame::GetRegionData">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,145,216,171"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Timer.html#aad2702a80259920b910fb76642f97b88" title=" " alt="" coords="286,5,446,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="123,143,181,94,220,65,263,41,284,32,286,37,265,46,223,70,184,98,127,147"/>
-<area shape="rect" id="Node000003" href="$classcarta_1_1Frame.html#ac7f0c67f2a09b79662fea052e406895b" title=" " alt="" coords="264,55,468,95"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="150,143,289,97,291,102,152,148"/>
-<area shape="rect" id="Node000004" href="$classcarta_1_1Frame.html#a79c789ebc62771151da94673a325a31a" title=" " alt="" coords="265,171,467,196"/>
-<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="216,166,251,169,251,175,216,171"/>
-<area shape="rect" id="Node000006" href="$structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" title="Checks if this Stokes source represents an original image." alt="" coords="813,107,963,147"/>
-<area shape="poly" id="edge12_Node000001_Node000006" title=" " alt="" coords="216,151,799,128,799,133,216,157"/>
-<area shape="rect" id="Node000009" href="$classcarta_1_1Frame.html#afe9bbcad03f6343aba029f48c4e66dc7" title=" " alt="" coords="516,221,739,247"/>
-<area shape="poly" id="edge11_Node000001_Node000009" title=" " alt="" coords="144,168,199,188,265,206,386,223,503,230,502,236,386,228,263,211,198,194,142,173"/>
-<area shape="rect" id="Node000012" href="$structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58" title=" " alt="" coords="287,272,445,297"/>
-<area shape="poly" id="edge13_Node000001_Node000012" title=" " alt="" coords="131,169,189,208,265,250,304,265,302,270,263,255,186,213,128,173"/>
-<area shape="rect" id="Node000005" href="$classcarta_1_1Frame.html#aeff1a00d7f22df6f180888b1d9eaf457" title=" " alt="" coords="531,171,724,196"/>
-<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="467,181,517,181,517,186,467,186"/>
-<area shape="poly" id="edge8_Node000004_Node000009" title=" " alt="" coords="433,194,548,216,547,221,432,199"/>
-<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="687,168,799,144,800,149,688,173"/>
-<area shape="rect" id="Node000008" href="$classcarta_1_1Frame.html#a8075c3310541d8a14cdc9dc8fc37b117" title=" " alt="" coords="811,172,965,197"/>
-<area shape="poly" id="edge7_Node000005_Node000008" title=" " alt="" coords="724,181,797,182,797,187,724,186"/>
-<area shape="rect" id="Node000007" href="$classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" title="Determines if a given polarization type is a computed polarization." alt="" coords="1037,115,1229,140"/>
-<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="963,125,1023,125,1023,130,963,130"/>
-<area shape="rect" id="Node000010" href="$classcarta_1_1Frame.html#a30b016834ce04378ba3d0a34f373db3f" title=" " alt="" coords="787,271,989,296"/>
-<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="696,244,807,265,806,271,695,249"/>
-<area shape="rect" id="Node000011" href="$classcarta_1_1Frame.html#a1eda290558f3e9a6be5d4149c06e1b7b" title=" " alt="" coords="803,221,973,247"/>
-<area shape="poly" id="edge10_Node000009_Node000011" title=" " alt="" coords="739,231,789,231,789,237,739,237"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,107,216,132"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Timer.html#aad2702a80259920b910fb76642f97b88" title=" " alt="" coords="285,5,445,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="136,104,263,48,307,32,308,37,265,52,139,109"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Frame.html#a79c789ebc62771151da94673a325a31a" title=" " alt="" coords="264,107,467,132"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="216,117,250,117,250,122,216,122"/>
+<area shape="rect" id="Node000005" href="$structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" title="Checks if this Stokes source represents an original image." alt="" coords="811,43,962,83"/>
+<area shape="poly" id="edge11_Node000001_Node000005" title=" " alt="" coords="182,104,264,93,410,80,557,71,797,62,798,68,557,76,411,85,264,98,183,109"/>
+<area shape="rect" id="Node000008" href="$classcarta_1_1Frame.html#afe9bbcad03f6343aba029f48c4e66dc7" title=" " alt="" coords="515,157,737,183"/>
+<area shape="poly" id="edge10_Node000001_Node000008" title=" " alt="" coords="180,129,264,142,386,154,501,162,500,167,385,159,264,147,179,135"/>
+<area shape="rect" id="Node000011" href="$structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58" title=" " alt="" coords="286,208,445,233"/>
+<area shape="poly" id="edge12_Node000001_Node000011" title=" " alt="" coords="139,130,265,186,308,201,307,206,263,191,136,134"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Frame.html#aeff1a00d7f22df6f180888b1d9eaf457" title=" " alt="" coords="529,107,723,132"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="467,117,516,117,516,122,467,122"/>
+<area shape="poly" id="edge7_Node000003_Node000008" title=" " alt="" coords="432,130,547,152,546,157,431,135"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="685,104,797,80,799,85,686,109"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1Frame.html#a8075c3310541d8a14cdc9dc8fc37b117" title=" " alt="" coords="809,108,964,133"/>
+<area shape="poly" id="edge6_Node000004_Node000007" title=" " alt="" coords="723,117,796,118,796,123,723,122"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" title="Determines if a given polarization type is a computed polarization." alt="" coords="1036,51,1228,76"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="962,61,1022,61,1022,66,962,66"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1Frame.html#a30b016834ce04378ba3d0a34f373db3f" title=" " alt="" coords="785,207,988,232"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="694,180,806,201,805,207,693,185"/>
+<area shape="rect" id="Node000010" href="$classcarta_1_1Frame.html#a1eda290558f3e9a6be5d4149c06e1b7b" title=" " alt="" coords="802,157,971,183"/>
+<area shape="poly" id="edge9_Node000008_Node000010" title=" " alt="" coords="737,167,788,167,788,173,737,173"/>
 </map>

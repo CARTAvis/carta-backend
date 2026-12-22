@@ -533,9 +533,9 @@ Variables</h2></td></tr>
 <tr class="memitem:a6a8d29864527a0c6c560eae03f3db0e3" id="r_a6a8d29864527a0c6c560eae03f3db0e3"><td class="memItemLeft" align="right" valign="top">static std::unordered_map&lt; CARTA::TextAnnotationPosition, std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a6a8d29864527a0c6c560eae03f3db0e3">text_positions</a></td></tr>
 <tr class="memdesc:a6a8d29864527a0c6c560eae03f3db0e3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Map from <a class="el" href="namespaceCARTA.html">CARTA</a> text position to string.  <br /></td></tr>
 <tr class="separator:a6a8d29864527a0c6c560eae03f3db0e3"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:adf1c12222b7a52a6a925e55048957cf2" id="r_adf1c12222b7a52a6a925e55048957cf2"><td class="memItemLeft" align="right" valign="top">static std::unordered_map&lt; CARTA::RegionType, std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#adf1c12222b7a52a6a925e55048957cf2">region_names</a></td></tr>
-<tr class="memdesc:adf1c12222b7a52a6a925e55048957cf2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Map from <a class="el" href="namespaceCARTA.html">CARTA</a> region type to string, common to all region file types.  <br /></td></tr>
-<tr class="separator:adf1c12222b7a52a6a925e55048957cf2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0d27ac6d5ba94817bfd786185a91f493" id="r_a0d27ac6d5ba94817bfd786185a91f493"><td class="memItemLeft" align="right" valign="top">static const std::unordered_map&lt; CARTA::RegionType, std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a0d27ac6d5ba94817bfd786185a91f493">COMMON_REGION_NAMES</a></td></tr>
+<tr class="memdesc:a0d27ac6d5ba94817bfd786185a91f493"><td class="mdescLeft">&#160;</td><td class="mdescRight">Map from <a class="el" href="namespaceCARTA.html">CARTA</a> region type to string, common to all region file types.  <br /></td></tr>
+<tr class="separator:a0d27ac6d5ba94817bfd786185a91f493"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ab956cf731110ba23b135cca4982ce525" id="r_ab956cf731110ba23b135cca4982ce525"><td class="memItemLeft" align="right" valign="top">const uint16_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ab956cf731110ba23b135cca4982ce525">ICD_VERSION</a> = 30</td></tr>
 <tr class="separator:ab956cf731110ba23b135cca4982ce525"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -3017,6 +3017,33 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="a0d27ac6d5ba94817bfd786185a91f493" name="a0d27ac6d5ba94817bfd786185a91f493"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0d27ac6d5ba94817bfd786185a91f493">&#9670;&#160;</a></span>COMMON_REGION_NAMES</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">const std::unordered_map&lt;CARTA::RegionType, std::string&gt; carta::COMMON_REGION_NAMES</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<b>Initial value:</b><div class="fragment"><div class="line">{{CARTA::RegionType::LINE, <span class="stringliteral">&quot;line&quot;</span>},</div>
+<div class="line">    {CARTA::RegionType::POLYLINE, <span class="stringliteral">&quot;polyline&quot;</span>}, {CARTA::RegionType::ELLIPSE, <span class="stringliteral">&quot;ellipse&quot;</span>}, {CARTA::RegionType::ANNRULER, <span class="stringliteral">&quot;# ruler&quot;</span>},</div>
+<div class="line">    {CARTA::RegionType::ANNCOMPASS, <span class="stringliteral">&quot;# compass&quot;</span>}}</div>
+</div><!-- fragment -->
+<p>Map from <a class="el" href="namespaceCARTA.html">CARTA</a> region type to string, common to all region file types. </p>
+
+</div>
+</div>
 <a id="aa00c6e2a51560be72e87cad1c67f7d2a" name="aa00c6e2a51560be72e87cad1c67f7d2a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#aa00c6e2a51560be72e87cad1c67f7d2a">&#9670;&#160;</a></span>FileTypeString</h2>
 
@@ -3092,33 +3119,6 @@ Here is the caller graph for this function:</div>
         </tr>
       </table>
 </div><div class="memdoc">
-
-</div>
-</div>
-<a id="adf1c12222b7a52a6a925e55048957cf2" name="adf1c12222b7a52a6a925e55048957cf2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#adf1c12222b7a52a6a925e55048957cf2">&#9670;&#160;</a></span>region_names</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">std::unordered_map&lt;CARTA::RegionType, std::string&gt; carta::region_names</td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">static</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-<b>Initial value:</b><div class="fragment"><div class="line">{{CARTA::RegionType::LINE, <span class="stringliteral">&quot;line&quot;</span>},</div>
-<div class="line">    {CARTA::RegionType::POLYLINE, <span class="stringliteral">&quot;polyline&quot;</span>}, {CARTA::RegionType::ELLIPSE, <span class="stringliteral">&quot;ellipse&quot;</span>}, {CARTA::RegionType::ANNRULER, <span class="stringliteral">&quot;# ruler&quot;</span>},</div>
-<div class="line">    {CARTA::RegionType::ANNCOMPASS, <span class="stringliteral">&quot;# compass&quot;</span>}}</div>
-</div><!-- fragment -->
-<p>Map from <a class="el" href="namespaceCARTA.html">CARTA</a> region type to string, common to all region file types. </p>
 
 </div>
 </div>

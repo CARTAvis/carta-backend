@@ -1,0 +1,9 @@
+<map id="carta::RegionHandler::EraseFrame" name="carta::RegionHandler::EraseFrame">
+<area shape="rect" id="Node000001" title=" " alt="" coords="419,37,577,77"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1RegionHandler.html#a5266dcd3a9f0bb01ea1a2ee2feb53ab4" title=" " alt="" coords="212,5,371,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="405,46,370,40,371,35,405,40"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1RegionHandler.html#a63f395d4e7fa9500f951598eaab516c7" title=" " alt="" coords="212,69,371,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="405,74,371,80,370,74,405,69"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1RegionHandler.html#ab51161364a45784bb0f864f517d12a3f" title=" " alt="" coords="5,69,164,109"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="198,92,164,92,164,87,198,87"/>
+</map>

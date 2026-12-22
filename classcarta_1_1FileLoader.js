@@ -48,6 +48,7 @@ var classcarta_1_1FileLoader =
     [ "LoadStats3DHist", "classcarta_1_1FileLoader.html#afdd8cff4d25da29318d5c793c5f0f373", null ],
     [ "LoadStats3DPercent", "classcarta_1_1FileLoader.html#a4fadf35c964777024ad46e991944c2fb", null ],
     [ "OpenFile", "classcarta_1_1FileLoader.html#a5d91045ea868fea755a7be026806cea0", null ],
+    [ "RemoveRegionSpectralData", "classcarta_1_1FileLoader.html#a1a128b09669b055e2515bb64d64be43f", null ],
     [ "SaveFile", "classcarta_1_1FileLoader.html#afe99b54ffe694a795883f0aa5c6be8d8", null ],
     [ "SetAipsBeamSupport", "classcarta_1_1FileLoader.html#a1484443b529db4823f96bbd5e9a33b82", null ],
     [ "SetHistoryBeam", "classcarta_1_1FileLoader.html#a730ecc7c9e25c844d5c6e5c00ca1da5b", null ],

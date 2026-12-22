@@ -96,7 +96,7 @@
 <!-- Node5 -->
 <g id="Node000005" class="node">
 <title>Node5</title>
-<g id="a_Node000005"><a xlink:href="classcarta_1_1Region.html#afeba24c3fc32647d614ed0fe8a2cb63d" target="_top" xlink:title=" ">
+<g id="a_Node000005"><a xlink:href="classcarta_1_1Region.html#af6a920594aa37c4b36eb6a754996bc1c" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="519,-78 379,-78 379,-48 519,-48 519,-78"/>
 <text text-anchor="start" x="387" y="-66" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetControl</text>
 <text text-anchor="middle" x="449" y="-55" font-family="Helvetica,sans-Serif" font-size="10.00">PointsRecord</text>

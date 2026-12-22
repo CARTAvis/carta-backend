@@ -127,9 +127,12 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a038ac814989d2267f21ff2a41ae58d73" id="r_a038ac814989d2267f21ff2a41ae58d73"><td class="memItemLeft" align="right" valign="top">std::vector&lt; int &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a038ac814989d2267f21ff2a41ae58d73">GetConfigFileIds</a> (int file_id)</td></tr>
 <tr class="memdesc:a038ac814989d2267f21ff2a41ae58d73"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get file ids in configurations which match file id.  <br /></td></tr>
 <tr class="separator:a038ac814989d2267f21ff2a41ae58d73"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a321b3705f07785c1c801048934f47595" id="r_a321b3705f07785c1c801048934f47595"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a321b3705f07785c1c801048934f47595">GetRegionHistogramData</a> (int file_id, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame, const <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> &amp;config, <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, CARTA::RegionHistogramData &amp;histogram_data_message)</td></tr>
-<tr class="memdesc:a321b3705f07785c1c801048934f47595"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add cached or calculated histogram to message.  <br /></td></tr>
-<tr class="separator:a321b3705f07785c1c801048934f47595"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a67eae744de38d47aa67c5b6f4389acfd" id="r_a67eae744de38d47aa67c5b6f4389acfd"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a67eae744de38d47aa67c5b6f4389acfd">GetCacheEntry</a> (int file_id, const <a class="el" href="structcarta_1_1StokesSource.html">StokesSource</a> &amp;stokes_source)</td></tr>
+<tr class="memdesc:a67eae744de38d47aa67c5b6f4389acfd"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this, ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the order of these calls; there is no check that the entry is still in the map when results are stored.  <br /></td></tr>
+<tr class="separator:a67eae744de38d47aa67c5b6f4389acfd"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1d4816dfeadee1f7dcd4745d3dffc39b" id="r_a1d4816dfeadee1f7dcd4745d3dffc39b"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a1d4816dfeadee1f7dcd4745d3dffc39b">GetRegionHistogramData</a> (int file_id, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame, const <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> &amp;config, <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, std::shared_ptr&lt; <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt; cache, CARTA::RegionHistogramData &amp;histogram_data_message)</td></tr>
+<tr class="memdesc:a1d4816dfeadee1f7dcd4745d3dffc39b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add cached or calculated histogram to message.  <br /></td></tr>
+<tr class="separator:a1d4816dfeadee1f7dcd4745d3dffc39b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6846f4c9a8481c16f0d036f7da5d9c4d" id="r_a6846f4c9a8481c16f0d036f7da5d9c4d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a6846f4c9a8481c16f0d036f7da5d9c4d">ClearCache</a> ()</td></tr>
 <tr class="memdesc:a6846f4c9a8481c16f0d036f7da5d9c4d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clear cache when region changes.  <br /></td></tr>
 <tr class="separator:a6846f4c9a8481c16f0d036f7da5d9c4d"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -145,9 +148,6 @@ Private Member Functions</h2></td></tr>
 <tr class="memitem:a0dd4f14bfb38b9dcb5d42e081e231cfc" id="r_a0dd4f14bfb38b9dcb5d42e081e231cfc"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a0dd4f14bfb38b9dcb5d42e081e231cfc">GetNumBins</a> (const <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> &amp;config, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame, casacore::ImageRegion &amp;image_region)</td></tr>
 <tr class="memdesc:a0dd4f14bfb38b9dcb5d42e081e231cfc"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get number of bins from config and calculate if not supplied.  <br /></td></tr>
 <tr class="separator:a0dd4f14bfb38b9dcb5d42e081e231cfc"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a7be797944d5fc08f6bd113e3914e75e0" id="r_a7be797944d5fc08f6bd113e3914e75e0"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a7be797944d5fc08f6bd113e3914e75e0">AddCachedHistogram</a> (<a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a> &amp;cache_id, const <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> &amp;config, int num_bins, CARTA::RegionHistogramData &amp;histogram_data_message)</td></tr>
-<tr class="memdesc:a7be797944d5fc08f6bd113e3914e75e0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add <a class="el" href="classcarta_1_1Histogram.html">Histogram</a> from cache if it exists.  <br /></td></tr>
-<tr class="separator:a7be797944d5fc08f6bd113e3914e75e0"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a7e70857b43c04060abf93c7a0d5b9956" id="r_a7e70857b43c04060abf93c7a0d5b9956"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a7e70857b43c04060abf93c7a0d5b9956">AddDefaultHistogram</a> (CARTA::RegionHistogramData &amp;histogram_data)</td></tr>
 <tr class="memdesc:a7e70857b43c04060abf93c7a0d5b9956"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add default histogram to message.  <br /></td></tr>
 <tr class="separator:a7e70857b43c04060abf93c7a0d5b9956"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -160,9 +160,13 @@ Private Attributes</h2></td></tr>
 <tr class="memitem:a9be34ead3c59fba36d0bdf1e07d9ea88" id="r_a9be34ead3c59fba36d0bdf1e07d9ea88"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#a8545648961939c8707e3b43cbc59eaf1">ConfigId</a>, <a class="el" href="structcarta_1_1RegionHistogramConfig.html">RegionHistogramConfig</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a9be34ead3c59fba36d0bdf1e07d9ea88">_configs</a></td></tr>
 <tr class="memdesc:a9be34ead3c59fba36d0bdf1e07d9ea88"><td class="mdescLeft">&#160;</td><td class="mdescRight"><a class="el" href="classcarta_1_1Histogram.html">Histogram</a> configurations stored as vector of <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> structs.  <br /></td></tr>
 <tr class="separator:a9be34ead3c59fba36d0bdf1e07d9ea88"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a906492ef655a6eb5bb4d392f89859fa6" id="r_a906492ef655a6eb5bb4d392f89859fa6"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a906492ef655a6eb5bb4d392f89859fa6">_cache</a></td></tr>
-<tr class="memdesc:a906492ef655a6eb5bb4d392f89859fa6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cache to hold calculated histograms.  <br /></td></tr>
-<tr class="separator:a906492ef655a6eb5bb4d392f89859fa6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac41954f069176c8055a9c063b011fe8b" id="r_ac41954f069176c8055a9c063b011fe8b"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#ac41954f069176c8055a9c063b011fe8b">_config_mutex</a></td></tr>
+<tr class="separator:ac41954f069176c8055a9c063b011fe8b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a9bc578da419000b6cd4881d00557b966" id="r_a9bc578da419000b6cd4881d00557b966"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; <a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, std::shared_ptr&lt; <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a9bc578da419000b6cd4881d00557b966">_cache</a></td></tr>
+<tr class="memdesc:a9bc578da419000b6cd4881d00557b966"><td class="mdescLeft">&#160;</td><td class="mdescRight">Cache to hold calculated histograms. Entries are shared so a thread can finish using one after the cache is cleared.  <br /></td></tr>
+<tr class="separator:a9bc578da419000b6cd4881d00557b966"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0e3be23ccf87e17fbc70499d2f58cdf2" id="r_a0e3be23ccf87e17fbc70499d2f58cdf2"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionHistogram.html#a0e3be23ccf87e17fbc70499d2f58cdf2">_cache_mutex</a></td></tr>
+<tr class="separator:a0e3be23ccf87e17fbc70499d2f58cdf2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <h2 class="groupheader">Constructor &amp; Destructor Documentation</h2>
 <a id="a210903cfcbe4420c57c0cf7e19335c53" name="a210903cfcbe4420c57c0cf7e19335c53"></a>
@@ -242,76 +246,6 @@ Here is the call graph for this function:</div>
 </div>
 </div>
 <h2 class="groupheader">Member Function Documentation</h2>
-<a id="a7be797944d5fc08f6bd113e3914e75e0" name="a7be797944d5fc08f6bd113e3914e75e0"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a7be797944d5fc08f6bd113e3914e75e0">&#9670;&#160;</a></span>AddCachedHistogram()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">bool carta::RegionHistogram::AddCachedHistogram </td>
-          <td>(</td>
-          <td class="paramtype"><a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a> &amp;&#160;</td>
-          <td class="paramname"><em>cache_id</em>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">const <a class="el" href="structcarta_1_1HistogramConfig.html">HistogramConfig</a> &amp;&#160;</td>
-          <td class="paramname"><em>config</em>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">int&#160;</td>
-          <td class="paramname"><em>num_bins</em>, </td>
-        </tr>
-        <tr>
-          <td class="paramkey"></td>
-          <td></td>
-          <td class="paramtype">CARTA::RegionHistogramData &amp;&#160;</td>
-          <td class="paramname"><em>histogram_data_message</em>&#160;</td>
-        </tr>
-        <tr>
-          <td></td>
-          <td>)</td>
-          <td></td><td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">private</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-<p>Add <a class="el" href="classcarta_1_1Histogram.html">Histogram</a> from cache if it exists. </p>
-<dl class="params"><dt>Parameters</dt><dd>
-  <table class="params">
-    <tr><td class="paramdir">[in]</td><td class="paramname">cache_id</td><td>CacheId struct </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">config</td><td><a class="el" href="classcarta_1_1Histogram.html">Histogram</a> configuration </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">num_bins</td><td>Number of histogram bins </td></tr>
-    <tr><td class="paramdir">[in,out]</td><td class="paramname">histogram_data_message</td><td><a class="el" href="classcarta_1_1Region.html">Region</a> histogram data message </td></tr>
-  </table>
-  </dd>
-</dl>
-<dl class="section return"><dt>Returns</dt><dd>Whether cached histogram was added </dd></dl>
-<div class="dynheader">
-Here is the call graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHistogram_a7be797944d5fc08f6bd113e3914e75e0_cgraph.svg" width="407" height="102"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHistogram_a7be797944d5fc08f6bd113e3914e75e0_icgraph.svg" width="432" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
-
-</div>
-</div>
 <a id="a7e70857b43c04060abf93c7a0d5b9956" name="a7e70857b43c04060abf93c7a0d5b9956"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a7e70857b43c04060abf93c7a0d5b9956">&#9670;&#160;</a></span>AddDefaultHistogram()</h2>
 
@@ -470,6 +404,44 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="a67eae744de38d47aa67c5b6f4389acfd" name="a67eae744de38d47aa67c5b6f4389acfd"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a67eae744de38d47aa67c5b6f4389acfd">&#9670;&#160;</a></span>GetCacheEntry()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_ptr&lt; <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt; carta::RegionHistogram::GetCacheEntry </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>file_id</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const <a class="el" href="structcarta_1_1StokesSource.html">StokesSource</a> &amp;&#160;</td>
+          <td class="paramname"><em>stokes_source</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this, ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the order of these calls; there is no check that the entry is still in the map when results are stored. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramname">file_id</td><td>File id for image frame </td></tr>
+    <tr><td class="paramname">stokes_source</td><td>Struct describing stokes and z range </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="section return"><dt>Returns</dt><dd>Cache entry </dd></dl>
+
+</div>
+</div>
 <a id="a038ac814989d2267f21ff2a41ae58d73" name="a038ac814989d2267f21ff2a41ae58d73"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a038ac814989d2267f21ff2a41ae58d73">&#9670;&#160;</a></span>GetConfigFileIds()</h2>
 
@@ -593,8 +565,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="a321b3705f07785c1c801048934f47595" name="a321b3705f07785c1c801048934f47595"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a321b3705f07785c1c801048934f47595">&#9670;&#160;</a></span>GetRegionHistogramData()</h2>
+<a id="a1d4816dfeadee1f7dcd4745d3dffc39b" name="a1d4816dfeadee1f7dcd4745d3dffc39b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1d4816dfeadee1f7dcd4745d3dffc39b">&#9670;&#160;</a></span>GetRegionHistogramData()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -626,6 +598,12 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">std::shared_ptr&lt; <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a> &gt;&#160;</td>
+          <td class="paramname"><em>cache</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
           <td class="paramtype">CARTA::RegionHistogramData &amp;&#160;</td>
           <td class="paramname"><em>histogram_data_message</em>&#160;</td>
         </tr>
@@ -644,6 +622,7 @@ Here is the caller graph for this function:</div>
     <tr><td class="paramdir">[in]</td><td class="paramname">frame</td><td>Image frame </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">config</td><td><a class="el" href="classcarta_1_1Histogram.html">Histogram</a> configuration struct </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">stokes_region</td><td>Struct describing region, stokes, and z range </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">cache</td><td>Cache entry from GetCacheEntry </td></tr>
     <tr><td class="paramdir">[out]</td><td class="paramname">histogram_data_message</td><td><a class="el" href="classcarta_1_1Region.html">Region</a> histogram data message </td></tr>
   </table>
   </dd>
@@ -652,7 +631,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHistogram_a321b3705f07785c1c801048934f47595_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionHistogram_a1d4816dfeadee1f7dcd4745d3dffc39b_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -700,8 +679,8 @@ Here is the caller graph for this function:</div>
 </div>
 </div>
 <h2 class="groupheader">Member Data Documentation</h2>
-<a id="a906492ef655a6eb5bb4d392f89859fa6" name="a906492ef655a6eb5bb4d392f89859fa6"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a906492ef655a6eb5bb4d392f89859fa6">&#9670;&#160;</a></span>_cache</h2>
+<a id="a9bc578da419000b6cd4881d00557b966" name="a9bc578da419000b6cd4881d00557b966"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a9bc578da419000b6cd4881d00557b966">&#9670;&#160;</a></span>_cache</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -710,7 +689,7 @@ Here is the caller graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::unordered_map&lt;<a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, <a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a>&gt; carta::RegionHistogram::_cache</td>
+          <td class="memname">std::unordered_map&lt;<a class="el" href="namespacecarta.html#ac74c2e0f3fd2f93a7d22155beab08db0">CacheId</a>, std::shared_ptr&lt;<a class="el" href="structcarta_1_1HistogramCache.html">HistogramCache</a>&gt; &gt; carta::RegionHistogram::_cache</td>
         </tr>
       </table>
   </td>
@@ -720,7 +699,51 @@ Here is the caller graph for this function:</div>
 </table>
 </div><div class="memdoc">
 
-<p>Cache to hold calculated histograms. </p>
+<p>Cache to hold calculated histograms. Entries are shared so a thread can finish using one after the cache is cleared. </p>
+
+</div>
+</div>
+<a id="a0e3be23ccf87e17fbc70499d2f58cdf2" name="a0e3be23ccf87e17fbc70499d2f58cdf2"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a0e3be23ccf87e17fbc70499d2f58cdf2">&#9670;&#160;</a></span>_cache_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::RegionHistogram::_cache_mutex</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ac41954f069176c8055a9c063b011fe8b" name="ac41954f069176c8055a9c063b011fe8b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac41954f069176c8055a9c063b011fe8b">&#9670;&#160;</a></span>_config_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::RegionHistogram::_config_mutex</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
 
 </div>
 </div>

@@ -106,7 +106,7 @@ $(document).ready(function(){initNavTree('structcarta_1_1StatsCache.html',''); i
 <div class="dynheader">
 Collaboration diagram for carta::StatsCache:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="structcarta_1_1StatsCache__coll__graph.svg" width="222" height="227"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="structcarta_1_1StatsCache__coll__graph.svg" width="464" height="227"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 <center><span class="legend">[<a target="top" href="graph_legend.html">legend</a>]</span></center></div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
@@ -117,11 +117,13 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a378e0bef15ead701d94435b1a083b16b"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a443fda473fa74312112df21de1b446ed" id="r_a443fda473fa74312112df21de1b446ed"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html#a443fda473fa74312112df21de1b446ed">GetStats</a> (std::map&lt; CARTA::StatsType, double &gt; &amp;stats_)</td></tr>
 <tr class="separator:a443fda473fa74312112df21de1b446ed"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a701fb68acf42d0e559457c107e388bb6" id="r_a701fb68acf42d0e559457c107e388bb6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html#a701fb68acf42d0e559457c107e388bb6">ClearStats</a> ()</td></tr>
-<tr class="separator:a701fb68acf42d0e559457c107e388bb6"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
+<tr class="memitem:af5c38884a7721f4ed5665ba81c804cd9" id="r_af5c38884a7721f4ed5665ba81c804cd9"><td class="memItemLeft" align="right" valign="top">std::shared_mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html#af5c38884a7721f4ed5665ba81c804cd9">mutex</a></td></tr>
+<tr class="separator:af5c38884a7721f4ed5665ba81c804cd9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a79c08febd835b79fe38e78c31ce5c61e" id="r_a79c08febd835b79fe38e78c31ce5c61e"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html#a79c08febd835b79fe38e78c31ce5c61e">valid</a> = false</td></tr>
+<tr class="separator:a79c08febd835b79fe38e78c31ce5c61e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a38a05b9815408cf860fde00f6ac741c0" id="r_a38a05b9815408cf860fde00f6ac741c0"><td class="memItemLeft" align="right" valign="top">std::map&lt; CARTA::StatsType, double &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html#a38a05b9815408cf860fde00f6ac741c0">stats</a></td></tr>
 <tr class="separator:a38a05b9815408cf860fde00f6ac741c0"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -178,31 +180,6 @@ Public Attributes</h2></td></tr>
 </div>
 </div>
 <h2 class="groupheader">Member Function Documentation</h2>
-<a id="a701fb68acf42d0e559457c107e388bb6" name="a701fb68acf42d0e559457c107e388bb6"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a701fb68acf42d0e559457c107e388bb6">&#9670;&#160;</a></span>ClearStats()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void carta::StatsCache::ClearStats </td>
-          <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-</div>
-</div>
 <a id="a443fda473fa74312112df21de1b446ed" name="a443fda473fa74312112df21de1b446ed"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a443fda473fa74312112df21de1b446ed">&#9670;&#160;</a></span>GetStats()</h2>
 
@@ -230,6 +207,20 @@ Public Attributes</h2></td></tr>
 </div>
 </div>
 <h2 class="groupheader">Member Data Documentation</h2>
+<a id="af5c38884a7721f4ed5665ba81c804cd9" name="af5c38884a7721f4ed5665ba81c804cd9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#af5c38884a7721f4ed5665ba81c804cd9">&#9670;&#160;</a></span>mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_mutex carta::StatsCache::mutex</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="a38a05b9815408cf860fde00f6ac741c0" name="a38a05b9815408cf860fde00f6ac741c0"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a38a05b9815408cf860fde00f6ac741c0">&#9670;&#160;</a></span>stats</h2>
 
@@ -238,6 +229,20 @@ Public Attributes</h2></td></tr>
       <table class="memname">
         <tr>
           <td class="memname">std::map&lt;CARTA::StatsType, double&gt; carta::StatsCache::stats</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a79c08febd835b79fe38e78c31ce5c61e" name="a79c08febd835b79fe38e78c31ce5c61e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a79c08febd835b79fe38e78c31ce5c61e">&#9670;&#160;</a></span>valid</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool carta::StatsCache::valid = false</td>
         </tr>
       </table>
 </div><div class="memdoc">

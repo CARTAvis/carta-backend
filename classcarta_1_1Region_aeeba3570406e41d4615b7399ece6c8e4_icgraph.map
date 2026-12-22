@@ -1,0 +1,15 @@
+<map id="carta::Region::GetLCRegionMask" name="carta::Region::GetLCRegionMask">
+<area shape="rect" id="Node000001" title=" " alt="" coords="983,35,1217,60"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#a6ec0e6a0c65e9bc6ed3b9213831f053f" title=" " alt="" coords="675,5,935,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="969,37,932,33,933,28,969,32"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1RegionHandler.html#a32e479940a3721ce03fd2fb2076b40d9" title=" " alt="" coords="713,55,896,95"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="969,62,896,69,896,64,969,57"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1RegionHandler.html#adf0a26d068e926212c682fdf15d367fe" title=" " alt="" coords="435,23,610,63"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="699,66,610,56,610,51,700,61"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1RegionHandler.html#a19cfaf756e9c68ca6472cdb369b40198" title=" " alt="" coords="419,87,627,127"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="700,90,627,98,627,93,699,85"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1RegionHandler.html#a1154ddc668a4a9205dfd08ccc00cf4f1" title=" " alt="" coords="212,87,371,127"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="405,110,371,110,371,105,405,105"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1RegionHandler.html#a981ef720799967df543e0b272a17f6cb" title=" " alt="" coords="5,87,164,127"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="198,110,164,110,164,105,198,105"/>
+</map>

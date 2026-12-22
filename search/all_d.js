@@ -9,7 +9,7 @@ var searchData=
   ['makesubimage_6',['MakeSubImage',['../classcarta_1_1PolarizationCalculator.html#a543764de6de30d386feb479601073b71',1,'carta::PolarizationCalculator']]],
   ['maketotalpolarizedintensitynode_7',['MakeTotalPolarizedIntensityNode',['../classcarta_1_1PolarizationCalculator.html#a43f010357e88c2e9676ad43032e88f51',1,'carta::PolarizationCalculator']]],
   ['makeuniquealigneddataptr_8',['MakeUniqueAlignedDataPtr',['../Memory_8h.html#a0f80a5b2752bf3766f2df52e5ba75c7b',1,'Memory.h']]],
-  ['mask_9',['MASK',['../namespacecarta_1_1FileInfo.html#af17bd99f75cc6f5c27fb1f2c2f6294d7a0a9501840acacfc8efe7522f5340000c',1,'carta::FileInfo']]],
+  ['mask_9',['mask',['../namespacecarta_1_1FileInfo.html#af17bd99f75cc6f5c27fb1f2c2f6294d7a0a9501840acacfc8efe7522f5340000c',1,'carta::FileInfo::MASK'],['../structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a37da96b9f210713ab3f8dd5eb851affa',1,'carta::FileInfo::RegionSpectralStats::mask']]],
   ['max_10',['max',['../structcarta_1_1Bounds.html#a37c87124af3607c83b752fe6cf937bce',1,'carta::Bounds']]],
   ['max_5fcompression_5fquality_11',['MAX_COMPRESSION_QUALITY',['../Compression_8h.html#aad704fbc73ddd5c663b9c6cbde373c67',1,'Compression.h']]],
   ['max_5fheader_5fsize_12',['MAX_HEADER_SIZE',['../Table_8h.html#ab4ef65077affc5d61e2b41556d4b8387',1,'Table.h']]],
@@ -39,11 +39,12 @@ var searchData=
   ['mip_36',['Mip',['../classcarta_1_1VectorField.html#a874f03fd4bea2f49c5b1420d254a9dd8',1,'carta::VectorField']]],
   ['miriadloader_37',['miriadloader',['../classcarta_1_1MiriadLoader.html#a2dbf4663937653017f60997586cb0ddb',1,'carta::MiriadLoader::MiriadLoader()'],['../classcarta_1_1MiriadLoader.html',1,'carta::MiriadLoader']]],
   ['miriadloader_2eh_38',['MiriadLoader.h',['../MiriadLoader_8h.html',1,'']]],
-  ['momentgenerator_39',['momentgenerator',['../classcarta_1_1MomentGenerator.html#a98a594d6d0d8cf8a8cc7465041b8a290',1,'carta::MomentGenerator::MomentGenerator()'],['../classcarta_1_1MomentGenerator.html',1,'carta::MomentGenerator']]],
+  ['momentgenerator_39',['momentgenerator',['../classcarta_1_1MomentGenerator.html',1,'carta::MomentGenerator'],['../classcarta_1_1MomentGenerator.html#a98a594d6d0d8cf8a8cc7465041b8a290',1,'carta::MomentGenerator::MomentGenerator()']]],
   ['momentgenerator_2ecc_40',['MomentGenerator.cc',['../MomentGenerator_8cc.html',1,'']]],
   ['momentgenerator_2eh_41',['MomentGenerator.h',['../MomentGenerator_8h.html',1,'']]],
   ['momentprogress_42',['MomentProgress',['../classMessage.html#a895725a06f0df4252af255b13aa87546',1,'Message']]],
   ['momentrequesthandler_43',['MomentRequestHandler',['../classcarta_1_1SessionManager.html#a63b272534747a0375fa3b505b0f5dfec',1,'carta::SessionManager']]],
   ['ms_44',['ms',['../structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58',1,'carta::TimeDelta']]],
-  ['mutex_5f_45',['mutex_',['../classspdlog_1_1sinks_1_1carta__sink.html#aec54abf7200855956bded90932b0f703',1,'spdlog::sinks::carta_sink']]]
+  ['mutex_45',['mutex',['../structcarta_1_1SpectralCache.html#a25de836001ab1460e44d665216d3b1b9',1,'carta::SpectralCache::mutex'],['../structcarta_1_1StatsCache.html#af5c38884a7721f4ed5665ba81c804cd9',1,'carta::StatsCache::mutex'],['../structcarta_1_1FileInfo_1_1RegionSpectralStats.html#a231410250b203aad9fa3e1f1899c43d4',1,'carta::FileInfo::RegionSpectralStats::mutex'],['../structcarta_1_1HistogramCache.html#afa3bc64a2d85644c1a8cd66e4787fb2c',1,'carta::HistogramCache::mutex']]],
+  ['mutex_5f_46',['mutex_',['../classspdlog_1_1sinks_1_1carta__sink.html#aec54abf7200855956bded90932b0f703',1,'spdlog::sinks::carta_sink']]]
 ];

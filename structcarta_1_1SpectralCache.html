@@ -106,7 +106,7 @@ $(document).ready(function(){initNavTree('structcarta_1_1SpectralCache.html','')
 <div class="dynheader">
 Collaboration diagram for carta::SpectralCache:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="structcarta_1_1SpectralCache__coll__graph.svg" width="295" height="315"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="structcarta_1_1SpectralCache__coll__graph.svg" width="538" height="315"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 <center><span class="legend">[<a target="top" href="graph_legend.html">legend</a>]</span></center></div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-methods" name="pub-methods"></a>
@@ -117,11 +117,13 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a180506a54ec841afeba13a464a43aa70"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a24665dc34474fc6a7dc3bff49d5ac95a" id="r_a24665dc34474fc6a7dc3bff49d5ac95a"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1SpectralCache.html#a24665dc34474fc6a7dc3bff49d5ac95a">GetProfile</a> (CARTA::StatsType type_, std::vector&lt; double &gt; &amp;profile_)</td></tr>
 <tr class="separator:a24665dc34474fc6a7dc3bff49d5ac95a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab9fd2bd9c747c4a7e3e22cba501ddbb7" id="r_ab9fd2bd9c747c4a7e3e22cba501ddbb7"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1SpectralCache.html#ab9fd2bd9c747c4a7e3e22cba501ddbb7">ClearProfiles</a> ()</td></tr>
-<tr class="separator:ab9fd2bd9c747c4a7e3e22cba501ddbb7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-attribs" name="pub-attribs"></a>
 Public Attributes</h2></td></tr>
+<tr class="memitem:a25de836001ab1460e44d665216d3b1b9" id="r_a25de836001ab1460e44d665216d3b1b9"><td class="memItemLeft" align="right" valign="top">std::shared_mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1SpectralCache.html#a25de836001ab1460e44d665216d3b1b9">mutex</a></td></tr>
+<tr class="separator:a25de836001ab1460e44d665216d3b1b9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a15b859639582cd4a0b1660b168dbd9ff" id="r_a15b859639582cd4a0b1660b168dbd9ff"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1SpectralCache.html#a15b859639582cd4a0b1660b168dbd9ff">valid</a> = false</td></tr>
+<tr class="separator:a15b859639582cd4a0b1660b168dbd9ff"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:acc19049480a0f7e3f60810b250dd1083" id="r_acc19049480a0f7e3f60810b250dd1083"><td class="memItemLeft" align="right" valign="top">std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1SpectralCache.html#acc19049480a0f7e3f60810b250dd1083">profiles</a></td></tr>
 <tr class="separator:acc19049480a0f7e3f60810b250dd1083"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -178,31 +180,6 @@ Public Attributes</h2></td></tr>
 </div>
 </div>
 <h2 class="groupheader">Member Function Documentation</h2>
-<a id="ab9fd2bd9c747c4a7e3e22cba501ddbb7" name="ab9fd2bd9c747c4a7e3e22cba501ddbb7"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ab9fd2bd9c747c4a7e3e22cba501ddbb7">&#9670;&#160;</a></span>ClearProfiles()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">void carta::SpectralCache::ClearProfiles </td>
-          <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-
-</div>
-</div>
 <a id="a24665dc34474fc6a7dc3bff49d5ac95a" name="a24665dc34474fc6a7dc3bff49d5ac95a"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a24665dc34474fc6a7dc3bff49d5ac95a">&#9670;&#160;</a></span>GetProfile()</h2>
 
@@ -240,6 +217,20 @@ Public Attributes</h2></td></tr>
 </div>
 </div>
 <h2 class="groupheader">Member Data Documentation</h2>
+<a id="a25de836001ab1460e44d665216d3b1b9" name="a25de836001ab1460e44d665216d3b1b9"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a25de836001ab1460e44d665216d3b1b9">&#9670;&#160;</a></span>mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::shared_mutex carta::SpectralCache::mutex</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="acc19049480a0f7e3f60810b250dd1083" name="acc19049480a0f7e3f60810b250dd1083"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#acc19049480a0f7e3f60810b250dd1083">&#9670;&#160;</a></span>profiles</h2>
 
@@ -248,6 +239,20 @@ Public Attributes</h2></td></tr>
       <table class="memname">
         <tr>
           <td class="memname">std::map&lt;CARTA::StatsType, std::vector&lt;double&gt; &gt; carta::SpectralCache::profiles</td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="a15b859639582cd4a0b1660b168dbd9ff" name="a15b859639582cd4a0b1660b168dbd9ff"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a15b859639582cd4a0b1660b168dbd9ff">&#9670;&#160;</a></span>valid</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool carta::SpectralCache::valid = false</td>
         </tr>
       </table>
 </div><div class="memdoc">

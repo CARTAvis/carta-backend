@@ -1,0 +1,26 @@
+<map id="carta::RegionHistogram::GetRegionHistogramData" name="carta::RegionHistogram::GetRegionHistogramData">
+<area shape="rect" id="Node000001" title="Add cached or calculated histogram to message." alt="" coords="5,172,203,212"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1RegionHistogram.html#a7e70857b43c04060abf93c7a0d5b9956" title="Add default histogram to message." alt="" coords="261,5,437,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="123,170,177,119,249,64,278,49,281,53,252,69,181,123,127,174"/>
+<area shape="rect" id="Node000003" href="$Message_8cc.html#aadf644bd365f0198b09a7196f9990511" title=" " alt="" coords="556,10,665,35"/>
+<area shape="poly" id="edge8_Node000001_Node000003" title=" " alt="" coords="138,170,190,142,250,115,317,90,370,75,494,45,541,34,543,39,495,51,372,80,318,95,252,120,192,147,141,174"/>
+<area shape="rect" id="Node000004" href="$namespacecarta.html#a96f7cab56516141317895bada342c0b1" title="Calculate basic stats from a float vector using BasicStatsCalculator." alt="" coords="269,130,428,155"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="202,170,271,155,272,161,203,175"/>
+<area shape="rect" id="Node000007" href="$namespacecarta.html#a3d967873206a1f0ff9062a2ecf29ae6b" title="Calculate a histogram from a float vector using Histogram." alt="" coords="269,179,428,205"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="203,189,255,189,255,195,203,195"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1RegionHistogram.html#ae0832f86a050e66772f4767f0c55deeb" title="Fill message with histogram parameters." alt="" coords="251,229,447,269"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="191,209,250,224,249,229,189,215"/>
+<area shape="rect" id="Node000011" href="$structcarta_1_1HistogramConfig.html#aee3b990962e991922bcf9f3779401bcd" title=" " alt="" coords="263,293,435,333"/>
+<area shape="poly" id="edge11_Node000001_Node000011" title=" " alt="" coords="135,210,188,244,252,279,268,286,266,291,250,284,186,249,132,214"/>
+<area shape="rect" id="Node000012" href="$classcarta_1_1RegionHistogram.html#a0dd4f14bfb38b9dcb5d42e081e231cfc" title="Get number of bins from config and calculate if not supplied." alt="" coords="261,357,437,397"/>
+<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="122,211,174,276,211,312,252,343,263,349,260,354,249,348,208,316,170,279,117,214"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="437,22,543,21,543,26,437,27"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1BasicStatsCalculator.html#a884fc3cea2905271fd40a289efda0321" title=" " alt="" coords="512,60,709,100"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="402,127,513,101,514,106,403,133"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1BasicStatsCalculator.html#a14873f9d84d2abb0fabe85f4b70d0a44" title=" " alt="" coords="512,124,709,164"/>
+<area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="428,140,498,141,498,146,428,146"/>
+<area shape="rect" id="Node000008" href="$structcarta_1_1Bounds.html#a2af56587636d988cdf82b7d2a808dcc7" title=" " alt="" coords="529,189,692,214"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="428,192,516,195,516,201,428,197"/>
+<area shape="rect" id="Node000010" href="$classMessage.html#a730c49c8e93e27faf31796d44748088b" title=" " alt="" coords="495,238,727,263"/>
+<area shape="poly" id="edge10_Node000009_Node000010" title=" " alt="" coords="447,247,481,247,481,253,447,252"/>
+</map>

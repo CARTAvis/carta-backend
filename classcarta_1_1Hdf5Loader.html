@@ -127,6 +127,8 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a3e977a2be894479c4e26a88bbd4d6dfc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a02aa1004502395ca555a03247e88e284" id="r_a02aa1004502395ca555a03247e88e284"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a02aa1004502395ca555a03247e88e284">GetRegionSpectralData</a> (int region_id, const <a class="el" href="structAxisRange.html">AxisRange</a> &amp;spectral_range, int stokes, const casacore::ArrayLattice&lt; casacore::Bool &gt; &amp;mask, const casacore::IPosition &amp;origin, std::mutex &amp;image_mutex, std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;results, float &amp;progress) override</td></tr>
 <tr class="separator:a02aa1004502395ca555a03247e88e284"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a8f8126dbdba3869a5c425f0a054005b8" id="r_a8f8126dbdba3869a5c425f0a054005b8"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a8f8126dbdba3869a5c425f0a054005b8">RemoveRegionSpectralData</a> (int region_id) override</td></tr>
+<tr class="separator:a8f8126dbdba3869a5c425f0a054005b8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a84d40698f366b751b66e5afe679b4a95" id="r_a84d40698f366b751b66e5afe679b4a95"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a84d40698f366b751b66e5afe679b4a95">GetDownsampledRasterData</a> (std::vector&lt; float &gt; &amp;data, int z, int stokes, CARTA::ImageBounds &amp;bounds, int mip, std::mutex &amp;image_mutex) override</td></tr>
 <tr class="separator:a84d40698f366b751b66e5afe679b4a95"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af2e0b172ffce7502373066db92815ced" id="r_af2e0b172ffce7502373066db92815ced"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#af2e0b172ffce7502373066db92815ced">GetChunk</a> (std::vector&lt; float &gt; &amp;data, int &amp;data_width, int &amp;data_height, int min_x, int min_y, int z, int stokes, std::mutex &amp;image_mutex) override</td></tr>
@@ -238,8 +240,10 @@ Private Attributes</h2></td></tr>
 <tr class="separator:a060be76b21ef81e482f1bdf22b7c617e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a13cf07741c8735ee8dde76a9336e16fa" id="r_a13cf07741c8735ee8dde76a9336e16fa"><td class="memItemLeft" align="right" valign="top">std::unordered_map&lt; int, std::unique_ptr&lt; casacore::HDF5Lattice&lt; float &gt; &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a13cf07741c8735ee8dde76a9336e16fa">_mipmaps</a></td></tr>
 <tr class="separator:a13cf07741c8735ee8dde76a9336e16fa"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:af0d4af966110e470ff6e02fbb6c436d9" id="r_af0d4af966110e470ff6e02fbb6c436d9"><td class="memItemLeft" align="right" valign="top">std::map&lt; <a class="el" href="structcarta_1_1FileInfo_1_1RegionStatsId.html">FileInfo::RegionStatsId</a>, <a class="el" href="structcarta_1_1FileInfo_1_1RegionSpectralStats.html">FileInfo::RegionSpectralStats</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#af0d4af966110e470ff6e02fbb6c436d9">_region_stats</a></td></tr>
-<tr class="separator:af0d4af966110e470ff6e02fbb6c436d9"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a2e627265a613677d84e6ab24bbfc2b2a" id="r_a2e627265a613677d84e6ab24bbfc2b2a"><td class="memItemLeft" align="right" valign="top">std::map&lt; <a class="el" href="structcarta_1_1FileInfo_1_1RegionStatsId.html">FileInfo::RegionStatsId</a>, std::shared_ptr&lt; <a class="el" href="structcarta_1_1FileInfo_1_1RegionSpectralStats.html">FileInfo::RegionSpectralStats</a> &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a2e627265a613677d84e6ab24bbfc2b2a">_region_stats</a></td></tr>
+<tr class="separator:a2e627265a613677d84e6ab24bbfc2b2a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aebc6c3a068a51f83740845dcc320082e" id="r_aebc6c3a068a51f83740845dcc320082e"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#aebc6c3a068a51f83740845dcc320082e">_region_stats_mutex</a></td></tr>
+<tr class="separator:aebc6c3a068a51f83740845dcc320082e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a81e7914dd64612029d7cb60eae38b292" id="r_a81e7914dd64612029d7cb60eae38b292"><td class="memItemLeft" align="right" valign="top">H5D_layout_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Hdf5Loader.html#a81e7914dd64612029d7cb60eae38b292">_layout</a></td></tr>
 <tr class="separator:a81e7914dd64612029d7cb60eae38b292"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
@@ -1015,6 +1019,34 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="a8f8126dbdba3869a5c425f0a054005b8" name="a8f8126dbdba3869a5c425f0a054005b8"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8f8126dbdba3869a5c425f0a054005b8">&#9670;&#160;</a></span>RemoveRegionSpectralData()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void carta::Hdf5Loader::RemoveRegionSpectralData </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>region_id</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">override</span><span class="mlabel">virtual</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Reimplemented from <a class="el" href="classcarta_1_1FileLoader.html#a1a128b09669b055e2515bb64d64be43f">carta::FileLoader</a>.</p>
+
+</div>
+</div>
 <a id="a3e977a2be894479c4e26a88bbd4d6dfc" name="a3e977a2be894479c4e26a88bbd4d6dfc"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a3e977a2be894479c4e26a88bbd4d6dfc">&#9670;&#160;</a></span>UseRegionSpectralData()</h2>
 
@@ -1152,8 +1184,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="af0d4af966110e470ff6e02fbb6c436d9" name="af0d4af966110e470ff6e02fbb6c436d9"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#af0d4af966110e470ff6e02fbb6c436d9">&#9670;&#160;</a></span>_region_stats</h2>
+<a id="a2e627265a613677d84e6ab24bbfc2b2a" name="a2e627265a613677d84e6ab24bbfc2b2a"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a2e627265a613677d84e6ab24bbfc2b2a">&#9670;&#160;</a></span>_region_stats</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1162,7 +1194,29 @@ Here is the call graph for this function:</div>
   <td class="mlabels-left">
       <table class="memname">
         <tr>
-          <td class="memname">std::map&lt;<a class="el" href="structcarta_1_1FileInfo_1_1RegionStatsId.html">FileInfo::RegionStatsId</a>, <a class="el" href="structcarta_1_1FileInfo_1_1RegionSpectralStats.html">FileInfo::RegionSpectralStats</a>&gt; carta::Hdf5Loader::_region_stats</td>
+          <td class="memname">std::map&lt;<a class="el" href="structcarta_1_1FileInfo_1_1RegionStatsId.html">FileInfo::RegionStatsId</a>, std::shared_ptr&lt;<a class="el" href="structcarta_1_1FileInfo_1_1RegionSpectralStats.html">FileInfo::RegionSpectralStats</a>&gt; &gt; carta::Hdf5Loader::_region_stats</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">private</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="aebc6c3a068a51f83740845dcc320082e" name="aebc6c3a068a51f83740845dcc320082e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aebc6c3a068a51f83740845dcc320082e">&#9670;&#160;</a></span>_region_stats_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::Hdf5Loader::_region_stats_mutex</td>
         </tr>
       </table>
   </td>

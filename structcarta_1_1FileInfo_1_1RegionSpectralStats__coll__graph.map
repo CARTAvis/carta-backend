@@ -1,17 +1,25 @@
 <map id="carta::FileInfo::RegionSpectralStats" name="carta::FileInfo::RegionSpectralStats">
-<area shape="rect" id="Node000001" title=" " alt="" coords="211,299,428,339"/>
-<area shape="rect" id="Node000002" title=" " alt="" coords="5,189,84,214"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="82,217,208,272,269,296,267,301,206,277,80,222"/>
-<area shape="rect" id="Node000003" title=" " alt="" coords="107,181,318,221"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="242,230,304,297,300,300,238,234"/>
-<area shape="rect" id="Node000004" title=" " alt="" coords="117,93,202,119"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="175,129,204,180,200,182,170,132"/>
-<area shape="rect" id="Node000005" title=" " alt="" coords="226,93,391,119"/>
-<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="289,130,234,183,230,179,285,126"/>
-<area shape="rect" id="Node000006" title=" " alt="" coords="275,5,342,31"/>
-<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="311,45,311,93,306,93,306,45"/>
-<area shape="rect" id="Node000007" title=" " alt="" coords="342,189,393,214"/>
-<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="360,228,330,299,325,297,355,225"/>
-<area shape="rect" id="Node000008" title=" " alt="" coords="429,189,489,214"/>
-<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="456,229,447,253,431,277,413,290,393,301,391,296,410,286,427,273,442,251,451,227"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="796,146,1013,186"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="530,5,609,31"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="623,26,675,39,725,55,773,76,831,110,879,144,876,148,828,114,771,80,724,60,674,45,621,31"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="478,55,661,80"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="642,81,675,89,773,115,852,143,850,148,771,121,674,94,640,86"/>
+<area shape="rect" id="Node000004" href="$structAxisRange.html" title="Represents a range along an axis." alt="" coords="524,104,615,129"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="629,123,796,147,795,153,628,128"/>
+<area shape="rect" id="Node000005" title=" " alt="" coords="249,104,287,129"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="301,114,524,114,524,119,301,119"/>
+<area shape="rect" id="Node000006" title=" " alt="" coords="523,153,615,179"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="629,163,796,163,796,169,629,169"/>
+<area shape="rect" id="Node000007" title=" " alt="" coords="464,203,675,243"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="688,200,795,182,796,187,689,206"/>
+<area shape="rect" id="Node000008" title=" " alt="" coords="225,188,311,213"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="325,202,464,213,464,218,324,208"/>
+<area shape="rect" id="Node000009" title=" " alt="" coords="185,237,351,263"/>
+<area shape="poly" id="edge8_Node000007_Node000009" title=" " alt="" coords="364,239,463,230,464,235,364,244"/>
+<area shape="rect" id="Node000010" title=" " alt="" coords="5,237,72,263"/>
+<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="86,247,185,247,185,253,86,253"/>
+<area shape="rect" id="Node000011" title=" " alt="" coords="544,268,595,293"/>
+<area shape="poly" id="edge10_Node000001_Node000011" title=" " alt="" coords="608,270,674,253,773,218,858,184,860,188,775,223,675,258,609,275"/>
+<area shape="rect" id="Node000012" title=" " alt="" coords="539,317,599,343"/>
+<area shape="poly" id="edge11_Node000001_Node000012" title=" " alt="" coords="612,319,674,303,724,288,771,266,831,225,880,184,883,188,835,229,773,271,726,293,675,309,613,324"/>
 </map>

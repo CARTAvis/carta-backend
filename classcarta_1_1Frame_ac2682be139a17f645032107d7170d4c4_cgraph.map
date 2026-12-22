@@ -1,5 +1,9 @@
 <map id="carta::Frame::CoordinateSystem" name="carta::Frame::CoordinateSystem">
-<area shape="rect" id="Node000001" title=" " alt="" coords="5,5,188,45"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Frame.html#a8075c3310541d8a14cdc9dc8fc37b117" title=" " alt="" coords="236,13,391,38"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="188,23,222,23,222,28,188,28"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,35,188,75"/>
+<area shape="rect" id="Node000002" href="$structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" title="Checks if this Stokes source represents an original image." alt="" coords="238,5,389,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="188,40,224,35,225,40,188,45"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Frame.html#a8075c3310541d8a14cdc9dc8fc37b117" title=" " alt="" coords="236,70,391,95"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="188,64,223,68,222,74,188,69"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" title="Determines if a given polarization type is a computed polarization." alt="" coords="439,13,631,38"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="389,23,425,23,425,28,389,28"/>
 </map>

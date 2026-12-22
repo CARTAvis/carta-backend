@@ -46,7 +46,7 @@
   </g>
 </defs>
 <script type="application/ecmascript">
-var viewWidth = 749;
+var viewWidth = 785;
 var viewHeight = 134;
 var sectionId = 'dynsection-11';
 </script>
@@ -58,8 +58,8 @@ var sectionId = 'dynsection-11';
 <g id="Node000001" class="node">
 <title>Node1</title>
 <g id="a_Node000001"><a xlink:title=" ">
-<polygon fill="#999999" stroke="#666666" points="195,-72.5 0,-72.5 0,-53.5 195,-53.5 195,-72.5"/>
-<text text-anchor="middle" x="97.5" y="-60.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetImageRegionMask</text>
+<polygon fill="#999999" stroke="#666666" points="195,-50.5 0,-50.5 0,-31.5 195,-31.5 195,-50.5"/>
+<text text-anchor="middle" x="97.5" y="-38.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetImageRegionMask</text>
 </a>
 </g>
 </g>
@@ -67,9 +67,9 @@ var sectionId = 'dynsection-11';
 <g id="Node000002" class="node">
 <title>Node2</title>
 <g id="a_Node000002"><a xlink:href="classcarta_1_1Region.html#ad761974201dc977416905a55ed35fb86" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="371,-78 231,-78 231,-48 371,-48 371,-78"/>
-<text text-anchor="start" x="239" y="-66" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetCached</text>
-<text text-anchor="middle" x="301" y="-55" font-family="Helvetica,sans-Serif" font-size="10.00">LCRegion</text>
+<polygon fill="white" stroke="#666666" points="389,-78 249,-78 249,-48 389,-48 389,-78"/>
+<text text-anchor="start" x="257" y="-66" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetCached</text>
+<text text-anchor="middle" x="319" y="-55" font-family="Helvetica,sans-Serif" font-size="10.00">LCRegion</text>
 </a>
 </g>
 </g>
@@ -77,8 +77,26 @@ var sectionId = 'dynsection-11';
 <g id="edge1_Node000001_Node000002" class="edge">
 <title>Node1&#45;&gt;Node2</title>
 <g id="a_edge1_Node000001_Node000002"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M195.12,-63C203.66,-63 212.25,-63 220.63,-63"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="220.73,-66.5 230.73,-63 220.73,-59.5 220.73,-66.5"/>
+<path fill="none" stroke="#63b8ff" d="M193.5,-50.52C208.66,-52.04 224.19,-53.6 238.93,-55.08"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="238.69,-58.57 248.99,-56.08 239.39,-51.6 238.69,-58.57"/>
+</a>
+</g>
+</g>
+<!-- Node8 -->
+<g id="Node000008" class="node">
+<title>Node8</title>
+<g id="a_Node000008"><a xlink:href="classcarta_1_1Region.html#aeeba3570406e41d4615b7399ece6c8e4" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="407,-29.5 231,-29.5 231,-10.5 407,-10.5 407,-29.5"/>
+<text text-anchor="middle" x="319" y="-17.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetLCRegionMask</text>
+</a>
+</g>
+</g>
+<!-- Node1&#45;&gt;Node8 -->
+<g id="edge8_Node000001_Node000008" class="edge">
+<title>Node1&#45;&gt;Node8</title>
+<g id="a_edge8_Node000001_Node000008"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M195.1,-31.76C203.52,-30.95 212.04,-30.14 220.47,-29.33"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="221.07,-32.79 230.7,-28.35 220.41,-25.82 221.07,-32.79"/>
 </a>
 </g>
 </g>
@@ -86,9 +104,9 @@ var sectionId = 'dynsection-11';
 <g id="Node000003" class="node">
 <title>Node3</title>
 <g id="a_Node000003"><a xlink:href="classcarta_1_1Region.html#a126a08a1266b5a323070cbe2fb8d6f7b" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="553,-126 415,-126 415,-96 553,-96 553,-126"/>
-<text text-anchor="start" x="423" y="-114" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetRegion</text>
-<text text-anchor="middle" x="484" y="-103" font-family="Helvetica,sans-Serif" font-size="10.00">Converter</text>
+<polygon fill="white" stroke="#666666" points="589,-126 451,-126 451,-96 589,-96 589,-126"/>
+<text text-anchor="start" x="459" y="-114" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetRegion</text>
+<text text-anchor="middle" x="520" y="-103" font-family="Helvetica,sans-Serif" font-size="10.00">Converter</text>
 </a>
 </g>
 </g>
@@ -96,8 +114,8 @@ var sectionId = 'dynsection-11';
 <g id="edge2_Node000002_Node000003" class="edge">
 <title>Node2&#45;&gt;Node3</title>
 <g id="a_edge2_Node000002_Node000003"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M358.77,-78.06C377.14,-82.93 397.66,-88.37 416.66,-93.41"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="415.87,-96.82 426.43,-96 417.66,-90.05 415.87,-96.82"/>
+<path fill="none" stroke="#63b8ff" d="M382.42,-78.06C402.89,-82.99 425.8,-88.52 446.92,-93.61"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="446.26,-97.06 456.8,-96 447.9,-90.25 446.26,-97.06"/>
 </a>
 </g>
 </g>
@@ -105,9 +123,9 @@ var sectionId = 'dynsection-11';
 <g id="Node000005" class="node">
 <title>Node5</title>
 <g id="a_Node000005"><a xlink:href="classcarta_1_1Region.html#a3bcb4285b1e57b69ffe405073361b74c" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="561,-78 407,-78 407,-48 561,-48 561,-78"/>
-<text text-anchor="start" x="415" y="-66" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::IsInReference</text>
-<text text-anchor="middle" x="484" y="-55" font-family="Helvetica,sans-Serif" font-size="10.00">Image</text>
+<polygon fill="white" stroke="#666666" points="597,-78 443,-78 443,-48 597,-48 597,-78"/>
+<text text-anchor="start" x="451" y="-66" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::IsInReference</text>
+<text text-anchor="middle" x="520" y="-55" font-family="Helvetica,sans-Serif" font-size="10.00">Image</text>
 </a>
 </g>
 </g>
@@ -115,8 +133,8 @@ var sectionId = 'dynsection-11';
 <g id="edge4_Node000002_Node000005" class="edge">
 <title>Node2&#45;&gt;Node5</title>
 <g id="a_edge4_Node000002_Node000005"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M371.2,-63C379.6,-63 388.25,-63 396.85,-63"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="396.9,-66.5 406.9,-63 396.9,-59.5 396.9,-66.5"/>
+<path fill="none" stroke="#63b8ff" d="M389.04,-63C403.18,-63 418.22,-63 432.88,-63"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="432.94,-66.5 442.94,-63 432.94,-59.5 432.94,-66.5"/>
 </a>
 </g>
 </g>
@@ -124,9 +142,9 @@ var sectionId = 'dynsection-11';
 <g id="Node000006" class="node">
 <title>Node6</title>
 <g id="a_Node000006"><a xlink:href="structcarta_1_1StokesSource.html#a7cb4847ee609866b84ce3afa1624bb45" target="_top" xlink:title="Checks if this Stokes source represents an original image.">
-<polygon fill="white" stroke="#666666" points="540.5,-30 427.5,-30 427.5,0 540.5,0 540.5,-30"/>
-<text text-anchor="start" x="435.5" y="-18" font-family="Helvetica,sans-Serif" font-size="10.00">carta::StokesSource</text>
-<text text-anchor="middle" x="484" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">::IsOriginalImage</text>
+<polygon fill="white" stroke="#666666" points="576.5,-30 463.5,-30 463.5,0 576.5,0 576.5,-30"/>
+<text text-anchor="start" x="471.5" y="-18" font-family="Helvetica,sans-Serif" font-size="10.00">carta::StokesSource</text>
+<text text-anchor="middle" x="520" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">::IsOriginalImage</text>
 </a>
 </g>
 </g>
@@ -134,8 +152,8 @@ var sectionId = 'dynsection-11';
 <g id="edge6_Node000002_Node000006" class="edge">
 <title>Node2&#45;&gt;Node6</title>
 <g id="a_edge6_Node000002_Node000006"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M358.77,-47.94C377.4,-43 398.25,-37.47 417.48,-32.38"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="418.59,-35.7 427.36,-29.76 416.8,-28.94 418.59,-35.7"/>
+<path fill="none" stroke="#63b8ff" d="M382.42,-47.94C404.96,-42.51 430.46,-36.36 453.27,-30.85"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="454.31,-34.21 463.21,-28.46 452.66,-27.4 454.31,-34.21"/>
 </a>
 </g>
 </g>
@@ -143,9 +161,9 @@ var sectionId = 'dynsection-11';
 <g id="Node000004" class="node">
 <title>Node4</title>
 <g id="a_Node000004"><a xlink:href="classcarta_1_1Region.html#ab8bbf4338dd204b36962ebeb5483aad1" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="738,-102 600,-102 600,-72 738,-72 738,-102"/>
-<text text-anchor="start" x="608" y="-90" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetRegion</text>
-<text text-anchor="middle" x="669" y="-79" font-family="Helvetica,sans-Serif" font-size="10.00">State</text>
+<polygon fill="white" stroke="#666666" points="774,-102 636,-102 636,-72 774,-72 774,-102"/>
+<text text-anchor="start" x="644" y="-90" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Region::GetRegion</text>
+<text text-anchor="middle" x="705" y="-79" font-family="Helvetica,sans-Serif" font-size="10.00">State</text>
 </a>
 </g>
 </g>
@@ -153,8 +171,8 @@ var sectionId = 'dynsection-11';
 <g id="edge3_Node000003_Node000004" class="edge">
 <title>Node3&#45;&gt;Node4</title>
 <g id="a_edge3_Node000003_Node000004"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M553.14,-102.06C565.05,-100.5 577.53,-98.87 589.68,-97.27"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="590.34,-100.71 599.8,-95.94 589.43,-93.77 590.34,-100.71"/>
+<path fill="none" stroke="#63b8ff" d="M589.14,-102.06C601.05,-100.5 613.53,-98.87 625.68,-97.27"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="626.34,-100.71 635.8,-95.94 625.43,-93.77 626.34,-100.71"/>
 </a>
 </g>
 </g>
@@ -162,8 +180,8 @@ var sectionId = 'dynsection-11';
 <g id="edge5_Node000005_Node000004" class="edge">
 <title>Node5&#45;&gt;Node4</title>
 <g id="a_edge5_Node000005_Node000004"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M561.02,-72.97C570.47,-74.21 580.14,-75.48 589.62,-76.72"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="589.45,-80.23 599.82,-78.06 590.36,-73.29 589.45,-80.23"/>
+<path fill="none" stroke="#63b8ff" d="M597.02,-72.97C606.47,-74.21 616.14,-75.48 625.62,-76.72"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="625.45,-80.23 635.82,-78.06 626.36,-73.29 625.45,-80.23"/>
 </a>
 </g>
 </g>
@@ -171,8 +189,8 @@ var sectionId = 'dynsection-11';
 <g id="Node000007" class="node">
 <title>Node7</title>
 <g id="a_Node000007"><a xlink:href="classcarta_1_1Stokes.html#a8f76c245d9e9a6f0bde70c48fda636a6" target="_top" xlink:title="Determines if a given polarization type is a computed polarization.">
-<polygon fill="white" stroke="#666666" points="741,-24.5 597,-24.5 597,-5.5 741,-5.5 741,-24.5"/>
-<text text-anchor="middle" x="669" y="-12.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::IsComputed</text>
+<polygon fill="white" stroke="#666666" points="777,-24.5 633,-24.5 633,-5.5 777,-5.5 777,-24.5"/>
+<text text-anchor="middle" x="705" y="-12.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Stokes::IsComputed</text>
 </a>
 </g>
 </g>
@@ -180,8 +198,8 @@ var sectionId = 'dynsection-11';
 <g id="edge7_Node000006_Node000007" class="edge">
 <title>Node6&#45;&gt;Node7</title>
 <g id="a_edge7_Node000006_Node000007"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M540.9,-15C555.39,-15 571.28,-15 586.78,-15"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="586.89,-18.5 596.89,-15 586.89,-11.5 586.89,-18.5"/>
+<path fill="none" stroke="#63b8ff" d="M576.9,-15C591.39,-15 607.28,-15 622.78,-15"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="622.89,-18.5 632.89,-15 622.89,-11.5 622.89,-18.5"/>
 </a>
 </g>
 </g>

@@ -188,11 +188,11 @@ var namespacecarta =
     [ "TraceSegment", "namespacecarta.html#af0c260fb7b748c2ba281b5fd160f22cd", null ],
     [ "TrimSpaces", "namespacecarta.html#afc4c4afd1d282ad51a05d830059a55df", null ],
     [ "carta_stats_to_casacore", "namespacecarta.html#a558a4b2833be3a1ee6039f6dcce54971", null ],
+    [ "COMMON_REGION_NAMES", "namespacecarta.html#a0d27ac6d5ba94817bfd786185a91f493", null ],
     [ "FileTypeString", "namespacecarta.html#aa00c6e2a51560be72e87cad1c67f7d2a", null ],
     [ "ICD_VERSION", "namespacecarta.html#ab956cf731110ba23b135cca4982ce525", null ],
     [ "MimeTypes", "namespacecarta.html#a55d0e4a09efee3dc6cb3aa79af60bbbb", null ],
     [ "OBJECT_TYPES", "namespacecarta.html#a894ff549c3828e8eb37d9ade86e176a8", null ],
-    [ "region_names", "namespacecarta.html#adf1c12222b7a52a6a925e55048957cf2", null ],
     [ "SUCCESS_STRING", "namespacecarta.html#a0adeabfb442db034ca83092b1a2ee1e4", null ],
     [ "text_positions", "namespacecarta.html#a6a8d29864527a0c6c560eae03f3db0e3", null ]
 ];

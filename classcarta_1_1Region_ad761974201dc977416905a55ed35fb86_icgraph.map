@@ -1,7 +1,5 @@
 <map id="carta::Region::GetCachedLCRegion" name="carta::Region::GetCachedLCRegion">
-<area shape="rect" id="Node000001" title=" " alt="" coords="313,23,500,63"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#a6ec0e6a0c65e9bc6ed3b9213831f053f" title=" " alt="" coords="5,5,265,31"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="300,36,265,33,266,28,300,31"/>
-<area shape="rect" id="Node000003" href="$classcarta_1_1Region.html#aeba57756538a53c49bde207d14008ac9" title=" " alt="" coords="35,55,235,80"/>
-<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="300,55,236,61,235,56,299,50"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="313,5,500,45"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Region.html#a6ec0e6a0c65e9bc6ed3b9213831f053f" title=" " alt="" coords="5,13,265,38"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="300,28,266,28,266,23,300,23"/>
 </map>
