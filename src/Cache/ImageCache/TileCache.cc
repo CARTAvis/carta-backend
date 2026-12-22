@@ -6,8 +6,6 @@
 
 #include "TileCache.h"
 
-#include <functional>
-
 #include "Util/Image.h"
 
 using namespace carta;
@@ -37,31 +35,21 @@ TileCache::~TileCache() {
 }
 
 TilePtr TileCache::GetTile(Key key) {
-    // Will be loaded or retrieved from cache
-    bool valid(false);
-
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
 
     if (_map.find(key) != _map.end()) {
         // Key is in cache
         Touch(key);
-        valid = true;
-    } else if (key.mip == 1) {
-        // Not in cache; full-resolution tile
-        // Load 2x2 chunk of tiles from image
-        valid = LoadChunk(key);
+        return UnsafePeek(key);
     }
 
-    if (valid) {
+    // Not in cache; full-resolution tile
+    // Load 2x2 chunk of tiles from image. The chunk does not have the tile if the tile is outside the image.
+    if (key.mip == 1 && LoadChunk(key) && _map.find(key) != _map.end()) {
         return UnsafePeek(key);
     }
 
     return nullptr;
-}
-
-void TileCache::PutTile(Key key, TilePtr tile) {
-    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
-    Insert(key, tile);
 }
 
 TilePtr TileCache::UnsafePeek(Key key) {
@@ -114,12 +102,21 @@ bool TileCache::LoadChunk(Key key) {
     int chunk_x_min = (key.x_min / CHUNK_SIZE) * CHUNK_SIZE;
     int chunk_y_min = (key.y_min / CHUNK_SIZE) * CHUNK_SIZE;
 
-    int data_width;
-    int data_height;
+    auto dims = loader->GetDims();
+    int data_width = std::min(CHUNK_SIZE, (int)dims.width - chunk_x_min);
+    int data_height = std::min(CHUNK_SIZE, (int)dims.height - chunk_y_min);
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_x_min, chunk_y_min, key.z_index, key.stokes_index)) {
+    if (key.x_min < 0 || key.y_min < 0 || data_width <= 0 || data_height <= 0) { // chunk is outside the image
         return false;
-    };
+    }
+
+    auto slicer = loader->GetImageSlicer(AxisRange(chunk_x_min, chunk_x_min + data_width - 1),
+        AxisRange(chunk_y_min, chunk_y_min + data_height - 1), AxisRange(key.z_index), key.stokes_index);
+    _chunk.resize(data_width * data_height);
+
+    if (!loader->GetSlice(slicer, _chunk.data())) {
+        return false;
+    }
 
     // split the chunk into four tiles
     // TODO it should be possible to do this much more cleanly with a casacore slice -- but would it be faster?
@@ -135,16 +132,6 @@ bool TileCache::LoadChunk(Key key) {
             tiles.back()->resize(tile_widths.back() * tile_heights.back());
         }
     }
-
-    std::function<void(TileIter, int, TileIter&)> do_nothing = [&](TileIter start, int width, TileIter& destination) {};
-
-    std::function<void(TileIter, int, TileIter&)> do_copy = [&](TileIter start, int width, TileIter& destination) {
-        std::copy(start, start + width, destination);
-        std::advance(destination, width);
-    };
-
-    auto left_copy = do_copy;
-    auto right_copy = (data_width > TILE_SIZE) ? do_copy : do_nothing;
 
     auto pos = _chunk.begin();
     auto row_read_end = pos;
@@ -165,8 +152,10 @@ bool TileCache::LoadChunk(Key key) {
         row_read_end += data_width * row_height;
 
         while (pos < row_read_end) {
-            left_copy(pos, left_width, left);
-            right_copy(pos + TILE_SIZE, right_width, right);
+            left = std::copy(pos, pos + left_width, left);
+            if (right_width > 0) {
+                right = std::copy(pos + TILE_SIZE, pos + TILE_SIZE + right_width, right);
+            }
             std::advance(pos, data_width);
         }
     }
