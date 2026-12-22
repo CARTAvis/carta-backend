@@ -322,8 +322,6 @@ protected:
 
     // Current cursor position
     PointXy _cursor;
-    std::mutex _cursor_mutex; // for _cursor and _cursor_spatial_configs
-    PointXy Cursor();
 
     // Contour settings
     ContourSettings _contour_settings;

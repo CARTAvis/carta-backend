@@ -283,15 +283,9 @@ bool Frame::SetImageChannels(int new_z, const std::set<int> channel_map_z, std::
 }
 
 bool Frame::SetCursor(float x, float y) {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
     bool changed = ((x != _cursor.x) || (y != _cursor.y));
     _cursor = PointXy(x, y);
     return changed;
-}
-
-PointXy Frame::Cursor() {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
-    return _cursor;
 }
 
 // ****************************************************
@@ -970,17 +964,14 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 // Spatial Requirements and Data
 
 void Frame::SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs) {
-    std::lock_guard<std::mutex> guard(_cursor_mutex);
-    _cursor_spatial_configs = configs;
+    _cursor_spatial_configs.clear();
+    for (auto& config : configs) {
+        _cursor_spatial_configs.push_back(config);
+    }
 }
 
 bool Frame::FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages) {
-    std::unique_lock<std::mutex> lock(_cursor_mutex);
-    auto cursor = _cursor;
-    auto configs = _cursor_spatial_configs;
-    lock.unlock();
-
-    return FillSpatialProfileData(cursor, configs, spatial_profile_messages, true);
+    return FillSpatialProfileData(_cursor, _cursor_spatial_configs, spatial_profile_messages, true);
 }
 
 bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
@@ -1163,7 +1154,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_x = tile_index(start); tile_x <= tile_index(end - 1); tile_x += TILE_SIZE) {
                                 // The cursor has moved outside this chunk row
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().y), tile_y)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.y), tile_y)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1189,7 +1180,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                             for (int tile_y = tile_index(start); tile_y <= tile_index(end - 1); tile_y += TILE_SIZE) {
                                 // The cursor has moved outside this chunk column
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(Cursor().x), tile_x)) {
+                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.x), tile_x)) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1337,12 +1328,12 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
 
     std::shared_lock lock(GetActiveTaskMutex());
 
-    PointXy start_cursor = Cursor(); // if cursor changes, cancel profiles
+    PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
 
     Timer t;
 
     for (auto& config : current_configs) {
-        if (!(Cursor() == start_cursor) || !IsConnected()) {
+        if (!(_cursor == start_cursor) || !IsConnected()) {
             // cursor changed or file closed, cancel profiles
             return false;
         }
@@ -1437,7 +1428,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                     }
 
                     // Check for cancel before sending
-                    if (!(Cursor() == start_cursor) || !IsConnected()) { // cursor changed or file closed, cancel all profiles
+                    if (!(_cursor == start_cursor) || !IsConnected()) { // cursor changed or file closed, cancel all profiles
                         return false;
                     }
                     if (!HasSpectralConfig(config)) {

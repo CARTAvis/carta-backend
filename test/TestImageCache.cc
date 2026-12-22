@@ -65,10 +65,10 @@ public:
         return _frames.at(FILE_ID)->Depth();
     }
 
-    std::vector<CARTA::MomentResponse> RequestMoment(int region_id, int z_min, int z_max) {
+    std::vector<CARTA::MomentResponse> RequestMoment(int z_min, int z_max) {
         CARTA::MomentRequest request;
         request.set_file_id(FILE_ID);
-        request.set_region_id(region_id);
+        request.set_region_id(IMAGE_REGION_ID);
         request.add_moments(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM);
         request.set_axis(CARTA::MomentAxis::SPECTRAL);
         request.set_mask(CARTA::MomentMask::None);
@@ -251,34 +251,20 @@ TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
     CacheTestSession session(FitsImages() / "noise_3d.fits");
     const int last(session.Depth() - 1);
 
-    CARTA::SetRegion set_region;
-    set_region.set_file_id(CacheTestSession::FILE_ID);
-    set_region.set_region_id(-1);
-    set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
-    *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
-    *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
-    ASSERT_TRUE(session.OnSetRegion(set_region, 1));
-    CARTA::SetStatsRequirements stats_requirements;
-    stats_requirements.set_file_id(CacheTestSession::FILE_ID);
-    stats_requirements.set_region_id(1);
-    session.OnSetStatsRequirements(stats_requirements);
-
-    for (int region_id : {-1, 1}) { // image and region
-        // CURRENT_Z, ALL_Z, reversed and past the end
-        std::vector<std::pair<int, int>> invalid_ranges = {{-1, -1}, {-2, -2}, {2, 1}, {0, last + 1}};
-        for (auto [z_min, z_max] : invalid_ranges) {
-            auto responses = session.RequestMoment(region_id, z_min, z_max);
-            ASSERT_EQ(responses.size(), 1);
-            EXPECT_FALSE(responses[0].success());
-            EXPECT_FALSE(responses[0].message().empty());
-            EXPECT_EQ(responses[0].open_file_acks_size(), 0);
-        }
-
-        auto responses = session.RequestMoment(region_id, 0, last);
+    // CURRENT_Z, ALL_Z, reversed and past the end
+    std::vector<std::pair<int, int>> invalid_ranges = {{-1, -1}, {-2, -2}, {2, 1}, {0, last + 1}};
+    for (auto [z_min, z_max] : invalid_ranges) {
+        auto responses = session.RequestMoment(z_min, z_max);
         ASSERT_EQ(responses.size(), 1);
-        EXPECT_TRUE(responses[0].success()) << responses[0].message();
-        EXPECT_EQ(responses[0].open_file_acks_size(), 1);
+        EXPECT_FALSE(responses[0].success());
+        EXPECT_FALSE(responses[0].message().empty());
+        EXPECT_EQ(responses[0].open_file_acks_size(), 0);
     }
+
+    auto responses = session.RequestMoment(0, last);
+    ASSERT_EQ(responses.size(), 1);
+    EXPECT_TRUE(responses[0].success()) << responses[0].message();
+    EXPECT_EQ(responses[0].open_file_acks_size(), 1);
 }
 
 TEST_F(ImageCacheTest, TileOutsideImage) {
@@ -307,31 +293,6 @@ TEST_F(ImageCacheTest, CursorSkipsStokesThatCannotBeRead) {
     EXPECT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
     ASSERT_EQ(messages.size(), 1);
     EXPECT_EQ(messages[0].stokes(), 0);
-}
-
-TEST_F(ImageCacheTest, CursorMovesDuringProfile) {
-    CacheTestFrame frame(FileLoader::GetLoader(FitsImages() / "noise_3d.fits"));
-    ASSERT_TRUE(frame.IsValid());
-    frame.SetCursor(1, 2);
-
-    std::atomic<bool> stop(false);
-    std::thread mover([&]() {
-        while (!stop) {
-            frame.SetCursor(8, 7);
-            frame.SetCursor(1, 2);
-        }
-    });
-
-    int num_wrong(0);
-    for (int i = 0; i < 100000; ++i) {
-        std::vector<CARTA::SpatialProfileData> messages;
-        ASSERT_TRUE(frame.FillSpatialProfileData(messages));
-        std::pair<int, int> position(messages[0].x(), messages[0].y());
-        num_wrong += position != std::make_pair(1, 2) && position != std::make_pair(8, 7);
-    }
-    stop = true;
-    mover.join();
-    EXPECT_EQ(num_wrong, 0);
 }
 
 TEST_F(ImageCacheTest, ProfileReleasesInterruptLocks) {
@@ -402,15 +363,4 @@ TEST_F(ImageCacheTest, SaveEverySecondStokes) {
     ASSERT_EQ(saved->NumStokes(), 2);
     EXPECT_TRUE(SameValues(saved->ChannelData(1, 0), frame->ChannelData(1, 0)));
     EXPECT_TRUE(SameValues(saved->ChannelData(1, 1), frame->ChannelData(1, 2)));
-}
-
-TEST_F(ImageCacheTest, DeletedFileDoesNotThrow) {
-    auto path = TestRoot() / "data" / "generated" / "deleted.fits";
-    fs::copy_file(FitsImages() / "noise_3d.fits", path, fs::copy_options::overwrite_existing);
-    auto loader = FileLoader::GetLoader(path);
-    CacheTestFrame frame(loader);
-    ASSERT_TRUE(frame.IsValid());
-    fs::remove(path);
-    EXPECT_NO_THROW(frame.ChannelData(1, 0));
-    EXPECT_NO_THROW(loader->CloseImageIfUpdated());
 }

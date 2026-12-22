@@ -125,13 +125,8 @@ typename FileLoader::ImageRef FileLoader::GetImage(bool check_data_type) {
 
 void FileLoader::UnlockedCloseImageIfUpdated() {
     // Close image if updated when only the loader owns
-    try {
-        if (_image.use_count() == 1 && ImageUpdated()) {
-            _image->tempClose();
-        }
-    } catch (const casacore::AipsError& err) {
-        // The file may have been deleted
-        spdlog::warn("Cannot check whether the image has changed: {}", err.getMesg());
+    if (_image.use_count() == 1 && ImageUpdated()) {
+        _image->tempClose();
     }
 }
 
@@ -375,32 +370,30 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
 
 casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) {
     auto source = stokes_slicer.stokes_source;
-    if (source.IsOriginalImage()) {
-        return stokes_slicer.slicer;
-    }
-
-    // Adjust slicer for image computed from this Stokes source
     auto start = stokes_slicer.slicer.start();
     auto end = stokes_slicer.slicer.end();
 
-    if (_axes.x >= 0) {
-        start(_axes.x) = 0;
-        end(_axes.x) = source.x_range.to - source.x_range.from;
-    }
+    // Adjust slicer for image computed from this Stokes source
+    if (!source.IsOriginalImage()) {
+        if (_axes.x >= 0) {
+            start(_axes.x) = 0;
+            end(_axes.x) = source.x_range.to - source.x_range.from;
+        }
 
-    if (_axes.y >= 0) {
-        start(_axes.y) = 0;
-        end(_axes.y) = source.y_range.to - source.y_range.from;
-    }
+        if (_axes.y >= 0) {
+            start(_axes.y) = 0;
+            end(_axes.y) = source.y_range.to - source.y_range.from;
+        }
 
-    if (_axes.z >= 0) {
-        start(_axes.z) = 0;
-        end(_axes.z) = source.z_range.to - source.z_range.from;
-    }
+        if (_axes.z >= 0) {
+            start(_axes.z) = 0;
+            end(_axes.z) = source.z_range.to - source.z_range.from;
+        }
 
-    if (_axes.stokes >= 0) {
-        start(_axes.stokes) = 0;
-        end(_axes.stokes) = 0;
+        if (_axes.stokes >= 0) {
+            start(_axes.stokes) = 0;
+            end(_axes.stokes) = 0;
+        }
     }
     return casacore::Slicer(start, end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
 }
