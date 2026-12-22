@@ -97,9 +97,14 @@ public:
     bool GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer);
 
     // SubImage
+    // The Unlocked functions are for a caller that has the image lock, such as to keep it until the SubImage is destroyed
     bool GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
     bool GetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
     bool GetSubImage(const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image);
+    bool UnlockedGetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
+    bool UnlockedGetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
+    bool UnlockedGetSubImage(
+        const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image);
 
     // Image Statistics
     // Load image statistics, if they exist, from the file
@@ -114,6 +119,8 @@ public:
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    // Remove what GetRegionSpectralData keeps for a region, or for ALL_REGIONS
+    virtual void RemoveRegionSpectralData(int region_id);
     virtual bool GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip);
     virtual bool GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes);
 
@@ -193,6 +200,9 @@ protected:
     float _stokes_crval;
     float _stokes_crpix;
     int _stokes_cdelt;
+
+    // Return the opened casacore image or computed stokes image; the caller must have the image lock
+    ImageRef UnlockedGetStokesImage(const StokesSource& stokes_source);
 
     // Return the shape of the specified stats dataset
     virtual const casacore::IPosition GetStatsDataShape(FileInfo::Data ds);
