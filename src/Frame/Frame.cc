@@ -264,26 +264,12 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
 
     std::lock_guard<std::mutex> guard(_channel_mutex);
 
-    if (!ZStokesChanged(new_z, new_stokes)) {
-        // Disable the channel map, and load the channel if an earlier load failed
-        if (!_image_cache->SetChannel(new_z, new_stokes)) {
-            message = fmt::format("Cannot load channel {} and Stokes {}", new_z, new_stokes);
-        }
-        return false;
-    }
-
     // Set the index first, so that tasks for the old channel can stop early
-    const ImageChannel previous = _requested_channel;
+    const bool changed = ZStokesChanged(new_z, new_stokes);
     _requested_channel = {new_z, new_stokes};
-    if (!_image_cache->SetChannel(new_z, new_stokes)) {
-        _requested_channel = previous;
-        if (!_image_cache->SetChannel(previous.z, previous.stokes)) {
-            spdlog::error("Cannot load the previous channel {} and Stokes {} again.", previous.z, previous.stokes);
-        }
-        message = fmt::format("Cannot load channel {} and Stokes {}", new_z, new_stokes);
-        return false;
-    }
-    return true;
+    // This also disables the channel map, even if the channel has not changed
+    _image_cache->SetChannel(new_z, new_stokes);
+    return changed;
 }
 
 bool Frame::SetImageChannels(int new_z, const std::set<int> channel_map_z, std::string& message) {
@@ -527,7 +513,7 @@ bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<flo
     }
 
     if (!loaded_data && is_current_z) {
-        // Wait for a channel change in progress, and do not read a channel that is no longer needed or that failed to load
+        // Wait for a channel change in progress, and do not read a channel that is no longer needed
         const auto current = CurrentChannel();
         if (z != current.z || stokes != current.stokes) {
             return false;
