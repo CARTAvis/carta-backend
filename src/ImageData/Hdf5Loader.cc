@@ -485,6 +485,8 @@ bool Hdf5Loader::GetDownsampledRasterData(std::vector<float>& data, int z, int s
         data_ok = true;
     } catch (casacore::AipsError& err) {
         std::cerr << "Could not load MipMap data. AIPS ERROR: " << err.getMesg() << std::endl;
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory to load MipMap data.");
     }
 
     return data_ok;

@@ -6,134 +6,103 @@
 
 #include "TileCacheGroup.h"
 #include "Util/Key.h"
+#include "Util/Stokes.h"
 
 namespace carta {
 
 TileCacheGroup::TileCacheGroup(std::shared_ptr<FileLoader> loader, std::shared_ptr<TilePool> pool)
-    : _starting_capacity(0),
-      _z_index(0),
+    : _z_index(0),
       _stokes_index(0),
-      _main_cache(std::make_shared<TileCache>(loader, pool)),
-      _supplementary_cache(std::make_shared<TileCache>(loader, pool)),
-      _supp_cache_enabled(false),
-      _contours_cache(std::make_shared<ChannelCacheGroup>(loader)),
-      _contours_cache_enabled(false) {
+      _contours_enabled(false),
+      _main_cache(loader, pool),
+      _supplementary_cache(loader, pool),
+      _full_channel_cache(loader) {
     auto dims = loader->GetDims();
 
     int tiles_x = (dims.width - 1) / TILE_SIZE + 1;
     int tiles_y = (dims.height - 1) / TILE_SIZE + 1;
     _starting_capacity = std::min(MAX_TILE_CACHE_CAPACITY, 2 * (tiles_x + tiles_y));
 
-    // Main cache: used for full-resolution raster tiles and spatial profiles of current channel.
-    _main_cache->SetCapacity(_starting_capacity);
-
-    // Channel map cache and contour (full channel) cache are enabled and disabled on demand.
+    _main_cache.SetCapacity(_starting_capacity);
 }
 
-bool TileCacheGroup::Initialise() {
+bool TileCacheGroup::NeedsFullChannel(int stokes_index) {
+    return _contours_enabled || Stokes::IsComputed(stokes_index);
+}
+
+bool TileCacheGroup::SetChannel(int z_index, int stokes_index) {
+    std::unique_lock<std::mutex> lock(_channel_mutex);
+    _z_index = z_index;
+    _stokes_index = stokes_index;
+    lock.unlock();
+
+    _supplementary_cache.Reset();
+
+    if (NeedsFullChannel(stokes_index)) {
+        return _full_channel_cache.SetChannel(z_index, stokes_index);
+    }
+    // Keep a channel that an image histogram read, until the channel changes. Drop the channel map's channel first,
+    // so that HasChannel is about the main cache.
+    _full_channel_cache.DisableChannelMap();
+    if (!_full_channel_cache.HasChannel(z_index, stokes_index)) {
+        _full_channel_cache.Reset();
+    }
     return true;
 }
 
-void TileCacheGroup::Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) {
-    queuing_rw_mutex_scoped channel_write_lock(&_channel_mutex, true);
+bool TileCacheGroup::SetChannelMapChannel(int z_index, int stokes_index) {
+    _supplementary_cache.SetCapacity(_starting_capacity);
 
-    // Nothing to be done for main cache
-
-    queuing_rw_mutex_scoped supp_write_lock(&_supp_cache_mutex, true);
-    if (_supp_cache_enabled) {
-        // disable the cache
-        _supp_cache_enabled = false;
-        // deallocate the cache memory
-        _supplementary_cache->Reset();
+    if (NeedsFullChannel(stokes_index)) {
+        return _full_channel_cache.SetChannelMapChannel(z_index, stokes_index);
     }
-    supp_write_lock.release();
-
-    // we need to update these whether the cache is enabled or not
-    queuing_rw_mutex_scoped contours_write_lock(&_contours_cache_mutex, true);
-    _contours_cache->Invalidate(new_z_index, new_stokes_index, returned_z_index, returned_stokes_index);
-    contours_write_lock.release();
-
-    _z_index = new_z_index;
-    _stokes_index = new_stokes_index;
+    return true;
 }
 
-void TileCacheGroup::InvalidateChannelMap(int new_z_index) {
-    queuing_rw_mutex_scoped supp_write_lock(&_supp_cache_mutex, true);
-    if (!_supp_cache_enabled) {
-        // enable the cache
-        _supp_cache_enabled = true;
-        _supplementary_cache->SetCapacity(_starting_capacity);
-    }
-    supp_write_lock.release();
-
-    queuing_rw_mutex_scoped contours_write_lock(&_contours_cache_mutex, true);
-    _contours_cache->InvalidateChannelMap(new_z_index);
+void TileCacheGroup::DisableChannelMap() {
+    _supplementary_cache.Reset();
+    _full_channel_cache.DisableChannelMap();
 }
 
 void TileCacheGroup::SetContoursEnabled(bool enable) {
-    queuing_rw_mutex_scoped contours_write_lock(&_contours_cache_mutex, true);
-    if (enable && !_contours_cache_enabled) {
-        _contours_cache_enabled = true;
-        // This loads the main contour cache; the supplementary contour cache will be loaded on demand if it is enabled.
-        _contours_cache->Initialise();
-    } else if (!enable && _contours_cache_enabled) {
-        _contours_cache_enabled = false;
+    _contours_enabled = enable;
+    if (!NeedsFullChannel(_stokes_index)) {
+        _full_channel_cache.Reset();
+    } else if (!_full_channel_cache.HasChannel(_z_index, _stokes_index)) {
+        _full_channel_cache.SetChannel(_z_index, _stokes_index);
     }
 }
 
-LockPtr TileCacheGroup::HasChannel(int z_index, int stokes_index) {
-    queuing_rw_mutex_scoped contours_read_lock(&_contours_cache_mutex, false);
-    if (_contours_cache_enabled) {
-        return _contours_cache->HasChannel(z_index, stokes_index);
+void TileCacheGroup::KeepChannel(int z_index, int stokes_index) {
+    if (z_index == _z_index && stokes_index == _stokes_index && !_full_channel_cache.HasChannel(z_index, stokes_index)) {
+        _full_channel_cache.SetChannel(z_index, stokes_index);
     }
-    return nullptr;
 }
 
-LockPtr TileCacheGroup::GetChannel(int z_index, int stokes_index, float*& data) {
-    queuing_rw_mutex_scoped contours_read_lock(&_contours_cache_mutex, false);
-    if (_contours_cache_enabled) {
-        return _contours_cache->GetChannel(z_index, stokes_index, data);
-    }
-    return nullptr;
+bool TileCacheGroup::HasChannel(int z_index, int stokes_index) {
+    return _full_channel_cache.HasChannel(z_index, stokes_index);
+}
+
+SharedAlignedDataPtr<float> TileCacheGroup::GetChannel(int z_index, int stokes_index) {
+    return _full_channel_cache.GetChannel(z_index, stokes_index);
 }
 
 bool TileCacheGroup::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
-    queuing_rw_mutex_scoped contours_read_lock(&_contours_cache_mutex, false);
-    if (_contours_cache_enabled) {
-        return _contours_cache->GetSlice(stokes_slicer, data);
-    }
-    return false;
+    return _full_channel_cache.GetSlice(stokes_slicer, data);
 }
 
 TilePtr TileCacheGroup::GetTile(int z_index, int stokes_index, int mip, int x_min, int y_min) {
-    if (mip != 1) {
+    // Do not load tiles of a channel that is already in memory
+    if (mip != 1 || HasChannel(z_index, stokes_index)) {
         return nullptr;
     }
 
-    // Don't return tiles here if the contour cache is enabled
-    queuing_rw_mutex_scoped contours_read_lock(&_contours_cache_mutex, false);
-    if (_contours_cache_enabled) {
-        return nullptr;
-    }
-    contours_read_lock.release();
+    std::unique_lock<std::mutex> lock(_channel_mutex);
+    bool is_current_channel(z_index == _z_index && stokes_index == _stokes_index);
+    lock.unlock();
 
     auto key = TileKey(x_min, y_min, z_index, stokes_index, mip);
-
-    queuing_rw_mutex_scoped channel_read_lock(&_channel_mutex, false);
-    bool is_current_channel(z_index == _z_index && stokes_index == _stokes_index);
-
-    if (is_current_channel) {
-        return _main_cache->GetTile(key);
-    }
-
-    // channel map cache
-    queuing_rw_mutex_scoped supp_read_lock(&_supp_cache_mutex, false);
-    if (_supp_cache_enabled) {
-        return _supplementary_cache->GetTile(key);
-    }
-    supp_read_lock.release();
-
-    return nullptr;
+    return is_current_channel ? _main_cache.GetTile(key) : _supplementary_cache.GetTile(key);
 }
 
 } // namespace carta

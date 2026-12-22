@@ -7,53 +7,39 @@
 #ifndef CARTA_SRC_CACHE_IMAGECACHE_CHANNELCACHE_H_
 #define CARTA_SRC_CACHE_IMAGECACHE_CHANNELCACHE_H_
 
+#include <mutex>
+
 #include "ImageData/FileLoader.h"
-#include "Util/Concurrency.h"
 #include "Util/Memory.h"
 
 namespace carta {
 
-struct LockWrapper {
-    LockWrapper() {}
-    LockWrapper(queuing_rw_mutex* mutex) : _lock(std::make_unique<queuing_rw_mutex_scoped>(mutex, false)) {}
-    ~LockWrapper() = default;
-    void Unlock();
-
-protected:
-    std::unique_ptr<queuing_rw_mutex_scoped> _lock;
-};
-
-using LockPtr = std::unique_ptr<LockWrapper>;
-
+/** @brief A cache for the data of one channel.
+ *  @details Data is loaded only by `Load`. The getters return nothing if the cache does not have the requested channel, and wait if the
+ * cache is loading. The data that they return stays valid and unchanged when the cache loads another channel or is reset.
+ */
 class ChannelCache {
 public:
-    ChannelCache() : _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
-    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _size(0), _z_index(0), _stokes_index(0), _valid(false) {}
-    ~ChannelCache();
-    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index);
-    void InvalidateZ(int new_z_index);
-    void InvalidateStokes(int new_stokes_index);
+    ChannelCache(std::shared_ptr<FileLoader> loader) : _loader(loader), _z_index(0), _stokes_index(0), _valid(false) {}
+
+    bool Load(int z_index, int stokes_index);
     void Reset();
-    LockPtr HasChannel(int z_index, int stokes_index);
-    LockPtr GetChannel(int z_index, int stokes_index, float*& data);
+
+    bool HasChannel(int z_index, int stokes_index);
+    SharedAlignedDataPtr<float> GetChannel(int z_index, int stokes_index);
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
 protected:
-    bool Load();
+    // For use while the mutex is held
+    bool UnlockedHasChannel(int z_index, int stokes_index) const;
 
-    std::shared_ptr<FileLoader> GetLoader();
     std::weak_ptr<FileLoader> _loader;
-    std::mutex _loader_mutex;
 
-    size_t _size;
+    std::mutex _mutex;
     SharedAlignedDataPtr<float> _image_data;
-    queuing_rw_mutex _data_mutex;
-
     int _z_index;
     int _stokes_index;
     bool _valid;
-
-    friend class ChannelCacheGroup;
 };
 
 } // namespace carta

@@ -344,29 +344,10 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
     casacore::IPosition end(_image_shape);
     end -= 1; // last position, not length
 
-    // Slice x axis
-    if (_axes.x >= 0) {
-        start(_axes.x) = x_range.from;
-        end(_axes.x) = x_range.to;
-    }
-
-    // Slice y axis
-    if (_axes.y >= 0) {
-        start(_axes.y) = y_range.from;
-        end(_axes.y) = y_range.to;
-    }
-
-    // Slice z axis
-    if (_axes.z >= 0) {
-        start(_axes.z) = z_range.from;
-        end(_axes.z) = z_range.to;
-    }
-
-    // Slice stokes axis
-    if (_axes.stokes >= 0) {
-        start(_axes.stokes) = stokes;
-        end(_axes.stokes) = stokes;
-    }
+    SetSlicerAxis(start, end, _axes.x, x_range);
+    SetSlicerAxis(start, end, _axes.y, y_range);
+    SetSlicerAxis(start, end, _axes.z, z_range);
+    SetSlicerAxis(start, end, _axes.stokes, stokes);
 
     // slicer for image data
     casacore::Slicer section(start, end, casacore::Slicer::endIsLast);
@@ -383,25 +364,10 @@ casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) 
     auto start = stokes_slicer.slicer.start();
     auto end = stokes_slicer.slicer.end();
 
-    if (_axes.x >= 0) {
-        start(_axes.x) = 0;
-        end(_axes.x) = source.x_range.to - source.x_range.from;
-    }
-
-    if (_axes.y >= 0) {
-        start(_axes.y) = 0;
-        end(_axes.y) = source.y_range.to - source.y_range.from;
-    }
-
-    if (_axes.z >= 0) {
-        start(_axes.z) = 0;
-        end(_axes.z) = source.z_range.to - source.z_range.from;
-    }
-
-    if (_axes.stokes >= 0) {
-        start(_axes.stokes) = 0;
-        end(_axes.stokes) = 0;
-    }
+    SetSlicerAxis(start, end, _axes.x, AxisRange(0, source.x_range.to - source.x_range.from));
+    SetSlicerAxis(start, end, _axes.y, AxisRange(0, source.y_range.to - source.y_range.from));
+    SetSlicerAxis(start, end, _axes.z, AxisRange(0, source.z_range.to - source.z_range.from));
+    SetSlicerAxis(start, end, _axes.stokes, AxisRange(0));
     return casacore::Slicer(start, end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
 }
 
@@ -425,6 +391,8 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     } catch (const casacore::AipsError& err) {
         // The image may have been closed, and cannot be opened again
         spdlog::error("Error opening image: {}", err.getMesg());
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory to open the image.");
     }
 
     if (!image) {
@@ -507,6 +475,8 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
         }
     } catch (casacore::AipsError& err) {
         spdlog::error("Error loading image data: {}", err.getMesg());
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Not enough memory to load image data.");
     }
 
     // Release the image pointer
