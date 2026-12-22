@@ -111,6 +111,13 @@ public:
     bool GetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
     bool GetSubImage(const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image);
 
+    // Functions for a caller that has the image lock, such as to keep it until the SubImage is destroyed
+    void UnlockedCloseImageIfUpdated();
+    bool UnlockedGetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
+    bool UnlockedGetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
+    bool UnlockedGetSubImage(
+        const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image);
+
     // Image Statistics
     // Load image statistics, if they exist, from the file
     virtual void LoadImageStats(bool load_percentiles = false);
@@ -124,6 +131,8 @@ public:
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    // Remove what GetRegionSpectralData keeps for a region, or for ALL_REGIONS
+    virtual void RemoveRegionSpectralData(int region_id);
     virtual bool GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip);
     virtual bool GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes);
 
@@ -225,7 +234,7 @@ protected:
     virtual void AllocateImage(const std::string& hdu) = 0;
 
     // Functions with no image lock, to be used internally where a lock has already been acquired
-    void UnlockedCloseImageIfUpdated();
+    ImageRef UnlockedGetStokesImage(const StokesSource& stokes_source);
     bool UnlockedImageUpdated();
 };
 
