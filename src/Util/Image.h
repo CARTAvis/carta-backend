@@ -332,9 +332,9 @@ struct DimsInfo {
           num_stokes(1),
           xy_size(1),
           xyz_size(1),
-          x_range({0, 1}),
-          y_range({0, 1}),
-          z_range({0, 1}) {}
+          x_range(0, 1),
+          y_range(0, 1),
+          z_range(0, 1) {}
 
     /**
      * @brief Constructor that initialises dimensions based on given axes and shape.
