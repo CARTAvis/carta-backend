@@ -140,10 +140,12 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
 }
 
 // Adds string attributes to group "0" of an HDF5 image
-static void AddStringAttributes(const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes) {
+static void AddStringAttributes(
+    const fs::path& path, const std::vector<std::pair<std::string, std::string>>& attributes, H5T_cset_t character_set = H5T_CSET_ASCII) {
     for (const auto& [name, value] : attributes) {
         hid_t type = H5Tcopy(H5T_C_S1);
         H5Tset_size(type, value.size() + 1);
+        H5Tset_cset(type, character_set);
         try {
             AddHdf5Attribute(path, name, type, value.c_str());
         } catch (...) {
@@ -314,5 +316,44 @@ TEST_F(Hdf5ImageTest, StringValuesPaddedWithSpaces) {
         ASSERT_TRUE(frame->IsValid()) << name;
         EXPECT_EQ(loader->GetImage()->units().getName(), unit) << name;
         EXPECT_TRUE(allEQ(frame->CoordinateSystem()->worldAxisNames(), axis_names)) << name;
+    }
+}
+
+TEST_F(Hdf5ImageTest, NonAsciiStringKeepsOtherHeaders) {
+    auto source_path = Hdf5Images() / "noise_10px_10px.hdf5";
+    auto ordered_path = TestRoot() / "data" / "generated" / "noise_10px_10px_non_ascii.hdf5";
+    fs::create_directory(ordered_path.parent_path());
+    fs::copy_file(source_path, ordered_path, fs::copy_options::overwrite_existing);
+    auto unordered_path = CopyHdf5ImageToV18Format(source_path, "noise_10px_10px_v18_non_ascii.hdf5");
+
+    for (const auto& path : {ordered_path, unordered_path}) {
+        // Characters of more than one byte, and a line break
+        AddStringAttributes(path, {{"AUTHOR", "Jos\xc3\xa9"}, {"OBJECT", "caf\xc3\xa9"}, {"OBSERVER", "a\nb"}}, H5T_CSET_UTF8);
+        for (const auto& [name, value] : {std::pair{"BMAJ", 0.01}, std::pair{"BMIN", 0.005}, std::pair{"BPA", 10.0}}) {
+            AddHdf5Attribute(path, name, H5T_NATIVE_DOUBLE, &value);
+        }
+        AddStringAttributes(path, {{"TELESCOP", "ALMA"}});
+
+        auto loader = carta::FileLoader::GetLoader(path);
+        std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+        ASSERT_TRUE(frame->IsValid()) << path;
+        auto image = loader->GetImage();
+        EXPECT_TRUE(image->imageInfo().hasBeam()) << path;
+        EXPECT_EQ(image->units().getName(), "Jy/pixel") << path;
+        EXPECT_EQ(image->coordinates().obsInfo().telescope(), "ALMA") << path;
+        EXPECT_EQ(image->coordinates().worldAxisNames()(0), "Right Ascension") << path;
+
+        // The file info still shows the value of the file
+        FileExtInfoLoader ext_info_loader(loader);
+        CARTA::FileInfoExtended file_info;
+        std::string message;
+        ASSERT_TRUE(ext_info_loader.FillFileExtInfo(file_info, path, "0", message)) << message;
+        std::string object;
+        for (const auto& entry : file_info.header_entries()) {
+            if (entry.name() == "OBJECT") {
+                object = entry.value();
+            }
+        }
+        EXPECT_EQ(object, "caf\xc3\xa9") << path;
     }
 }

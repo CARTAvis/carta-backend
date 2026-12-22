@@ -149,6 +149,11 @@ TEST_F(Hdf5AttributesTest, StringAndEmptyAttributes) {
     auto loader = carta::FileLoader::GetLoader(path);
     std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
     EXPECT_TRUE(frame->IsValid());
+    // The micro sign must not be dropped, which would leave a valid unit of another scale
+    EXPECT_EQ(loader->GetImage()->units().getName(), "\"??Jy/beam\"");
+    // casacore adds these units for all images when it does not know the unit of one. Other tests expect them to be unknown.
+    casacore::UnitMap::removeUser("Beam");
+    casacore::UnitMap::removeUser("Pixel");
 }
 
 TEST_F(Hdf5AttributesTest, UnknownAttributeType) {

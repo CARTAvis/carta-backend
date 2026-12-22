@@ -8,6 +8,8 @@
 
 #include "CartaHdf5Image.h"
 
+#include <algorithm>
+
 #include <spdlog/fmt/fmt.h>
 
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
@@ -221,6 +223,8 @@ void CartaHdf5Image::SetUpImage() {
                     }
                 }
                 if (card.size() == 80) {
+                    // FITS allows only printable ASCII. With other characters, casacore loses other cards, such as the beam.
+                    std::replace_if(card.begin(), card.end(), [](char c) { return c < ' ' || c > '~'; }, '?');
                     fits_cards.push_back(card);
                 }
             }
