@@ -44,7 +44,7 @@ struct TilePool : std::enable_shared_from_this<TilePool> {
      *  @param unique_tile a unique pointer to a tile object
      *  @details This function is called from the custom deleter which is attached to tile objects obtained from this pool.
      */
-    void Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept;
+    [[maybe_unused]] void Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept;
 
 private:
     /** @brief The mutex used by functions which modify the stack. */
@@ -64,6 +64,9 @@ private:
          * @details If the pool has been deleted, discarded tiles will also be deleted.
          */
         std::weak_ptr<TilePool> _pool;
+
+        /** @brief Default constructor */
+        TilePtrDeleter() noexcept = default;
 
         /** @brief Constructor used by the pool
          * @param pool a reference to the pool

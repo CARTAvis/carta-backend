@@ -37,7 +37,8 @@ TilePtr TilePool::Pull() {
     return TilePtr(tile.release(), TilePtrDeleter(weak_from_this()));
 }
 
-void TilePool::Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept {
+// TODO: do we still need this attribute?
+[[maybe_unused]] void TilePool::Push(std::unique_ptr<std::vector<float>>& unique_tile) noexcept {
     std::unique_lock<std::mutex> guard(_tile_pool_mutex);
     if ((int)_stack.size() < _capacity) {
         try {

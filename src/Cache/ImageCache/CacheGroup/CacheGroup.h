@@ -13,6 +13,8 @@
 
 namespace carta {
 
+using TilePtr = std::shared_ptr<std::vector<float>>;
+
 /** @brief The image caches of a frame.
  *  @details The functions which change the cached channels must not be called at the same time as each other. The getters can be called at
  * any time, and return nothing if the data is not cached.

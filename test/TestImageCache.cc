@@ -169,25 +169,15 @@ public:
         OnSetStatsRequirements(requirements);
     }
 
-    // Return the messages of one type, and remove all messages
-    template <typename T>
-    std::vector<T> PopMessages(CARTA::EventType type) {
-        std::vector<T> messages;
-        std::pair<std::vector<char>, bool> message;
-        while (_out_msgs.try_pop(message)) {
-            std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == type) {
-                messages.push_back(Message::DecodeMessage<T>(view));
-            }
-        }
-        return messages;
-    }
-
     // Return the channel of each region statistics message, and remove all messages
     std::vector<int> PopStatsChannels() {
         std::vector<int> channels;
-        for (auto& message : PopMessages<CARTA::RegionStatsData>(CARTA::EventType::REGION_STATS_DATA)) {
-            channels.push_back(message.channel());
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::REGION_STATS_DATA) {
+                channels.push_back(Message::DecodeMessage<CARTA::RegionStatsData>(view).channel());
+            }
         }
         return channels;
     }
@@ -196,8 +186,12 @@ public:
     std::set<int> RequestContours() {
         SendContourData(FILE_ID);
         std::set<int> stokes;
-        for (auto& message : PopMessages<CARTA::ContourImageData>(CARTA::EventType::CONTOUR_IMAGE_DATA)) {
-            stokes.insert(message.stokes());
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::CONTOUR_IMAGE_DATA) {
+                stokes.insert(Message::DecodeMessage<CARTA::ContourImageData>(view).stokes());
+            }
         }
         return stokes;
     }
@@ -213,7 +207,15 @@ public:
         request.mutable_spectral_range()->set_max(z_max);
         OnMomentRequest(request, 1);
 
-        return PopMessages<CARTA::MomentResponse>(CARTA::EventType::MOMENT_RESPONSE);
+        std::vector<CARTA::MomentResponse> responses;
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::MOMENT_RESPONSE) {
+                responses.push_back(Message::DecodeMessage<CARTA::MomentResponse>(view));
+            }
+        }
+        return responses;
     }
 };
 

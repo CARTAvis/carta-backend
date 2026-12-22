@@ -21,7 +21,7 @@ bool ChannelCache::Load(int z_index, int stokes_index) {
 
     std::lock_guard<std::mutex> guard(_mutex);
 
-    if (UnlockedHasChannel(z_index, stokes_index)) {
+    if (_valid && z_index == _z_index && stokes_index == _stokes_index) {
         return true;
     }
 
@@ -66,18 +66,14 @@ void ChannelCache::Reset() {
     _valid = false;
 }
 
-bool ChannelCache::UnlockedHasChannel(int z_index, int stokes_index) const {
-    return _valid && z_index == _z_index && stokes_index == _stokes_index;
-}
-
 bool ChannelCache::HasChannel(int z_index, int stokes_index) {
     std::lock_guard<std::mutex> guard(_mutex);
-    return UnlockedHasChannel(z_index, stokes_index);
+    return _valid && z_index == _z_index && stokes_index == _stokes_index;
 }
 
 SharedAlignedDataPtr<float> ChannelCache::GetChannel(int z_index, int stokes_index) {
     std::lock_guard<std::mutex> guard(_mutex);
-    if (UnlockedHasChannel(z_index, stokes_index)) {
+    if (_valid && z_index == _z_index && stokes_index == _stokes_index) {
         return _image_data;
     }
     return nullptr;
@@ -103,11 +99,15 @@ bool ChannelCache::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
 
     auto axes = loader->GetAxes();
 
-    for (int axis : {axes.z, axes.stokes}) {
-        if (axis >= 0) {
-            cache_shape(axis) = 1;
-        }
-        SetSlicerAxis(slicer_start, slicer_end, axis, AxisRange(0));
+    if (axes.z >= 0) {
+        cache_shape(axes.z) = 1;
+        slicer_start(axes.z) = 0;
+        slicer_end(axes.z) = 0;
+    }
+    if (axes.stokes >= 0) {
+        cache_shape(axes.stokes) = 1;
+        slicer_start(axes.stokes) = 0;
+        slicer_end(axes.stokes) = 0;
     }
 
     casacore::Slicer cache_slicer(slicer_start, slicer_end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
