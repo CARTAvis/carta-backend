@@ -500,6 +500,10 @@ bool Frame::GetRasterTileData(
     width = std::ceil((float)req_width / mip);
     height = std::ceil((float)req_height / mip);
 
+    if (req_width <= 0 || req_height <= 0) {
+        return false; // tile is outside the image
+    }
+
     bool loaded_data(0);
 
     if (mip > 1 && !Stokes::IsComputed(stokes)) {
@@ -509,6 +513,14 @@ bool Frame::GetRasterTileData(
         // The tile cache has full-resolution tiles only, and is not used when contours are enabled
         tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
         loaded_data = true;
+    }
+
+    if (!loaded_data && mip == 1 && _loader->UseTileCache() && !_image_cache->HasChannel(z, stokes)) {
+        // Read only this tile, because the full channel may be large
+        auto tile_slicer = GetImageSlicer(
+            AxisRange(bounds.x_min(), bounds.x_max() - 1), AxisRange(bounds.y_min(), bounds.y_max() - 1), AxisRange(z), stokes);
+        tile_data_ptr->resize(tile_slicer.slicer.length().product());
+        return _loader->GetSlice(tile_slicer, tile_data_ptr->data());
     }
 
     // Fall back to using the full image cache.

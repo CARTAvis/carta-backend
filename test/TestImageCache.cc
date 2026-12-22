@@ -12,6 +12,8 @@
 #include <future>
 #include <thread>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/TempImage.h>
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -39,6 +41,49 @@ public:
         std::vector<float> data(_dims.xy_size);
         return _loader->GetChannel(z, stokes, data.data()) ? data : std::vector<float>();
     }
+};
+
+// An image in memory that uses the tile cache. A read fails if a function returns false for its section.
+class TiledTestLoader : public FileLoader {
+public:
+    using CanRead = std::function<bool(const casacore::Slicer&)>;
+
+    TiledTestLoader(int width, int height, CanRead can_read = [](auto&) { return true; }) : FileLoader("tiled", "", false, true) {
+        _image = std::make_shared<Image>(casacore::IPosition(3, width, height, 1), can_read);
+        _image->set(1);
+        _image_shape = _image->shape();
+        _num_dims = _image_shape.size();
+        _has_pixel_mask = false;
+        _coord_sys = std::make_shared<casacore::CoordinateSystem>(_image->coordinates());
+        _data_type = _image->dataType();
+    }
+
+    bool UseTileCache() const override {
+        return true;
+    }
+
+private:
+    class Image : public casacore::TempImage<float> {
+    public:
+        Image(const casacore::IPosition& shape, CanRead can_read)
+            : TempImage<float>(shape, casacore::CoordinateUtil::defaultCoords3D()), _can_read(can_read) {}
+
+        casacore::ImageInterface<float>* cloneII() const override {
+            return new Image(*this);
+        }
+
+        casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+            if (!_can_read(section)) {
+                throw casacore::AipsError("Cannot read data");
+            }
+            return TempImage<float>::doGetSlice(buffer, section);
+        }
+
+    private:
+        CanRead _can_read;
+    };
+
+    void AllocateImage(const std::string& /*hdu*/) override {}
 };
 
 class CacheTestSession : public Session {
@@ -235,6 +280,21 @@ TEST_F(ImageCacheTest, FailedTileReadIsNotCached) {
     EXPECT_TRUE(frame.GetTile(0, 0, good_tile, data));
 }
 
+TEST_F(ImageCacheTest, FailedTileReadDoesNotReadFullChannel) {
+    constexpr int SIZE(1024);
+    std::atomic<int> num_reads(0), max_width(0);
+    CacheTestFrame frame(std::make_shared<TiledTestLoader>(SIZE, SIZE, [&](const casacore::Slicer& section) {
+        ++num_reads;
+        max_width = std::max(max_width.load(), (int)section.length()(0));
+        return section.start()(0) > 0; // the first chunk cannot be read
+    }));
+    ASSERT_TRUE(frame.IsValid());
+    std::vector<float> data;
+    EXPECT_FALSE(frame.GetTile(0, 0, Tile{0, 0, 2}, data));
+    EXPECT_GT(num_reads, 0);
+    EXPECT_LE(max_width, CHUNK_SIZE);
+}
+
 TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
     CacheTestSession session(FitsImages() / "noise_3d.fits");
     const int last(session.Depth() - 1);
@@ -276,6 +336,14 @@ TEST_F(ImageCacheTest, TileOutsideImage) {
     EXPECT_TRUE(frame.GetTile(0, 0, Tile{2, 2, 2}, data));
     for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}}) {
         EXPECT_FALSE(frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
+    }
+
+    // The size is a multiple of the tile size, so the tile would have a width or height of 0
+    CacheTestFrame exact_frame(std::make_shared<TiledTestLoader>(2 * TILE_SIZE, 2 * TILE_SIZE));
+    ASSERT_TRUE(exact_frame.IsValid());
+    EXPECT_TRUE(exact_frame.GetTile(0, 0, Tile{1, 1, 1}, data));
+    for (auto& tile : {Tile{2, 0, 1}, Tile{0, 2, 1}}) {
+        EXPECT_FALSE(exact_frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
     }
 }
 
