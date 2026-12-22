@@ -12,6 +12,7 @@
 #include <casacore/images/Images/ImageInterface.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/LEL/LatticeExprNode.h>
+#include <casacore/measures/Measures/MFrequency.h>
 #include <casacore/scimath/Mathematics/GaussianBeam.h>
 
 /**
@@ -146,5 +147,16 @@ void NormalizeUnit(casacore::String& unit);
  * @return `true` if a GILDAS unit.
  */
 bool IsGildasUnit(const casacore::String& unit);
+
+// Parse FITS SPECSYS names and casacore measure names. HELIOCEN uses BARY, as in FITS loading.
+bool ParseSpectralSystem(const std::string& system, casacore::MFrequency::Types& type);
+
+// Name a frequency system by its FITS SPECSYS name (BARY is BARYCENT), or "Unknown" if it is undefined.
+std::string GetSpectralSystemName(casacore::MFrequency::Types type);
+
+// Set the coordinates of a box subimage of an image, starting at blc, when the image has a tabular spectral axis in
+// a unit other than Hz: casacore::SubImage then scales it by the unit. Returns false, with a warning, if they cannot be set.
+bool FixTabularSpectralSubImage(
+    const casacore::ImageInterface<float>& image, casacore::ImageInterface<float>& sub_image, const casacore::IPosition& blc);
 
 #endif // CARTA_SRC_UTIL_CASACORE_H_

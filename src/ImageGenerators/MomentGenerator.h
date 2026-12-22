@@ -58,7 +58,8 @@ private:
     casacore::String GetMomentSuffix(casacore::Int moment);
     casacore::String GetInputFileName();
     inline void SetMomentTypeMaps();
-    void SetMomentImageLogger(const CARTA::MomentRequest& moment_request, const RegionState& region_state, const std::string& stokes);
+    void SetMomentImageLogger(const CARTA::MomentRequest& moment_request, const casacore::ImageRegion& image_region,
+        const RegionState& region_state, const std::string& stokes);
 
     // Image parameters
     casacore::String _filename;
