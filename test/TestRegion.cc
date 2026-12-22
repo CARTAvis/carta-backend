@@ -389,8 +389,7 @@ static void RequestDataWhileRegionsChange(const fs::path& image_path, bool remov
         pv_request.set_width(3);
         CARTA::PvResponse pv_response;
         carta::GeneratedImage pv_image;
-        region_handler.CalculatePvImage(
-            pv_request, frame, [](float progress) {}, pv_response, pv_image);
+        region_handler.CalculatePvImage(pv_request, frame, [](float progress) {}, pv_response, pv_image);
     };
 
     ASSERT_TRUE(set_regions(4));
