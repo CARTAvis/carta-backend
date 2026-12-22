@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# RegionImportExportUtil.h: functions common to CRTF and DS9 import and export
+// # RegionImportExportUtil.h: functions common to CRTF and DS9 import and export
 
 #ifndef CARTA_SRC_REGION_REGIONIMPORTEXPORT_REGIONIMPORTEXPORTUTIL_H_
 #define CARTA_SRC_REGION_REGIONIMPORTEXPORT_REGIONIMPORTEXPORTUTIL_H_
@@ -23,7 +23,7 @@ static std::unordered_map<CARTA::TextAnnotationPosition, std::string> text_posit
     {CARTA::TextAnnotationPosition::LEFT, "left"}, {CARTA::TextAnnotationPosition::RIGHT, "right"}};
 
 /** @brief Map from CARTA region type to string, common to all region file types. */
-static std::unordered_map<CARTA::RegionType, std::string> region_names{{CARTA::RegionType::LINE, "line"},
+static const std::unordered_map<CARTA::RegionType, std::string> COMMON_REGION_NAMES{{CARTA::RegionType::LINE, "line"},
     {CARTA::RegionType::POLYLINE, "polyline"}, {CARTA::RegionType::ELLIPSE, "ellipse"}, {CARTA::RegionType::ANNRULER, "# ruler"},
     {CARTA::RegionType::ANNCOMPASS, "# compass"}};
 

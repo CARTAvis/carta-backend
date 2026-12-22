@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# Region.h: class for managing 2D region parameters in reference image
+// # Region.h: class for managing 2D region parameters in reference image
 
 #ifndef CARTA_SRC_REGION_REGION_H_
 #define CARTA_SRC_REGION_REGION_H_
@@ -77,6 +77,7 @@ public:
     std::shared_ptr<casacore::LCRegion> GetLCRegion(int file_id, std::shared_ptr<casacore::CoordinateSystem> image_csys,
         const casacore::IPosition& image_shape, const StokesSource& stokes_source = StokesSource(), bool report_error = true);
     casacore::ArrayLattice<casacore::Bool> GetImageRegionMask(int file_id);
+    static casacore::ArrayLattice<casacore::Bool> GetLCRegionMask(const std::shared_ptr<casacore::LCRegion>& lcregion);
 
     // Record for region applied to image, for export.  Not for converting to LCRegion for analytics.
     casacore::TableRecord GetImageRegionRecord(
@@ -88,13 +89,13 @@ private:
     bool PointsFinite(const std::vector<CARTA::Point>& points);
 
     // Cached LCRegion
-    void ResetRegionCache();
+    void ResetRegionCache(); // caller must hold _lcregion_mutex and _region_converter_mutex
     std::shared_ptr<casacore::LCRegion> GetCachedLCRegion(int file_id, const StokesSource& stokes_source);
 
     // Record in pixel coordinates from control points, for reference image
-    casacore::TableRecord GetControlPointsRecord(const casacore::IPosition& shape);
-    casacore::TableRecord GetRotboxRecordForLCRegion(const casacore::IPosition& shape);
-    void CompleteRegionRecord(casacore::TableRecord& record, const casacore::IPosition& image_shape);
+    casacore::TableRecord GetControlPointsRecord(RegionState& region_state, const casacore::IPosition& shape);
+    casacore::TableRecord GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& shape);
+    void CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape);
 
     // Coordinate system of reference image
     std::shared_ptr<casacore::CoordinateSystem> _coord_sys;
@@ -109,11 +110,12 @@ private:
 
     // Region applied to reference image
     std::shared_ptr<casacore::LCRegion> _lcregion;
-    std::mutex _lcregion_mutex;
-    bool _lcregion_set; // may be nullptr if outside image
+    std::mutex _lcregion_mutex; // protects _lcregion, _lcregion_set and _lcregion_version
+    bool _lcregion_set;         // may be nullptr if outside image
+    int _lcregion_version = 0;  // incremented when region changes
 
     // Converter to handle region applied to matched image
-    // Access only through GetRegionConverter() and ResetRegionCache(), which hold _region_converter_mutex
+    // Access only through GetRegionConverter() and ResetRegionCache(), with _region_converter_mutex held
     // shared_ptr so a caller keeps its converter alive if the cache is reset during a conversion
     std::shared_ptr<RegionConverter> _region_converter;
     std::mutex _region_converter_mutex;
@@ -122,7 +124,7 @@ private:
     // Communication:
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 };
 
 } // namespace carta

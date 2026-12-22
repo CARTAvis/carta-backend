@@ -22,11 +22,13 @@ RegionStatistics::RegionStatistics(int region_id, int file_id, const std::vector
 
 void RegionStatistics::SetConfigurations(int file_id, const std::vector<CARTA::SetStatsRequirements_StatsConfig>& configs) {
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     _configs[config_id].configs = configs;
 }
 
 bool RegionStatistics::GetConfigurations(int file_id, std::vector<CARTA::SetStatsRequirements_StatsConfig>& configs) {
     ConfigId config_id(file_id, _region_id);
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     if (_configs.find(config_id) != _configs.end()) {
         configs = _configs.at(config_id).configs;
         return true;
@@ -36,6 +38,7 @@ bool RegionStatistics::GetConfigurations(int file_id, std::vector<CARTA::SetStat
 
 std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
     std::vector<int> file_ids;
+    std::lock_guard<std::mutex> config_lock(_config_mutex);
     for (const auto& [config_id, _] : _configs) {
         if ((file_id == ALL_FILES) || (config_id.file_id == file_id)) {
             file_ids.push_back(config_id.file_id);
@@ -44,8 +47,18 @@ std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
     return file_ids;
 }
 
+std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source) {
+    CacheId cache_id(file_id, _region_id, stokes_source.stokes, stokes_source.z_range.from);
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    auto& cache_entry = _cache[cache_id];
+    if (!cache_entry) {
+        cache_entry = std::make_shared<StatsCache>();
+    }
+    return cache_entry;
+}
+
 bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-    StokesRegion& stokes_region, CARTA::RegionStatsData& stats_data_message, const std::function<bool()>& is_region_unchanged,
+    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message,
     const std::function<bool()>& is_cancelled) {
     bool success(false);
     int z(stokes_region.stokes_source.z_range.from);
@@ -58,20 +71,30 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         required_stats.push_back(config.stats_types(i));
     }
 
-    // Check cache
-    CacheId cache_id = CacheId(file_id, _region_id, stokes_index, z);
+    // Get the cached stats; an entry may have only some of the required ones
     std::map<CARTA::StatsType, double> stats_results;
-    std::unique_lock<std::mutex> cache_lock(_cache_mutex);
-    auto cached = _cache.find(cache_id);
-    bool has_cached_stats = (cached != _cache.end()) && cached->second.GetStats(stats_results);
-    cache_lock.unlock();
-    if (has_cached_stats) {
-        bool all_stats_cached = std::all_of(required_stats.begin(), required_stats.end(),
-            [&stats_results](CARTA::StatsType type) { return stats_results.find(type) != stats_results.end(); });
-        if (all_stats_cached) {
+    auto get_cached_stats = [&] {
+        return cache->valid && cache->GetStats(stats_results) &&
+               std::all_of(required_stats.begin(), required_stats.end(),
+                   [&stats_results](CARTA::StatsType type) { return stats_results.count(type) > 0; });
+    };
+
+    // Use cached stats if complete (shared lock allows concurrent readers)
+    {
+        std::shared_lock read_lock(cache->mutex);
+        if (get_cached_stats()) {
             FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
             return true;
         }
+    } // release read lock before requesting write lock
+
+    // Hold write lock for the whole calculation, so other threads wait for the result instead of reading partial data
+    std::unique_lock write_lock(cache->mutex);
+
+    // Check again: another thread may have calculated them while this one waited
+    if (get_cached_stats()) {
+        FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
+        return true;
     }
 
     if (!stokes_region.image_region.isLCRegion()) {
@@ -88,7 +111,7 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         return true;
     }
 
-    // Calculate stats
+    // Calculate missing stats
     bool per_z(false);
     std::map<CARTA::StatsType, std::vector<double>> stats_map;
     std::vector<CARTA::StatsType> missing_stats;
@@ -103,12 +126,9 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         // add values to message
         FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
 
-        // Cache results unless the region changed during the calculation. ClearCache() runs after the region changes and takes the
-        // same lock, so a result for the old region is either not written or cleared afterwards.
-        std::lock_guard<std::mutex> guard(_cache_mutex);
-        if (is_region_unchanged()) {
-            _cache[cache_id] = StatsCache(stats_results);
-        }
+        // cache results; on failure or cancel the entry is not changed and the next thread recalculates
+        cache->stats = stats_results;
+        cache->valid = true;
         return true;
     }
 
@@ -116,13 +136,13 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
 }
 
 void RegionStatistics::ClearCache() {
-    std::lock_guard<std::mutex> guard(_cache_mutex);
-    for (auto& cache : _cache) {
-        cache.second.ClearStats();
-    }
+    // Only removes entries from the map: a thread still using an entry keeps it alive, and is not told that the region changed
+    std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    _cache.clear();
 }
 
 void RegionStatistics::ClearFileConfigsCache(int file_id) {
+    std::scoped_lock lock(_config_mutex, _cache_mutex);
     for (auto it = _configs.begin(); it != _configs.end();) {
         if ((*it).first.file_id == file_id) {
             it = _configs.erase(it);
@@ -131,7 +151,6 @@ void RegionStatistics::ClearFileConfigsCache(int file_id) {
         }
     }
 
-    std::lock_guard<std::mutex> guard(_cache_mutex);
     for (auto it = _cache.begin(); it != _cache.end();) {
         if ((*it).first.file_id == file_id) {
             it = _cache.erase(it);
