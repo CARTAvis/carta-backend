@@ -220,6 +220,7 @@ public:
     bool GetLoaderPointSpectralData(std::vector<float>& profile, int stokes, CARTA::Point& point);
     bool GetLoaderSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
         const casacore::IPosition& origin, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    void RemoveLoaderSpectralData(int region_id);
 
     // Moments calculation
     bool CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
@@ -301,7 +302,7 @@ protected:
     std::string _open_image_error;
 
     // Trigger job cancellation when false
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;
