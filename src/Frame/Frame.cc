@@ -34,10 +34,10 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
     : _session_id(session_id),
       _valid(true),
       _loader(loader),
-      _tile_cache(0, loader),
+      _tile_cache(std::make_shared<TileCache>(0, loader)),
+      _channel_cache(std::make_shared<ChannelCache>(loader)),
       _z_index(0),
       _stokes_index(0),
-      _image_cache_valid(false),
       _tile_pool(std::make_shared<TilePool>()),
       _use_tile_cache(false),
       _moment_generator(nullptr),
@@ -77,7 +77,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
     _use_tile_cache = _loader->UseTileCache();
 
     // load full single-channel image cache for loaders that don't use the tile cache and mipmaps
-    if (!(_use_tile_cache && _loader->HasMip(2)) && !FillImageCache()) {
+    if (!(_use_tile_cache && _loader->HasMip(2)) && !_channel_cache->Load()) {
         _open_image_error = fmt::format("Cannot load image data. Check log.");
         _valid = false;
         return;
@@ -91,7 +91,7 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
         int tiles_x = (_dims.width - 1) / TILE_SIZE + 1;
         int tiles_y = (_dims.height - 1) / TILE_SIZE + 1;
         int tile_cache_capacity = std::min(MAX_TILE_CACHE_CAPACITY, 2 * (tiles_x + tiles_y));
-        _tile_cache.Reset(_z_index, _stokes_index, tile_cache_capacity);
+        _tile_cache->Reset(_z_index, _stokes_index, tile_cache_capacity);
     }
 
     try {
@@ -258,21 +258,21 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
             bool z_ok(CheckZ(new_z));
             bool stokes_ok(CheckStokes(new_stokes));
             if (z_ok && stokes_ok) {
-                // invalidate the image cache
-                InvalidateImageCache();
+                // Atomically invalidate the channel cache and set the new Z and Stokes indices both in the frame and in the cache
+                _channel_cache->Invalidate(new_z, new_stokes, _z_index, _stokes_index);
 
-                _z_index = new_z;
-                _stokes_index = new_stokes;
-
+                // TODO: unified interface to group HDF5 / not-HDF5 caches
+                // TODO: prototype using additional tile cache for downsampled computed stokes
                 if (!(_use_tile_cache && _loader->HasMip(2)) || Stokes::IsComputed(_stokes_index)) {
                     // Reload the full channel cache for loaders which use it
-                    FillImageCache();
+                    // TODO stop using the cache if Stokes is not computed?
+                    _channel_cache->Load();
                 } else {
                     // Don't reload the full channel cache here because we may not need it
 
                     if (_use_tile_cache) {
                         // invalidate / clear the full resolution tile cache
-                        _tile_cache.Reset(_z_index, _stokes_index);
+                        _tile_cache->Reset(_z_index, _stokes_index);
                     }
                 }
 
@@ -291,58 +291,58 @@ bool Frame::SetCursor(float x, float y) {
     return changed;
 }
 
-bool Frame::FillImageCache() {
-    // get image data for z, stokes
-    bool write_lock(true);
-    queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-
-    // Exit early *after* acquiring lock if the cache has already been loaded by another thread
-    if (_image_cache_valid) {
-        return true;
-    }
-
-    Timer t;
-
-    if (_image_cache == nullptr) {
-        // allocate memory for full image cache
-        _image_cache_size = _dims.width * _dims.height;
-        _image_cache = MakeSharedAlignedDataPtr<float>(_image_cache_size);
-    }
-
-    StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(_z_index), _stokes_index);
-
-    if (!GetSlicerData(stokes_slicer, _image_cache.get())) {
-        spdlog::error("Session {}: {}", _session_id, "Loading image cache failed.");
-        return false;
-    }
-
-    auto dt = t.Elapsed();
-    spdlog::performance("Load {}x{} image Z {} pol. {} to cache in {:.3f} ms at {:.3f} MPix/s", _dims.width, _dims.height, _z_index,
-        _stokes_index, dt.ms(), (float)(_dims.width * _dims.height) / dt.us());
-
-    _image_cache_valid = true;
-    return true;
-}
-
-void Frame::InvalidateImageCache() {
-    bool write_lock(true);
-    queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-    _image_cache_valid = false;
-}
-
-void Frame::GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes) {
-    // fill slice for given z and stokes
-    StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
-    z_slice.resize(stokes_slicer.slicer.length().product());
-    GetSlicerData(stokes_slicer, z_slice.data());
-}
-
 // ****************************************************
 // Raster Data
 
+std::unique_ptr<DataWrapper> Frame::GetChannel(int z_index, int stokes_index) {
+    float* data;
+    auto cache_lock = _channel_cache->GetChannel(z_index, stokes_index, data);
+    if (cache_lock) {
+        return std::make_unique<CachePointerWrapper>(data, std::move(cache_lock));
+    }
+
+    std::vector<float> data_vector(_dims.xy_size);
+    if (_loader->GetChannel(z_index, stokes_index, data_vector.data())) {
+        return std::make_unique<VectorWrapper>(std::move(data_vector));
+    }
+
+    return nullptr;
+}
+
+std::unique_ptr<DataWrapper> Frame::GetSlice(const StokesSlicer& stokes_slicer) {
+    float* data;
+    auto cache_lock = _channel_cache->GetSlice(stokes_slicer, data);
+    if (cache_lock) {
+        return std::make_unique<CachePointerWrapper>(data, std::move(cache_lock));
+    }
+
+    std::vector<float> data_vector(stokes_slicer.slicer.length().product());
+    if (_loader->GetSlice(stokes_slicer, data_vector.data())) {
+        return std::make_unique<VectorWrapper>(std::move(data_vector));
+    }
+
+    return nullptr;
+}
+
+bool Frame::CopySlice(const StokesSlicer& stokes_slicer, std::vector<float>& data_vector) {
+    size_t size = stokes_slicer.slicer.length().product();
+    data_vector.resize(size);
+
+    float* data;
+    auto cache_lock = _channel_cache->GetSlice(stokes_slicer, data);
+    if (cache_lock) {
+        // Copy slice from cached data
+        ParallelCopy(data, data_vector.data(), size);
+        return true;
+    }
+
+    // Read slice directly into vector in loader
+    return _loader->GetSlice(stokes_slicer, data_vector.data());
+}
+
 bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter) {
     // apply bounds and downsample image cache
-    if (!_valid || (z == _z_index && !_image_cache_valid)) {
+    if (!_valid) {
         return false;
     }
 
@@ -370,27 +370,19 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
     int num_image_columns = _dims.width;
     int num_image_rows = _dims.height;
 
-    // read lock imageCache
-    queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
-
     Timer t;
-    float* z_data;
-    std::vector<float> z_slice;
-    if (z == _z_index) {
-        // Use image cache for current z
-        z_data = _image_cache.get();
-    } else {
-        // Load data for requested z
-        GetZSlice(z_slice, z, _stokes_index);
-        z_data = z_slice.data();
+
+    auto channel = GetChannel(z, _stokes_index);
+    if (!channel) {
+        return false;
     }
 
     if (mean_filter && mip > 1) {
         // Perform down-sampling by calculating the mean for each MIPxMIP block
-        BlockSmooth(z_data, image_data.data(), num_image_columns, num_image_rows, row_length_region, num_rows_region, x, y, mip);
+        BlockSmooth(channel->data(), image_data.data(), num_image_columns, num_image_rows, row_length_region, num_rows_region, x, y, mip);
     } else {
         // Nearest neighbour filtering
-        NearestNeighbor(z_data, image_data.data(), num_image_columns, row_length_region, num_rows_region, x, y, mip);
+        NearestNeighbor(channel->data(), image_data.data(), num_image_columns, row_length_region, num_rows_region, x, y, mip);
     }
 
     auto dt = t.Elapsed();
@@ -424,9 +416,10 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     tile_ptr->set_x(tile.x);
     tile_ptr->set_y(tile.y);
 
-    std::shared_ptr<std::vector<float>> tile_data_ptr;
+    auto tile_data_ptr = _tile_pool->Pull();
     int tile_width;
     int tile_height;
+
     if (GetRasterTileData(z, tile_data_ptr, tile, tile_width, tile_height, error)) {
         size_t tile_image_data_size = sizeof(float) * tile_data_ptr->size(); // tile image data size in bytes
 
@@ -525,15 +518,15 @@ bool Frame::GetRasterTileData(
     width = std::ceil((float)req_width / mip);
     height = std::ceil((float)req_height / mip);
 
-    tile_data_ptr = _tile_pool->Pull();
     bool loaded_data(0);
 
     if (mip > 1 && !Stokes::IsComputed(_stokes_index)) {
         // Try to load downsampled data from the image file
         loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, _stokes_index, bounds, mip);
-    } else if (z == _z_index && !_image_cache_valid && _use_tile_cache) {
+    } else if (_use_tile_cache && !_channel_cache->HasChannel(z, _stokes_index)) {
         // Load a tile from the tile cache if the full image cache isn't populated
-        auto cache_tile_ptr = _tile_cache.Get(TileCache::Key(bounds.x_min(), bounds.y_min()));
+        // TODO refactor this so that the cache check can be atomic
+        auto cache_tile_ptr = _tile_cache->Get(TileCache::Key(bounds.x_min(), bounds.y_min()));
         if (cache_tile_ptr) {
             tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
             return true;
@@ -563,33 +556,29 @@ bool Frame::SetContourParameters(const CARTA::SetContourParameters& message) {
     return false;
 }
 
-bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel) {
-    bool use_image_cache(channel == CurrentZ());
-    if (use_image_cache) {
-        // Always use the full image cache (for now)
-        FillImageCache();
-    }
-
+bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
     double scale = 1.0;
     double offset = 0;
     bool smooth_successful = false;
     std::vector<std::vector<float>> vertex_data;
     std::vector<std::vector<int>> index_data;
 
-    if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || _contour_settings.smoothing_factor <= 1) {
-        if (use_image_cache) {
-            queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
-            TraceContours(_image_cache.get(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                _contour_settings.chunk_size, partial_contour_callback);
-        } else {
-            // Get channel data
-            std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
-            TraceContours(channel_data.data(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
-                _contour_settings.chunk_size, partial_contour_callback);
+    // TODO: refactor to decouple downsampling from GetRasterData and unify these cases
+    if (_contour_settings.smoothing_factor <= 1 || _contour_settings.smoothing_mode != CARTA::SmoothingMode::BlockAverage) {
+        auto channel = GetChannel(z, _stokes_index);
+        if (!channel) {
+            return false;
         }
-        return true;
-    } else if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur) {
+
+        // No smoothing
+        if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || _contour_settings.smoothing_factor <= 1) {
+            TraceContours(channel->data(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
+                _contour_settings.chunk_size, partial_contour_callback);
+            return true;
+        }
+
+        // Otherwise _contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur
+
         // Smooth the image from cache
         int mask_size = (_contour_settings.smoothing_factor - 1) * 2 + 1;
         int64_t kernel_width = (mask_size - 1) / 2;
@@ -599,19 +588,12 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         int64_t dest_width = _dims.width - (2 * kernel_width);
         int64_t dest_height = _dims.height - (2 * kernel_width);
         std::unique_ptr<float[]> dest_array(new float[dest_width * dest_height]);
-        if (use_image_cache) {
-            queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
-            smooth_successful = GaussianSmooth(_image_cache.get(), dest_array.get(), source_width, source_height, dest_width, dest_height,
-                _contour_settings.smoothing_factor);
-            // Can release lock early, as we're no longer using the image cache
-            cache_lock.release();
-        } else {
-            // Get channel data
-            std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
-            smooth_successful = GaussianSmooth(channel_data.data(), dest_array.get(), source_width, source_height, dest_width, dest_height,
-                _contour_settings.smoothing_factor);
-        }
+
+        smooth_successful = GaussianSmooth(
+            channel->data(), dest_array.get(), source_width, source_height, dest_width, dest_height, _contour_settings.smoothing_factor);
+
+        // Can release lock early (if we have cached data), as we're no longer using the cache
+        channel->TryUnlock();
 
         if (smooth_successful) {
             // Perform contouring with an offset based on the Gaussian smoothing apron size
@@ -622,15 +604,15 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         }
     } else {
         // Block averaging
+        std::vector<float> raster_data;
         CARTA::ImageBounds image_bounds = Message::ImageBounds(0, _dims.width, 0, _dims.height);
-        std::vector<float> dest_vector;
-        if (GetRasterData(channel, dest_vector, image_bounds, _contour_settings.smoothing_factor, true)) {
+        if (GetRasterData(z, raster_data, image_bounds, _contour_settings.smoothing_factor, true)) {
             // Perform contouring with an offset based on the block size, and a scale factor equal to block size
             offset = 0;
             scale = _contour_settings.smoothing_factor;
             size_t dest_width = ceil(double(image_bounds.x_max()) / _contour_settings.smoothing_factor);
             size_t dest_height = ceil(double(image_bounds.y_max()) / _contour_settings.smoothing_factor);
-            TraceContours(dest_vector.data(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
+            TraceContours(raster_data.data(), dest_width, dest_height, scale, offset, _contour_settings.levels, vertex_data, index_data,
                 _contour_settings.chunk_size, partial_contour_callback);
             return true;
         }
@@ -815,21 +797,13 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
             return true;
         }
 
-        if ((z == CurrentZ()) && (stokes == CurrentStokes())) {
-            // calculate histogram from image cache
-            if ((!_image_cache_valid) && !FillImageCache()) {
-                // cannot calculate
-                return false;
-            }
-            CalcBasicStats(stats, _image_cache.get(), _image_cache_size);
-            _image_basic_stats[cache_key] = stats;
-            return true;
+        auto channel = GetChannel(z, stokes);
+        if (!channel) {
+            return false;
         }
 
-        // calculate histogram from given z/stokes data
-        std::vector<float> data;
-        GetZSlice(data, z, stokes);
-        CalcBasicStats(stats, data.data(), data.size());
+        // calculate stats
+        CalcBasicStats(stats, channel->data(), _dims.xy_size);
 
         // cache results
         _image_basic_stats[cache_key] = stats;
@@ -883,20 +857,12 @@ bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, c
         num_bins = AutoBinSize();
     }
 
-    if ((z == CurrentZ()) && (stokes == CurrentStokes())) {
-        // calculate histogram from current image cache
-        if ((!_image_cache_valid) && !FillImageCache()) {
-            return false;
-        }
-        bool write_lock(false);
-        queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-        hist = CalcHistogram(num_bins, bounds, _image_cache.get(), _image_cache_size);
-    } else {
-        // calculate histogram for z/stokes data
-        std::vector<float> data;
-        GetZSlice(data, z, stokes);
-        hist = CalcHistogram(num_bins, bounds, data.data(), data.size());
+    auto channel = GetChannel(z, stokes);
+    if (!channel) {
+        return false;
     }
+
+    hist = CalcHistogram(num_bins, bounds, channel->data(), _dims.xy_size);
 
     // cache image histogram
     if ((region_id == IMAGE_REGION_ID) || (Depth() == 1)) {
@@ -1044,17 +1010,18 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
     float cursor_value_with_current_stokes(0.0);
 
     // Get the cursor value with current stokes
-    if (_image_cache_valid) {
-        bool write_lock(false);
-        queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-        cursor_value_with_current_stokes = _image_cache[(y * _dims.width) + x];
-        cache_lock.release();
-    } else if (_use_tile_cache) {
-        int tile_x = tile_index(x);
-        int tile_y = tile_index(y);
-        auto tile = _tile_cache.Get(TileCache::Key(tile_x, tile_y));
-        auto tile_width = tile_size(tile_x, _dims.width);
-        cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
+
+    {
+        float* channel_data;
+        if (auto cache_lock = _channel_cache->GetChannel(_z_index, _stokes_index, channel_data)) {
+            cursor_value_with_current_stokes = channel_data[(y * _dims.width) + x];
+        } else if (_use_tile_cache) {
+            int tile_x = tile_index(x);
+            int tile_y = tile_index(y);
+            auto tile = _tile_cache->Get(TileCache::Key(tile_x, tile_y));
+            auto tile_width = tile_size(tile_x, _dims.width);
+            cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
+        }
     }
 
     if (configs.empty()) { // Only send a spatial data message for the cursor value with current stokes
@@ -1085,10 +1052,8 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             cursor_value = cursor_value_with_current_stokes;
         } else {
             StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(y), AxisRange(CurrentZ()), stokes_index);
-            const auto N = stokes_slicer.slicer.length().product();
-            std::unique_ptr<float[]> data(new float[N]); // zero initialization
-            if (GetSlicerData(stokes_slicer, data.get())) {
-                cursor_value = data[0];
+            if (auto slice = GetSlice(stokes_slicer)) {
+                cursor_value = slice->data()[0];
             }
         }
 
@@ -1171,7 +1136,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.y, CHUNK_SIZE) != TileCache::ChunkKey(key).y)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key);
+                                auto tile = _tile_cache->Get(key);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1194,7 +1159,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                                 if (!ignore_interrupt && (tile_index(point.x, CHUNK_SIZE) != TileCache::ChunkKey(key).x)) {
                                     return have_profile;
                                 }
-                                auto tile = _tile_cache.Get(key);
+                                auto tile = _tile_cache->Get(key);
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1211,27 +1176,28 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                             have_profile = true;
                         }
                     } else { // Use image cache to return full resolution data or prepare data for decimation
-                        profile.reserve(end - start);
-                        if (is_x_profile) {
-                            auto x_start = y * _dims.width;
-                            queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-                            for (unsigned int j = start; j < end; ++j) {
-                                auto idx = x_start + j;
-                                profile.push_back(_image_cache[idx]);
+                        float* channel_data;
+                        if (auto cache_lock = _channel_cache->GetChannel(_z_index, _stokes_index, channel_data)) {
+                            profile.reserve(end - start);
+                            if (is_x_profile) {
+                                auto x_start = y * _dims.width;
+                                for (unsigned int j = start; j < end; ++j) {
+                                    auto idx = x_start + j;
+                                    profile.push_back(channel_data[idx]);
+                                }
+                            } else if (is_y_profile) {
+                                for (unsigned int j = start; j < end; ++j) {
+                                    auto idx = (j * _dims.width) + x;
+                                    profile.push_back(channel_data[idx]);
+                                }
                             }
-                            cache_lock.release();
-                        } else if (is_y_profile) {
-                            queuing_rw_mutex_scoped cache_lock(&_cache_mutex, write_lock);
-                            for (unsigned int j = start; j < end; ++j) {
-                                auto idx = (j * _dims.width) + x;
-                                profile.push_back(_image_cache[idx]);
-                            }
-                            cache_lock.release();
+                            have_profile = true;
                         }
-
-                        have_profile = true;
                     }
                 } else { // When required stokes is not the current stokes or the stokes needs to be computed
+                    // TODO computed current stokes is covered by the tile cache above
+                    // TODO all of this should be refactored further; it's a special case of fetching raster data, except that the
+                    // downsampling is 1D
                     profile.reserve(end - start);
                     StokesSlicer stokes_slicer;
                     if (is_x_profile) {
@@ -1241,7 +1207,9 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                     }
 
                     profile.resize(stokes_slicer.slicer.length().product());
-                    have_profile = GetSlicerData(stokes_slicer, profile.data());
+                    // explicitly bypassing cache here because cache is handled above; this needs refactoring so that we aren't assuming a
+                    // single-channel cache
+                    have_profile = _loader->GetSlice(stokes_slicer, profile.data());
                 }
             }
 
@@ -1428,7 +1396,7 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
                     end_channel = start(_axes.z) + nz - 1;
                     auto stokes_slicer =
                         GetImageSlicer(AxisRange(x_index), AxisRange(y_index), AxisRange(start(_axes.z), end_channel), stokes);
-                    if (!GetSlicerData(stokes_slicer, buffer.get())) {
+                    if (!_loader->GetSlice(stokes_slicer, buffer.get())) {
                         return false;
                     }
                     // copy buffer to spectral_data
@@ -1549,9 +1517,8 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             // Slice cached image data using LCRegion bounding box
             casacore::Slicer bounding_box = stokes_region.image_region.asLCRegion().boundingBox();
             StokesSlicer stokes_slicer(stokes_region.stokes_source, bounding_box);
-            data.resize(bounding_box.length().product());
 
-            if (GetSlicerData(stokes_slicer, data.data())) {
+            if (CopySlice(stokes_slicer, data)) {
                 // Next get the LCRegion as a mask (LCRegion is a Lattice<bool>)
                 casacore::Array<bool> tmpmask = stokes_region.image_region.asLCRegion().get();
                 region_mask = tmpmask.tovector();
@@ -1620,42 +1587,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
     }
 
     return true;
-}
-
-bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
-    // Get image data with a slicer applied; data must be correctly resized
-    bool data_ok(false);
-    casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
-
-    if (_image_cache_valid && IsCurrentZStokes(stokes_slicer.stokes_source)) {
-        // Slice image cache
-        auto cache_shape = ImageShape();
-        auto slicer_start = stokes_slicer.slicer.start();
-        auto slicer_end = stokes_slicer.slicer.end();
-
-        // Adjust cache shape and slicer for single channel and stokes
-        if (_axes.z >= 0) {
-            cache_shape(_axes.z) = 1;
-            slicer_start(_axes.z) = 0;
-            slicer_end(_axes.z) = 0;
-        }
-        if (_axes.stokes >= 0) {
-            cache_shape(_axes.stokes) = 1;
-            slicer_start(_axes.stokes) = 0;
-            slicer_end(_axes.stokes) = 0;
-        }
-        casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
-
-        queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false); // read lock
-        casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
-        tmp = image_cache_as_array(cache_slicer);
-        data_ok = true;
-    } else {
-        // Use loader to slice image
-        data_ok = _loader->GetSlice(tmp, stokes_slicer);
-        _loader->CloseImageIfUpdated();
-    }
-    return data_ok;
 }
 
 bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
@@ -1804,11 +1735,12 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
                 fixed_params, fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback, region_origin(0), region_origin(1));
         } else {
-            FillImageCache();
-
-            success = _image_fitter->FitImage(_dims.width, _dims.height, _image_cache.get(), beam_size, unit, initial_values, fixed_params,
-                fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
-                fitting_request.create_residual_image(), fitting_response, progress_callback);
+            float* data;
+            if (auto cache_lock = _channel_cache->GetChannel(_z_index, _stokes_index, data)) {
+                success = _image_fitter->FitImage(_dims.width, _dims.height, data, beam_size, unit, initial_values, fixed_params,
+                    fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
+                    fitting_request.create_residual_image(), fitting_response, progress_callback);
+            }
         }
 
         if (success && (fitting_request.create_model_image() || fitting_request.create_residual_image())) {
@@ -2367,19 +2299,22 @@ bool Frame::GetDownsampledRasterData(
 
     downsampled_width = std::ceil((float)tile_original_width / mip);
     downsampled_height = std::ceil((float)tile_original_height / mip);
-    std::vector<float> tile_data;
-    bool use_loader_downsampled_data(false);
 
     // Check does the (HDF5) loader has the right (mip) downsampled data
     if (_loader->HasMip(mip) && _loader->GetDownsampledRasterData(data, z, stokes, bounds, mip)) {
         return true;
     }
 
+    float* data_to_downsample;
+    std::vector<float> tile_data;
+    bool use_loader_downsampled_data(false);
+
     // Check is there another downsampled data that we can use to downsample
     for (int sub_mip = 2; sub_mip < mip; ++sub_mip) {
         if (mip % sub_mip == 0) {
             int loader_mip = mip / sub_mip;
             if (_loader->HasMip(loader_mip) && _loader->GetDownsampledRasterData(tile_data, z, stokes, bounds, loader_mip)) {
+                data_to_downsample = tile_data.data();
                 use_loader_downsampled_data = true;
                 // Reset mip
                 mip = sub_mip;
@@ -2391,6 +2326,9 @@ bool Frame::GetDownsampledRasterData(
         }
     }
 
+    // Reference to cache, or vector filled by loader
+    std::unique_ptr<DataWrapper> slice;
+
     if (!use_loader_downsampled_data) {
         // Get full resolution raster tile data
         int x_min = bounds.x_min();
@@ -2399,16 +2337,20 @@ bool Frame::GetDownsampledRasterData(
         int y_max = bounds.y_max() - 1;
 
         auto tile_stokes_section = GetImageSlicer(AxisRange(x_min, x_max), AxisRange(y_min, y_max), AxisRange(z), stokes);
-        tile_data.resize(tile_stokes_section.slicer.length().product());
-        if (!GetSlicerData(tile_stokes_section, tile_data.data())) {
+
+        slice = GetSlice(tile_stokes_section);
+
+        if (!slice) {
             return false;
         }
+
+        data_to_downsample = slice->data();
     }
 
     // Get downsampled raster tile data by block averaging
     data.resize(downsampled_height * downsampled_width);
     return BlockSmooth(
-        tile_data.data(), data.data(), tile_original_width, tile_original_height, downsampled_width, downsampled_height, 0, 0, mip);
+        data_to_downsample, data.data(), tile_original_width, tile_original_height, downsampled_width, downsampled_height, 0, 0, mip);
 }
 
 bool Frame::SetVectorOverlayParameters(const CARTA::SetVectorOverlayParameters& message) {
