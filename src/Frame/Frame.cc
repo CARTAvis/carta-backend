@@ -497,9 +497,6 @@ bool Frame::GetRasterTileData(
 
     const int req_height = bounds.y_max() - bounds.y_min();
     const int req_width = bounds.x_max() - bounds.x_min();
-    if (req_width <= 0 || req_height <= 0) { // tile is outside the image
-        return false;
-    }
     width = std::ceil((float)req_width / mip);
     height = std::ceil((float)req_height / mip);
 
@@ -971,11 +968,11 @@ void Frame::SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequiremen
 }
 
 bool Frame::FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages) {
-    return FillSpatialProfileData(_cursor, _cursor_spatial_configs, spatial_profile_messages, true);
+    return FillSpatialProfileData(_cursor, _cursor_spatial_configs, spatial_profile_messages);
 }
 
-bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-    std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor) {
+bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+    std::vector<CARTA::SpatialProfileData>& spatial_profile_messages) {
     // Fill spatial profile message for cursor/point region only
     // Send even if no requirements, to update value of data at cursor/point region
 
@@ -989,8 +986,6 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
     // The starting index of the tile which contains this index.
     // A custom tile size can be specified so that this can be reused to calculate a chunk index.
     auto tile_index = [](int index, int size = TILE_SIZE) { return (index / size) * size; };
-
-    auto same_chunk = [&](int index1, int index2) { return tile_index(index1, CHUNK_SIZE) == tile_index(index2, CHUNK_SIZE); };
 
     // The real size of the tile with this starting index, given the full size of this dimension
     auto tile_size = [](int tile_index, int total_size) { return std::min(TILE_SIZE, total_size - tile_index); };
@@ -1056,8 +1051,6 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(y), AxisRange(current_z), stokes_index);
             if (auto slice = GetSlice(stokes_slicer)) {
                 cursor_value = slice->data()[0];
-            } else {
-                continue;
             }
         }
 
@@ -1150,11 +1143,12 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                         if (is_x_profile) {
                             int tile_y = tile_index(y);
-                            std::unique_lock<std::mutex> ignore_interrupt(_ignore_interrupt_X_mutex, std::try_to_lock);
+                            bool ignore_interrupt(_ignore_interrupt_X_mutex.try_lock());
 
                             for (int tile_x = tile_index(start); tile_x <= tile_index(end - 1); tile_x += TILE_SIZE) {
-                                // The cursor has moved outside this chunk row
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.y), tile_y)) {
+                                // The cursor/point region has moved outside this chunk row
+                                // TODO: this only works for the cursor
+                                if (!ignore_interrupt && (tile_index(point.y, CHUNK_SIZE) != tile_index(tile_y, CHUNK_SIZE))) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -1176,11 +1170,12 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
                             have_profile = have_tiles;
                         } else if (is_y_profile) {
                             int tile_x = tile_index(x);
-                            std::unique_lock<std::mutex> ignore_interrupt(_ignore_interrupt_Y_mutex, std::try_to_lock);
+                            bool ignore_interrupt(_ignore_interrupt_Y_mutex.try_lock());
 
                             for (int tile_y = tile_index(start); tile_y <= tile_index(end - 1); tile_y += TILE_SIZE) {
-                                // The cursor has moved outside this chunk column
-                                if (is_cursor && !ignore_interrupt && !same_chunk(std::round(_cursor.x), tile_x)) {
+                                // The point region has moved outside this chunk column
+                                // TODO: this only works for the cursor
+                                if (!ignore_interrupt && (tile_index(point.x, CHUNK_SIZE) != tile_index(tile_x, CHUNK_SIZE))) {
                                     return have_profile;
                                 }
                                 auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
@@ -2305,7 +2300,7 @@ bool Frame::GetDownsampledRasterData(
     std::vector<float>& data, int& downsampled_width, int& downsampled_height, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
     int tile_original_width = bounds.x_max() - bounds.x_min();
     int tile_original_height = bounds.y_max() - bounds.y_min();
-    if (tile_original_width <= 0 || tile_original_height <= 0) {
+    if (tile_original_width * tile_original_height == 0) {
         return false;
     }
 

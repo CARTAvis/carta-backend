@@ -189,8 +189,8 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor = false);
+    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
 
     // Spectral: cursor
     bool SetSpectralRequirements(int region_id, const std::vector<CARTA::SetSpectralRequirements_SpectralConfig>& configs);

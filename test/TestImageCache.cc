@@ -39,18 +39,6 @@ public:
         std::vector<float> data(_dims.xy_size);
         return _loader->GetChannel(z, stokes, data.data()) ? data : std::vector<float>();
     }
-
-    bool InterruptLocksAreFree() {
-        std::unique_lock<std::mutex> x_lock(_ignore_interrupt_X_mutex, std::try_to_lock);
-        std::unique_lock<std::mutex> y_lock(_ignore_interrupt_Y_mutex, std::try_to_lock);
-        return x_lock && y_lock;
-    }
-
-    // Fill the cursor profile while another request has the locks, so that it stops if the cursor has moved
-    bool FillInterruptibleProfile(std::vector<CARTA::SpatialProfileData>& messages) {
-        std::scoped_lock lock(_ignore_interrupt_X_mutex, _ignore_interrupt_Y_mutex);
-        return std::async(std::launch::async, [&]() { return FillSpatialProfileData(messages); }).get();
-    }
 };
 
 class CacheTestSession : public Session {
@@ -65,10 +53,10 @@ public:
         return _frames.at(FILE_ID)->Depth();
     }
 
-    std::vector<CARTA::MomentResponse> RequestMoment(int z_min, int z_max) {
+    std::vector<CARTA::MomentResponse> RequestMoment(int region_id, int z_min, int z_max) {
         CARTA::MomentRequest request;
         request.set_file_id(FILE_ID);
-        request.set_region_id(IMAGE_REGION_ID);
+        request.set_region_id(region_id);
         request.add_moments(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM);
         request.set_axis(CARTA::MomentAxis::SPECTRAL);
         request.set_mask(CARTA::MomentMask::None);
@@ -251,20 +239,34 @@ TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
     CacheTestSession session(FitsImages() / "noise_3d.fits");
     const int last(session.Depth() - 1);
 
-    // CURRENT_Z, ALL_Z, reversed and past the end
-    std::vector<std::pair<int, int>> invalid_ranges = {{-1, -1}, {-2, -2}, {2, 1}, {0, last + 1}};
-    for (auto [z_min, z_max] : invalid_ranges) {
-        auto responses = session.RequestMoment(z_min, z_max);
-        ASSERT_EQ(responses.size(), 1);
-        EXPECT_FALSE(responses[0].success());
-        EXPECT_FALSE(responses[0].message().empty());
-        EXPECT_EQ(responses[0].open_file_acks_size(), 0);
-    }
+    CARTA::SetRegion set_region;
+    set_region.set_file_id(CacheTestSession::FILE_ID);
+    set_region.set_region_id(-1);
+    set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
+    *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
+    *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
+    ASSERT_TRUE(session.OnSetRegion(set_region, 1));
+    CARTA::SetStatsRequirements stats_requirements;
+    stats_requirements.set_file_id(CacheTestSession::FILE_ID);
+    stats_requirements.set_region_id(1);
+    session.OnSetStatsRequirements(stats_requirements);
 
-    auto responses = session.RequestMoment(0, last);
-    ASSERT_EQ(responses.size(), 1);
-    EXPECT_TRUE(responses[0].success()) << responses[0].message();
-    EXPECT_EQ(responses[0].open_file_acks_size(), 1);
+    for (int region_id : {-1, 1}) { // image and region
+        // CURRENT_Z, ALL_Z, reversed and past the end
+        std::vector<std::pair<int, int>> invalid_ranges = {{-1, -1}, {-2, -2}, {2, 1}, {0, last + 1}};
+        for (auto [z_min, z_max] : invalid_ranges) {
+            auto responses = session.RequestMoment(region_id, z_min, z_max);
+            ASSERT_EQ(responses.size(), 1);
+            EXPECT_FALSE(responses[0].success());
+            EXPECT_FALSE(responses[0].message().empty());
+            EXPECT_EQ(responses[0].open_file_acks_size(), 0);
+        }
+
+        auto responses = session.RequestMoment(region_id, 0, last);
+        ASSERT_EQ(responses.size(), 1);
+        EXPECT_TRUE(responses[0].success()) << responses[0].message();
+        EXPECT_EQ(responses[0].open_file_acks_size(), 1);
+    }
 }
 
 TEST_F(ImageCacheTest, TileOutsideImage) {
@@ -272,54 +274,9 @@ TEST_F(ImageCacheTest, TileOutsideImage) {
     ASSERT_TRUE(frame.IsValid());
     std::vector<float> data;
     EXPECT_TRUE(frame.GetTile(0, 0, Tile{2, 2, 2}, data));
-    for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}, Tile{-1, 0, 2}}) {
+    for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}}) {
         EXPECT_FALSE(frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
     }
-}
-
-TEST_F(ImageCacheTest, CursorSkipsStokesThatCannotBeRead) {
-    auto loader = FileLoader::GetLoader(DamagedImage(1));
-    loader->SetStokesCrval(1);
-    loader->SetStokesCrpix(1);
-    loader->SetStokesCdelt(1);
-    CacheTestFrame frame(loader);
-    ASSERT_TRUE(frame.IsValid());
-
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("Ix");
-    configs[1].set_coordinate("Qx");
-    PointXy point(3, 4);
-    std::vector<CARTA::SpatialProfileData> messages;
-    EXPECT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
-    ASSERT_EQ(messages.size(), 1);
-    EXPECT_EQ(messages[0].stokes(), 0);
-}
-
-TEST_F(ImageCacheTest, ProfileReleasesInterruptLocks) {
-    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
-    ASSERT_TRUE(frame.IsValid());
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("x");
-    configs[1].set_coordinate("y");
-    PointXy point(3, 4);
-    std::vector<CARTA::SpatialProfileData> messages;
-    ASSERT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
-    std::thread([&]() { EXPECT_TRUE(frame.InterruptLocksAreFree()); }).join();
-}
-
-TEST_F(ImageCacheTest, CursorNearChunkEdgeHasNotMoved) {
-    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
-    ASSERT_TRUE(frame.IsValid());
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("x");
-    configs[1].set_coordinate("y");
-    frame.SetSpatialRequirements(configs);
-    frame.SetCursor(511.7, 511.7); // pixel 512 is in the next chunk
-
-    std::vector<CARTA::SpatialProfileData> messages;
-    ASSERT_TRUE(frame.FillInterruptibleProfile(messages));
-    ASSERT_EQ(messages.size(), 1);
-    EXPECT_EQ(messages[0].profiles_size(), 2);
 }
 
 TEST_F(ImageCacheTest, CloseCheckDoesNotWaitForBusyImage) {

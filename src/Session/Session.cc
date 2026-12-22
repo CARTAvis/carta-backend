@@ -1363,20 +1363,20 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         // Do calculations
         std::vector<GeneratedImage> collapse_results;
         CARTA::MomentResponse moment_response;
-        if (region_id > 0) {
+        int z_min(moment_request.spectral_range().min());
+        int z_max(moment_request.spectral_range().max());
+
+        if (z_min < 0 || z_min > z_max || z_max >= frame->Depth()) {
+            string error = fmt::format("Invalid spectral range: ({}, {})", z_min, z_max);
+            SendLogEvent(error, {"Moments"}, CARTA::ErrorSeverity::DEBUG);
+            moment_response.set_success(false);
+            moment_response.set_message(error);
+        } else if (region_id > 0) {
             _region_handler->CalculateMoments(
                 file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
         } else {
             StokesRegion stokes_region;
-            int z_min(moment_request.spectral_range().min());
-            int z_max(moment_request.spectral_range().max());
-
-            if (z_min < 0 || z_min > z_max || z_max >= frame->Depth()) {
-                string error = fmt::format("Invalid spectral range: ({}, {})", z_min, z_max);
-                SendLogEvent(error, {"Moments"}, CARTA::ErrorSeverity::DEBUG);
-                moment_response.set_success(false);
-                moment_response.set_message(error);
-            } else if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), frame->CurrentStokes(), stokes_region)) {
+            if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), frame->CurrentStokes(), stokes_region)) {
                 frame->CalculateMoments(file_id, progress_callback, stokes_region, moment_request, moment_response, collapse_results);
             }
         }
