@@ -578,9 +578,7 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
     for (std::string name : {"10x10.hdf5", "10x10x10.hdf5", "noise_iquv.hdf5"}) {
         auto num_open_files = H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE);
 
-        // Do not load the image cache, so that the workers read the file
-        bool load_image_cache(false);
-        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / name), "0", DEFAULT_Z, load_image_cache));
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(Hdf5Images() / name), "0"));
         carta::RegionHandler region_handler;
         int file_id(0), region_id(-1);
         ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
@@ -592,9 +590,11 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
         for (int i = 0; i < 3; ++i) {
             threads.emplace_back([&]() {
                 auto slicer = frame->GetImageSlicer(AxisRange(0), 0);
-                std::vector<float> data(slicer.slicer.length().product());
+                std::vector<CARTA::StatsType> stats_types = {CARTA::StatsType::Sum};
                 while (!stop) {
-                    num_read_failed += !frame->GetSlicerData(slicer, data.data());
+                    // Reads the file, not the image cache
+                    std::map<CARTA::StatsType, std::vector<double>> stats;
+                    num_read_failed += !frame->GetSlicerStats(slicer, stats_types, false, stats);
                     std::this_thread::sleep_for(std::chrono::microseconds(50)); // let the save get the lock
                 }
             });
