@@ -50,13 +50,9 @@ bool TileCacheGroup::SetChannel(int z_index, int stokes_index) {
     return true;
 }
 
-bool TileCacheGroup::SetChannelMapChannel(int z_index, int stokes_index) {
+bool TileCacheGroup::SetChannelMapChannel(int z_index, int stokes_index, bool needs_full_channel) {
     _supplementary_cache.SetCapacity(_starting_capacity);
-
-    if (NeedsFullChannel(stokes_index)) {
-        return _full_channel_cache.SetChannelMapChannel(z_index, stokes_index);
-    }
-    return true;
+    return _full_channel_cache.SetChannelMapChannel(z_index, stokes_index, needs_full_channel);
 }
 
 void TileCacheGroup::DisableChannelMap() {
