@@ -11,26 +11,10 @@
 #include <casacore/casa/Quanta/QMath.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 
-#include <algorithm>
-#include <cctype>
-#include <cmath>
-#include <limits>
-
 #define REGION_COLOR "#2EE6D6"
 #define REGION_LINE_WIDTH 2
 
 using namespace carta;
-
-namespace {
-// An angle must be finite and fit in the float rotation of a RegionState
-bool ToRotation(double value, float& rotation) {
-    if (!std::isfinite(value) || std::fabs(value) > std::numeric_limits<float>::max()) {
-        return false;
-    }
-    rotation = static_cast<float>(value);
-    return true;
-}
-} // namespace
 
 std::unordered_map<std::string, std::string> Ds9Importer::_coordinate_frames{{"physical", "image"}, {"image", "image"}, {"b1950", "B1950"},
     {"fk4", "B1950"}, {"j2000", "J2000"}, {"fk5", "J2000"}, {"galactic", "GALACTIC"}, {"ecliptic", "ECLIPTIC"}, {"icrs", "ICRS"},
@@ -149,7 +133,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
 
     // Region name
     std::string region_name(parameters[0]);
-    if (parameters.size() > 1 && parameters[1] == "point") { // e.g. "circle point" etc.
+    if (parameters[1] == "point") { // e.g. "circle point" etc.
         region_name = "point";
     }
     if ((region_name[0] == '+') || (region_name[0] == '-')) {
@@ -162,18 +146,10 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     if (region_name == "point" || region_name == "text") {
         region_state = ImportPointRegion(parameters, is_annotation);
         if (region_name == "text" && properties.find("textangle") != properties.end()) {
-            const auto& textangle = properties["textangle"];
-            size_t idx(0);
-            double angle(0.0);
             try {
-                angle = std::stod(textangle, &idx);
+                region_state.rotation = std::stod(properties["textangle"]);
             } catch (const std::logic_error& err) { // std::invalid_argument or std::out_of_range
-                idx = 0;
-            }
-            // A bare word after the angle is appended to it by the parser, so only the first word must be a number
-            bool whole_word = (idx == textangle.size()) || ((idx > 0) && std::isspace(static_cast<unsigned char>(textangle[idx])));
-            if ((idx == 0) || !whole_word || !ToRotation(angle, region_state.rotation)) {
-                _errors.append("text invalid parameter textangle=" + textangle + ".\n");
+                _errors.append("text invalid parameter textangle=" + properties["textangle"] + ".\n");
                 region_state = RegionState();
             }
         }
@@ -191,14 +167,6 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         region_state = ImportRulerRegion(parameters, properties, region_style);
     } else if (region_name == "compass") {
         region_state = ImportCompassRegion(parameters, properties, region_style);
-    }
-
-    // A number that is finite as a double can still overflow the float control points
-    auto point_finite = [](const CARTA::Point& point) { return std::isfinite(point.x()) && std::isfinite(point.y()); };
-    if (region_state.RegionDefined() &&
-        !std::all_of(region_state.control_points.begin(), region_state.control_points.end(), point_finite)) {
-        _errors.append(region_name + " invalid parameters, out of range.\n");
-        region_state = RegionState();
     }
 
     if (region_state.RegionDefined()) {
@@ -323,8 +291,7 @@ RegionState Ds9Importer::ImportEllipseRegion(std::vector<std::string>& parameter
             bool is_xy = (i == 1 || i == 2);
             casacore::Quantity param_quantity;
 
-            std::string param(parameters[i]); // keep the parameter as written for messages
-            if (ParameterToQuantity(param, is_angle, is_xy, region_name, param_quantity)) {
+            if (ParameterToQuantity(parameters[i], is_angle, is_xy, region_name, param_quantity)) {
                 param_quantities.push_back(param_quantity);
             } else {
                 return region_state;
@@ -361,11 +328,7 @@ RegionState Ds9Importer::ImportEllipseRegion(std::vector<std::string>& parameter
         }
 
         // nparam includes region name, param_quantities does not!
-        float rotation(0.0);
-        if ((nparam > 5) && !ToRotation(param_quantities[4].getValue(), rotation)) {
-            _errors.append(region_name + " invalid parameter " + parameters[5] + ", out of range.\n");
-            return region_state;
-        }
+        float rotation = (nparam > 5 ? param_quantities[4].getValue() : 0.0);
         if (control_points[1].x() != control_points[1].y()) {
             // bmaj != bmin: Adjust rotation for ellipse
             rotation -= 90.0;
@@ -434,9 +397,8 @@ RegionState Ds9Importer::ImportRectangleRegion(std::vector<std::string>& paramet
             type = CARTA::RegionType::ANNTEXT;
         }
         float rotation(0.0);
-        if ((nparam > 5) && !ToRotation(param_quantities[4].getValue(), rotation)) {
-            _errors.append(region_name + " invalid parameter " + parameters[5] + ", out of range.\n");
-            return region_state;
+        if (nparam > 5) {
+            rotation = param_quantities[4].getValue();
         }
         region_state = RegionState(_file_id, type, control_points, rotation);
     } else if (nparam > 6) {
@@ -821,19 +783,14 @@ bool Ds9Importer::Ds9ToCasacoreUnit(const std::string& region_name, std::string&
 
     // use stod to find index of unit in string (after numeric value)
     size_t idx;
-    double val(0.0);
     try {
-        val = stod(parameter, &idx); // string to double
-    } catch (const std::invalid_argument& err) {
+        double val = stod(parameter, &idx); // string to double
+    } catch (std::invalid_argument& err) {
         std::string invalid_arg(error_prefix + parameter + ", not a numeric value.\n");
         _errors.append(invalid_arg);
         return valid;
     } catch (const std::out_of_range& err) {
         _errors.append(error_prefix + parameter + ", out of range.\n");
-        return valid;
-    }
-    if (!std::isfinite(val)) { // nan or inf
-        _errors.append(error_prefix + parameter + ", not a finite value.\n");
         return valid;
     }
 
