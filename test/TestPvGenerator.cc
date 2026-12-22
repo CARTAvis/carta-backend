@@ -660,8 +660,7 @@ TEST_F(PvGeneratorTest, PreviewCreatedDuringRemoveAllRegions) {
     settings->set_rebin_z(1);
     CARTA::PvResponse response;
     carta::GeneratedImage image;
-    handler.CalculatePvImage(
-        request, frame, [](float) {}, response, image);
+    handler.CalculatePvImage(request, frame, [](float) {}, response, image);
     task_lock.unlock();
     remover.join();
 
