@@ -17,7 +17,7 @@ using TilePtr = std::shared_ptr<std::vector<float>>;
 
 /** @brief The image caches of a frame.
  *  @details The functions which change the cached channels must not be called at the same time as each other. The getters can be called at
- * any time, and return nothing if the data is not cached.
+ * any time. They return nothing if the data is not cached, but GetTile reads a tile that is not cached from the file.
  */
 class CacheGroup {
 public:

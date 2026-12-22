@@ -221,15 +221,33 @@ public:
         request.mutable_spectral_range()->set_max(z_max);
         OnMomentRequest(request, 1);
 
-        std::vector<CARTA::MomentResponse> responses;
+        return SentMessages<CARTA::MomentResponse>(CARTA::EventType::MOMENT_RESPONSE);
+    }
+
+    std::vector<CARTA::FittingResponse> RequestFit() {
+        CARTA::FittingRequest request;
+        request.set_file_id(FILE_ID);
+        request.set_region_id(IMAGE_REGION_ID);
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(150, 1), 1, Message::DoublePoint(10, 1), 0);
+        for (int i = 0; i < 7; ++i) {
+            request.add_fixed_params(false);
+        }
+        OnFittingRequest(request, 1);
+        return SentMessages<CARTA::FittingResponse>(CARTA::EventType::FITTING_RESPONSE);
+    }
+
+private:
+    template <typename T>
+    std::vector<T> SentMessages(CARTA::EventType type) {
+        std::vector<T> messages;
         std::pair<std::vector<char>, bool> message;
         while (_out_msgs.try_pop(message)) {
             std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::MOMENT_RESPONSE) {
-                responses.push_back(Message::DecodeMessage<CARTA::MomentResponse>(view));
+            if (Message::GetEventHeader(view).GetType() == type) {
+                messages.push_back(Message::DecodeMessage<T>(view));
             }
         }
-        return responses;
+        return messages;
     }
 };
 
@@ -755,6 +773,34 @@ TEST_F(ImageCacheTest, FailedChannelLoadHasNoData) {
     EXPECT_TRUE(frame.ChannelData(0, 0).empty());
 }
 
+TEST_F(ImageCacheTest, FailedChannelIsNotReadForEachTile) {
+    auto hook = std::make_shared<HookedImage::Hook>();
+    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+    ASSERT_TRUE(frame.IsValid());
+
+    std::atomic<int> num_reads(0);
+    *hook = [&](const casacore::Slicer& section) {
+        if (section.start()(2) == 1) {
+            ++num_reads;
+            throw casacore::AipsError("Cannot read data");
+        }
+    };
+    auto has_tile = [&](int z, const Tile& tile) {
+        CARTA::RasterTileData tile_data;
+        bool error(false);
+        return frame.FillRasterTileData(tile_data, tile, z, 0, CARTA::CompressionType::NONE, 0, true, error);
+    };
+    SetChannel(frame, 1, 0);
+    EXPECT_EQ(num_reads, 1);
+    for (auto& tile : {Tile{0, 0, 0}, Tile{0, 0, 1}, Tile{1, 0, 1}}) {
+        EXPECT_FALSE(has_tile(1, tile));
+    }
+    EXPECT_EQ(num_reads, 1);
+
+    SetChannel(frame, 0, 0);
+    EXPECT_TRUE(has_tile(0, {0, 0, 0}));
+}
+
 TEST_F(ImageCacheTest, RequestWaitsForChannelChange) {
     auto hook = std::make_shared<HookedImage::Hook>();
     CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
@@ -793,6 +839,8 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         {[](auto& session) { return session.SendRegionStatsData(FILE_ID, 1); }, false},
         {[](auto& session) { return session.SendContourData(FILE_ID); }, false},
         {[](auto& session) { return session.SendVectorFieldData(FILE_ID); }, true},
+        {[](auto& session) { return session.RequestMoment(IMAGE_REGION_ID, 0, 1).at(0).success(); }, false},
+        {[](auto& session) { return session.RequestFit().at(0).message() != "file was closed"; }, false},
     };
     for (auto& [send, expected] : requests) {
         auto hook = std::make_shared<HookedImage::Hook>();

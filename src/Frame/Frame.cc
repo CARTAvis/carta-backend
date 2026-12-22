@@ -268,7 +268,7 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
     const bool changed = ZStokesChanged(new_z, new_stokes);
     _requested_channel = {new_z, new_stokes};
     // This also disables the channel map, even if the channel has not changed
-    _image_cache->SetChannel(new_z, new_stokes);
+    _channel_load_failed = !_image_cache->SetChannel(new_z, new_stokes);
     return changed;
 }
 
@@ -520,6 +520,10 @@ bool Frame::GetRasterTileData(int z, int stokes, std::shared_ptr<std::vector<flo
         // Wait for a channel change in progress, and do not read a channel that is no longer needed
         const auto current = CurrentChannel();
         if (z != current.z || stokes != current.stokes) {
+            return false;
+        }
+        // Do not read a large channel again for each tile if it cannot be read
+        if (_channel_load_failed && !_image_cache->HasChannel(z, stokes)) {
             return false;
         }
     }
@@ -1701,6 +1705,9 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
         // Must lock the image while doing moment calculations
         // TODO in future we should refactor this component, and pass in the loader instead
         auto ulock = _loader->GetImageLock();
+        if (!IsConnected()) { // the file was closed while this waited
+            return false;
+        }
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
             moment_request, moment_response, collapse_results, region_state, GetStokesType(stokes_region.stokes_source.stokes));
         ulock.unlock();
@@ -1724,6 +1731,11 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
     bool success = false;
     const ImageChannel current =
         stokes_region ? ImageChannel{stokes_region->stokes_source.z_range.from, stokes_region->stokes_source.stokes} : CurrentChannel();
+    if (!IsConnected()) { // the file was closed while this waited
+        fitting_response.set_message("file was closed");
+        fitting_response.set_success(false);
+        return false;
+    }
 
     if (_image_fitter) {
         std::vector<CARTA::Beam> beams;

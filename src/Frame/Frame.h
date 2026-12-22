@@ -293,7 +293,8 @@ protected:
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
     std::atomic<ImageChannel> _requested_channel;
-    std::mutex _channel_mutex; // held while the current channel, cached channels or contour settings change
+    std::atomic<bool> _channel_load_failed = false; // for the requested channel
+    std::mutex _channel_mutex;                      // held while the current channel, cached channels or contour settings change
 
     // Image settings
     CARTA::AddRequiredTiles _required_animation_tiles;
