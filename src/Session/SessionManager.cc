@@ -5,6 +5,9 @@
 */
 
 #include "SessionManager.h"
+
+#include <algorithm>
+
 #include "Logger/Logger.h"
 #include "OnMessageTask.h"
 #include "ThreadManager/ThreadManager.h"
@@ -150,15 +153,22 @@ void SessionManager::OnConnect(WSType* ws) {
 void SessionManager::OnDisconnect(WSType* ws, int code, std::string_view message) {
     spdlog::debug("WebSocket closed with code {} and message '{}'.", code, message);
 
+    uint32_t session_id = static_cast<PerSocketData*>(ws->getUserData())->session_id;
+
+    // Remove the session from the runtime file before it is deleted, which can happen later
+    {
+        std::unique_lock<std::mutex> lock(_sessions_mutex);
+        if (_runtime_file_sessions.erase(session_id)) {
+            UpdateRuntimeFileSessions();
+        }
+    }
+
     // Skip server-forced disconnects
     if (code == 4003) {
         return;
     }
 
-    // Get the Session object
-    uint32_t session_id = static_cast<PerSocketData*>(ws->getUserData())->session_id;
-
-    // Delete the Session
+    // Get the Session object and delete it
     try {
         auto session = _sessions.at(session_id);
         session->DecreaseRefCount();
@@ -238,7 +248,7 @@ void SessionManager::OnMessage(WSType* ws, std::string_view sv_message, uWS::OpC
     }
 }
 
-void SessionManager::Listen(std::string host, std::vector<int> ports, int default_port, int& port) {
+bool SessionManager::Listen(std::string host, std::vector<int> ports, int default_port, int& port) {
     bool port_ok(false);
 
     if (ports.size() == 1) {
@@ -271,6 +281,35 @@ void SessionManager::Listen(std::string host, std::vector<int> ports, int defaul
             });
         }
     }
+
+    if (!port_ok) {
+        port = -1;
+    }
+    return port_ok;
+}
+
+void SessionManager::SetRuntimeFile(std::shared_ptr<RuntimeFile> runtime_file) {
+    std::unique_lock<std::mutex> lock(_sessions_mutex);
+    _runtime_file = runtime_file;
+}
+
+void SessionManager::UpdateRuntimeFileSessions() {
+    if (!_runtime_file) {
+        return;
+    }
+    // A frontend can reconnect with its ID before its earlier WebSocket closes. Keys increase with time, so the newest is kept.
+    std::map<uint32_t, std::string> connected_at_by_id;
+    for (const auto& [key, connected_at] : _runtime_file_sessions) {
+        auto session = _sessions.find(key);
+        if (session != _sessions.end()) {
+            connected_at_by_id[session->second->GetId()] = connected_at;
+        }
+    }
+    std::vector<RuntimeFile::SessionEntry> sessions;
+    for (const auto& [id, connected_at] : connected_at_by_id) {
+        sessions.push_back({id, connected_at});
+    }
+    _runtime_file->SetSessions(sessions);
 }
 
 uWS::App& SessionManager::App() {
@@ -330,9 +369,20 @@ std::string SessionManager::IPAsText(std::string_view binary) {
 
 void SessionManager::RegisterViewerHandler(Session* session, std::string_view sv_message, const EventHeader& head) {
     auto message = Message::DecodeMessage<CARTA::RegisterViewer>(sv_message);
-    auto real_session_id = session->GetId();
-    session->OnRegisterViewer(message, head.icd_version, head.request_id);
-    _real_session_id[session->GetId()] = real_session_id;
+    bool registered = session->OnRegisterViewer(message, head.icd_version, head.request_id);
+
+    std::unique_lock<std::mutex> lock(_sessions_mutex);
+    // The key in _sessions is the ID of the WebSocket. GetId() changed if the frontend resumed an earlier session.
+    auto key = std::find_if(_sessions.begin(), _sessions.end(), [session](const auto& entry) { return entry.second == session; });
+    if (key == _sessions.end()) {
+        return;
+    }
+    _real_session_id[session->GetId()] = key->first;
+    // The frontend can reconnect with its earlier session ID, so the ID is known only now
+    if (registered && _runtime_file) {
+        _runtime_file_sessions.try_emplace(key->first, RuntimeFile::UtcTimestamp(std::chrono::system_clock::now()));
+        UpdateRuntimeFileSessions();
+    }
 }
 
 void SessionManager::ResumeSessionHandler(Session* session, std::string_view sv_message, const EventHeader& head) {

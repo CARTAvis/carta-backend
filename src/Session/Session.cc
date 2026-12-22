@@ -28,6 +28,7 @@
 #include "ImageGenerators/ImageGenerator.h"
 #include "Logger/Logger.h"
 #include "Main/Exit.h"
+#include "Main/RuntimeFile.h"
 #include "OnMessageTask.h"
 #include "ThreadManager/ThreadManager.h"
 #include "Timer/Timer.h"
@@ -88,6 +89,7 @@ void ExitNoSessions(int s) {
     if (Session::NumberOfSessions() == 0) {
         --__exit_backend_timer;
         if (!__exit_backend_timer) {
+            RuntimeFile::RemoveCurrent();
             spdlog::info("No sessions timeout.");
             ExitBackend(0);
         }
@@ -336,7 +338,7 @@ bool Session::FillFileInfo(
 // *********************************************************************************
 // CARTA ICD implementation
 
-void Session::OnRegisterViewer(const CARTA::RegisterViewer& message, uint16_t icd_version, uint32_t request_id) {
+bool Session::OnRegisterViewer(const CARTA::RegisterViewer& message, uint16_t icd_version, uint32_t request_id) {
     auto session_id = message.session_id();
     bool success(true);
     std::string status;
@@ -399,6 +401,7 @@ void Session::OnRegisterViewer(const CARTA::RegisterViewer& message, uint16_t ic
     }
     ack_message.set_server_feature_flags(feature_flags);
     SendEvent(CARTA::EventType::REGISTER_VIEWER_ACK, request_id, ack_message);
+    return success;
 }
 
 void Session::OnFileListRequest(const CARTA::FileListRequest& request, uint32_t request_id) {

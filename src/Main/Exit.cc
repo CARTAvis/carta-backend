@@ -10,11 +10,14 @@
 #include <cstdlib>
 
 #include "Logger/Logger.h"
+#include "RuntimeFile.h"
 #include "ThreadManager/ThreadManager.h"
 
 namespace carta {
 
 static void OnExitSignal(int signal) {
+    // Remove the runtime file first: logging or stopping the threads can take longer than the app waits
+    RuntimeFile::RemoveCurrent();
     spdlog::info("Exiting backend.");
     ExitBackend(0);
 }
@@ -42,6 +45,7 @@ sigset_t ExitSignals() {
 }
 
 void ExitBackend(int status) {
+    RuntimeFile::RemoveCurrent();
     ThreadManager::ExitEventHandlingThreads();
     logger::FlushLogFile();
     exit(status);
