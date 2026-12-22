@@ -268,9 +268,9 @@ protected:
     std::unique_ptr<DataWrapper> GetSlice(const StokesSlicer& stokes_slicer);
 
     // Downsampled data from image cache if current z
-    bool GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
+    bool GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter = true);
     bool GetRasterTileData(
-        int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
+        int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error);
 
     // Histograms: z is single z index or ALL_Z for cube
     int AutoBinSize();
