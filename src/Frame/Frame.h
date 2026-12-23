@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -176,9 +177,10 @@ public:
     bool GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance = true);
     bool GetSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
-    // Returns stats_values map for spectral profiles and stats data
+    // Returns stats_values map for spectral profiles and stats data.
+    // Closing the file stops the calculation, and so does is_cancelled when it returns true; the result is then false.
     bool GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
-        std::map<CARTA::StatsType, std::vector<double>>& stats_values);
+        std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::function<bool()>& is_cancelled = nullptr);
     bool GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA::StatsType>& required_stats, bool per_z,
         std::map<CARTA::StatsType, std::vector<double>>& stats_values);
 
@@ -276,7 +278,7 @@ protected:
     std::string _open_image_error;
 
     // Trigger job cancellation when false
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;
