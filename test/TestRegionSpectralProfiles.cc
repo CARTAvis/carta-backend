@@ -933,7 +933,7 @@ public:
     }
 };
 
-// The Sum, NumPixels, Min and Max of each channel of a box of the image, from image slices
+// The Sum, NumPixels, Min and Max of each channel of a box of the image, from slices that casacore reads
 std::map<CARTA::StatsType, std::vector<double>> SliceStats(
     Frame& frame, carta::FileLoader& loader, const casacore::IPosition& origin, const casacore::Array<casacore::Bool>& mask) {
     std::map<CARTA::StatsType, std::vector<double>> stats;
@@ -943,7 +943,7 @@ std::map<CARTA::StatsType, std::vector<double>> SliceStats(
             AxisRange(origin(0), origin(0) + width - 1), AxisRange(origin(1), origin(1) + height - 1), AxisRange(z), 0);
         std::vector<float> pixels(slicer.slicer.length().product());
         casacore::Array<float> tmp(slicer.slicer.length(), pixels.data(), casacore::StorageInitPolicy::SHARE);
-        EXPECT_TRUE(loader.GetSlice(tmp, slicer));
+        tmp = loader.GetImage()->getSlice(slicer.slicer);
         double sum(0), n(0), lowest(std::numeric_limits<double>::max()), highest(std::numeric_limits<double>::lowest());
         for (int y = 0; y < height; ++y) {
             for (int x = 0; x < width; ++x) {

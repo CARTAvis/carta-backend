@@ -92,6 +92,9 @@ public:
 
     // Slice image data (with mask applied)
     bool GetSlice(casacore::Array<float>& data, const StokesSlicer& stokes_slicer);
+    // Reads a slice of the image, not of a computed stokes, straight from the file into `data`, which has the slice's
+    // shape. Returns false to leave the slice to the image.
+    virtual bool ReadSlice(float* data, const casacore::Slicer& slicer);
 
     // SubImage
     bool GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);

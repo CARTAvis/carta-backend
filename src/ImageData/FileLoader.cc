@@ -339,6 +339,10 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
             data.resize(slicer.length());
         }
 
+        if (stokes_source.IsOriginalImage() && data.contiguousStorage() && ReadSlice(data.data(), slicer)) {
+            return true;
+        }
+
         auto image_type = image->imageType();
         if (image_type == "CartaFitsImage") {
             // Use cfitsio for slice
@@ -423,6 +427,10 @@ bool FileLoader::GetSlice(casacore::Array<float>& data, const StokesSlicer& stok
         spdlog::error("Error loading image data: {}", err.getMesg());
         return false;
     }
+}
+
+bool FileLoader::ReadSlice(float* /*data*/, const casacore::Slicer& /*slicer*/) {
+    return false;
 }
 
 bool FileLoader::GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {

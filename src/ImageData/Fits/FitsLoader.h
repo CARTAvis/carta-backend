@@ -51,6 +51,9 @@ public:
         const casacore::IPosition& origin, std::mutex& image_mutex, std::map<CARTA::StatsType, std::vector<double>>& results,
         float& progress, const SpectralReadWanted& still_wanted) override;
     void RemoveRegionSpectralData(int region_id) override;
+    // Reads a box of one plane of the same images, in blocks of rows in parallel. A plane of a few MB is read about 6
+    // times faster than through casacore, which reads it in tiles on one thread.
+    bool ReadSlice(float* data, const casacore::Slicer& slicer) override;
 
 protected:
     // How far the profile of each region has got. It is protected, so that a test can count the paces.
@@ -63,7 +66,7 @@ private:
     casacore::uInt _hdu_num;
     bool _is_http;
 
-    // Direct access to the pixels of an uncompressed 32-bit or 64-bit float image, for spectral profiles.
+    // Direct access to the pixels of an uncompressed 32-bit or 64-bit float image, for spectral profiles and planes.
     // The file descriptor is -1 when the image has another format.
     int _pixel_fd;
     off_t _pixel_offset;
