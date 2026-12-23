@@ -60,6 +60,7 @@ set(TEST_SOURCES
         TestRegionSpatialProfiles.cc
         TestRegionSpectralProfiles.cc
         TestRegionStats.cc
+        TestRequestPlane.cc
         TestRestApi.cc
         TestTileEncoding.cc
         TestVoTable.cc

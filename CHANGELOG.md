@@ -20,10 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
+* Fixed blank rows in a PV image when the polarization of its image changes while it is made ([carta-frontend#3150](https://github.com/CARTAvis/carta-frontend/issues/3150)).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
 * Updated the code format check from clang-format 14 to clang-format 23.1.2 ([#1462](https://github.com/CARTAvis/carta-backend/issues/1462)).
+* Moment, PV and image fitting requests now give the channel and polarization that they use, which needs a frontend with ICD version 31 ([carta-frontend#3150](https://github.com/CARTAvis/carta-frontend/issues/3150)).
 
 ## [6.0.1]
 

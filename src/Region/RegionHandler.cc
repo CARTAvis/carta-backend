@@ -778,7 +778,12 @@ bool RegionHandler::CalculateMoments(int file_id, int region_id, const std::shar
         return false;
     }
 
-    int stokes_index(frame->CurrentStokes());
+    int stokes_index(moment_request.stokes());
+    if (!frame->CheckStokes(stokes_index)) {
+        moment_response.set_message(fmt::format("Stokes {} is invalid in image", stokes_index));
+        return false;
+    }
+
     int z_min(moment_request.spectral_range().min());
     int z_max(moment_request.spectral_range().max());
     AxisRange z_range(z_min, z_max);
@@ -864,23 +869,30 @@ bool RegionHandler::CalculatePvImage(const CARTA::PvRequest& pv_request, std::sh
         return false;
     }
 
+    // 6. Valid stokes
+    int stokes_index(pv_request.stokes());
+    if (!frame->CheckStokes(stokes_index)) {
+        pv_response.set_message(fmt::format("Stokes {} is invalid in image", stokes_index));
+        return false;
+    }
+
     // Set frame
     if (!FrameSet(file_id)) {
         SetFrame(file_id, frame);
     }
 
     if (is_preview) {
-        return CalculatePvPreviewImage(file_id, region_id, line_width, spectral_range, reverse, frame, pv_request.preview_settings(),
-            progress_callback, pv_response, pv_image);
+        return CalculatePvPreviewImage(file_id, region_id, line_width, spectral_range, reverse, frame, stokes_index,
+            pv_request.preview_settings(), progress_callback, pv_response, pv_image);
     } else {
         return CalculatePvImage(
-            file_id, region_id, line_width, spectral_range, reverse, keep, frame, progress_callback, pv_response, pv_image);
+            file_id, region_id, line_width, spectral_range, reverse, keep, frame, stokes_index, progress_callback, pv_response, pv_image);
     }
 }
 
 bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line_width, AxisRange& spectral_range, bool reverse,
-    std::shared_ptr<Frame>& frame, const CARTA::PvPreviewSettings& preview_settings, GeneratorProgressCallback progress_callback,
-    CARTA::PvResponse& pv_response, GeneratedImage& pv_image) {
+    std::shared_ptr<Frame>& frame, int stokes_index, const CARTA::PvPreviewSettings& preview_settings,
+    GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response, GeneratedImage& pv_image) {
     // Find or set cached preview cube, then continue.
     // Unpack preview settings
     int preview_id(preview_settings.preview_id());
@@ -919,7 +931,6 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         return false;
     }
     RegionState region_state = cut_region->GetRegionState();
-    auto stokes_index = frame->CurrentStokes();
     PreviewCutParameters cut_parameters(
         file_id, region_id, line_width, reverse, compression, image_quality, animation_quality, region_state.reference_file_id);
     PreviewCubeParameters cube_parameters(
@@ -1228,7 +1239,8 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 }
 
 bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse, bool keep,
-    std::shared_ptr<Frame>& frame, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response, GeneratedImage& pv_image) {
+    std::shared_ptr<Frame>& frame, int stokes_index, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
+    GeneratedImage& pv_image) {
     // Generate PV image by approximating line/polyline as box regions and getting spectral profile for each.
     // Sends updates via progress callback.
     // Return parameters: PvResponse, GeneratedImage, and preview data if is preview.
@@ -1248,7 +1260,6 @@ bool RegionHandler::CalculatePvImage(int file_id, int region_id, int width, Axis
 
     // Common parameters for PV and preview
     bool pv_success(false), cancelled(false);
-    int stokes_index = frame->CurrentStokes();
     casacore::Quantity offset_increment;
     casacore::Matrix<float> pv_data;
     std::string message;
@@ -1411,6 +1422,13 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     int file_id(fitting_request.file_id());
     int region_id(fitting_request.region_id());
 
+    int channel(fitting_request.channel()), stokes_index(fitting_request.stokes());
+    if (!frame->CheckZ(channel) || !frame->CheckStokes(stokes_index)) {
+        fitting_response.set_message(fmt::format("Channel {} or Stokes {} is invalid in image", channel, stokes_index));
+        fitting_response.set_success(false);
+        return false;
+    }
+
     if (region_id == 0) {
         region_id = TEMP_FOV_REGION_ID;
 
@@ -1434,8 +1452,7 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     // Save frame pointer
     SetFrame(file_id, frame);
 
-    AxisRange z_range(frame->CurrentZ());
-    int stokes_index = frame->CurrentStokes();
+    AxisRange z_range(channel);
     StokesSource stokes_source(stokes_index, z_range);
 
     auto region = GetRegion(region_id);
@@ -2421,7 +2438,9 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
     // Set temp region spectral requirements
     std::vector<CARTA::StatsType> required_stats = {CARTA::StatsType::NumPixels, CARTA::StatsType::Mean};
     ConfigId config_id(file_id, temp_region_id);
-    std::string coordinate("z"); // current stokes
+    // Name the stokes, so that the profile is not cancelled when it is not the current stokes
+    auto frame = GetFrame(file_id);
+    std::string coordinate((frame ? frame->GetStokesType(stokes_index) : "") + "z");
     SpectralConfig spectral_config(coordinate, required_stats);
     RegionSpectralConfig region_config;
     region_config.configs.push_back(spectral_config);

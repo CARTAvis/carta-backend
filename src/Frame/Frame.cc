@@ -320,7 +320,27 @@ bool Frame::CheckZ(int z) {
 }
 
 bool Frame::CheckStokes(int stokes) {
-    return (((stokes >= 0) && (stokes < NumStokes())) || Stokes::IsComputed(stokes));
+    if (Stokes::IsComputed(stokes)) {
+        // Check that the image has the Stokes that it is computed from, found in the same way as in PolarizationCalculator
+        if (_image_shape.size() < 4) {
+            return false;
+        }
+        std::vector<casacore::Stokes::StokesTypes> components{casacore::Stokes::Q, casacore::Stokes::U};
+        if (stokes == CARTA::PolarizationType::Ptotal || stokes == CARTA::PolarizationType::PFtotal) {
+            components.push_back(casacore::Stokes::V);
+        }
+        if (stokes == CARTA::PolarizationType::PFtotal || stokes == CARTA::PolarizationType::PFlinear) {
+            components.push_back(casacore::Stokes::I);
+        }
+
+        auto coord_sys = CoordinateSystem();
+        bool has_stokes_coordinate = coord_sys->hasPolarizationCoordinate();
+        return std::all_of(components.begin(), components.end(), [&](casacore::Stokes::StokesTypes type) {
+            int index(type - casacore::Stokes::I); // assume I, Q, U, V without a coordinate
+            return has_stokes_coordinate ? coord_sys->stokesCoordinate().toPixel(index, type) : index < NumStokes();
+        });
+    }
+    return (stokes >= 0) && (stokes < NumStokes());
 }
 
 bool Frame::ZStokesChanged(int z, int stokes) {
@@ -1729,7 +1749,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
 
 bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
     // Get image data with a slicer applied; data must be correctly resized
-    bool data_ok(false);
     casacore::Array<float> tmp(stokes_slicer.slicer.length(), data, casacore::StorageInitPolicy::SHARE);
 
     if (_image_cache_valid && IsCurrentZStokes(stokes_slicer.stokes_source)) {
@@ -1752,16 +1771,18 @@ bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
         casacore::Slicer cache_slicer(slicer_start, slicer_end, casacore::Slicer::endIsLast);
 
         queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false); // read lock
-        casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
-        tmp = image_cache_as_array(cache_slicer);
-        data_ok = true;
-    } else {
-        // Use loader to slice image
-        std::unique_lock<std::mutex> ulock(_image_mutex);
-        data_ok = _loader->GetSlice(tmp, stokes_slicer);
-        _loader->CloseImageIfUpdated();
-        ulock.unlock();
+        // Check again, because the plane can change before the lock
+        if (_image_cache_valid && IsCurrentZStokes(stokes_slicer.stokes_source)) {
+            casacore::Array<float> image_cache_as_array(cache_shape, _image_cache.get(), casacore::StorageInitPolicy::SHARE);
+            tmp = image_cache_as_array(cache_slicer);
+            return true;
+        }
     }
+
+    // Use loader to slice image
+    std::unique_lock<std::mutex> ulock(_image_mutex);
+    bool data_ok = _loader->GetSlice(tmp, stokes_slicer);
+    _loader->CloseImageIfUpdated();
     return data_ok;
 }
 
@@ -1820,7 +1841,14 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {
     std::shared_lock lock(GetActiveTaskMutex());
-    _moment_generator.reset(new MomentGenerator(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source)));
+    std::unique_lock<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
+    auto image = _loader->GetStokesImage(stokes_region.stokes_source);
+    image_lock.unlock();
+    if (!image) {
+        moment_response.set_message("Failed to get the image of the requested Stokes");
+        return false;
+    }
+    _moment_generator.reset(new MomentGenerator(GetFileName(), image));
     _loader->CloseImageIfUpdated();
 
     if (region_state.control_points.empty()) {
@@ -1837,7 +1865,7 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
 
         std::unique_lock<std::mutex> ulock(_image_mutex); // Must lock the image while doing moment calculations
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
-            moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
+            moment_request, moment_response, collapse_results, region_state, GetStokesType(stokes_region.stokes_source.stokes));
         ulock.unlock();
     }
 
@@ -1852,6 +1880,13 @@ void Frame::StopMomentCalc() {
 
 bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::FittingResponse& fitting_response, GeneratedImage& model_image,
     GeneratedImage& residual_image, GeneratorProgressCallback progress_callback, StokesRegion* stokes_region) {
+    int z(fitting_request.channel()), stokes(fitting_request.stokes());
+    if (!CheckZ(z) || !CheckStokes(stokes)) {
+        fitting_response.set_message(fmt::format("Channel {} or Stokes {} is invalid in image", z, stokes));
+        fitting_response.set_success(false);
+        return false;
+    }
+
     if (!_image_fitter) {
         _image_fitter = std::make_unique<ImageFitter>();
     }
@@ -1865,7 +1900,7 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             CARTA::Beam currentBeam = beams[0];
             if (beams.size() > 1) {
                 for (auto beam : beams) {
-                    if (beam.channel() == CurrentZ() && beam.stokes() == CurrentStokes()) {
+                    if (beam.channel() == z && beam.stokes() == stokes) {
                         currentBeam = beam;
                         break;
                     }
@@ -1912,9 +1947,16 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
                 fixed_params, fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback, region_origin(0), region_origin(1));
         } else {
-            FillImageCache();
+            // Fit a copy of the plane, because the image cache changes with the current plane
+            std::vector<float> plane_data(_dims.width * _dims.height);
+            if (!GetSlicerData(GetImageSlicer(AxisRange(z), stokes), plane_data.data())) {
+                spdlog::error("Failed to get data of channel {} and Stokes {}!", z, stokes);
+                fitting_response.set_message("failed to get data");
+                fitting_response.set_success(false);
+                return false;
+            }
 
-            success = _image_fitter->FitImage(_dims.width, _dims.height, _image_cache.get(), beam_size, unit, initial_values, fixed_params,
+            success = _image_fitter->FitImage(_dims.width, _dims.height, plane_data.data(), beam_size, unit, initial_values, fixed_params,
                 fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback);
         }
@@ -1925,9 +1967,11 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             if (stokes_region != nullptr) {
                 output_stokes_region = *stokes_region;
             } else {
-                GetImageRegion(file_id, AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region);
+                GetImageRegion(file_id, AxisRange(z), stokes, output_stokes_region);
             }
+            std::unique_lock<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
             casa::SPIIF image(_loader->GetStokesImage(output_stokes_region.stokes_source));
+            image_lock.unlock();
             success = _image_fitter->GetGeneratedImages(
                 image, output_stokes_region.image_region, GetFileName(), model_image, residual_image, fitting_response);
         }

@@ -104,6 +104,11 @@ public:
     int CurrentZ();
     int CurrentStokes();
     bool IsCurrentZStokes(const StokesSource& stokes_source);
+
+    // Validate z and stokes index values
+    bool CheckZ(int z);
+    bool CheckStokes(int stokes);
+
     int SpectralAxis();
     int StokesAxis();
     int XAxis();
@@ -197,7 +202,7 @@ public:
         RegionState region_state = RegionState());
     void StopMomentCalc();
 
-    // Image fitting
+    // Image fitting: fits the region in stokes_region, or the whole plane if it is not set
     bool FitImage(const CARTA::FittingRequest& fitting_request, CARTA::FittingResponse& fitting_response, GeneratedImage& model_image,
         GeneratedImage& residual_image, GeneratorProgressCallback progress_callback, StokesRegion* stokes_region = nullptr);
     void StopFitting();
@@ -226,10 +231,6 @@ public:
     bool CalculateVectorField(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
 
 protected:
-    // Validate z and stokes index values
-    bool CheckZ(int z);
-    bool CheckStokes(int stokes);
-
     // Check whether z or stokes has changed
     bool ZStokesChanged(int z, int stokes);
 
