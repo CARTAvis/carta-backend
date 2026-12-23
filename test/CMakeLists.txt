@@ -51,6 +51,7 @@ set(TEST_SOURCES
         TestMain.cc
         TestMoment.cc
         TestNormalizedUnits.cc
+        TestOutputFileIds.cc
         TestProgramSettings.cc
         TestPvGenerator.cc
         TestRegion.cc
