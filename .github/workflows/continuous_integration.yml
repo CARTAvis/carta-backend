@@ -84,10 +84,6 @@ jobs:
 
       - name: Run unit tests
         shell: bash
-        env:
-          # The threads share the coverage counters, so many OpenMP threads slow each other down. This limit also holds
-          # after a test calls ThreadManager::SetThreadLimit, unlike the --omp_threads option of the tests.
-          OMP_THREAD_LIMIT: 4
         run: |
           cd build/test
           ASAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/debug/asan/myasan.supp \
