@@ -130,6 +130,10 @@ std::string Frame::GetFileName() {
 
 std::shared_ptr<casacore::CoordinateSystem> Frame::CoordinateSystem(const StokesSource& stokes_source) {
     if (IsValid()) {
+        std::unique_lock<std::mutex> image_lock(_image_mutex, std::defer_lock);
+        if (!stokes_source.IsOriginalImage()) {
+            image_lock.lock(); // the loader may create or replace its computed Stokes image
+        }
         return _loader->GetCoordinateSystem(stokes_source);
     }
     return std::make_shared<casacore::CoordinateSystem>();
@@ -137,9 +141,13 @@ std::shared_ptr<casacore::CoordinateSystem> Frame::CoordinateSystem(const Stokes
 
 casacore::IPosition Frame::ImageShape(const StokesSource& stokes_source) {
     casacore::IPosition ipos;
-    if (stokes_source.IsOriginalImage() && IsValid()) {
+    if (!IsValid()) {
+        return ipos;
+    }
+    if (stokes_source.IsOriginalImage()) {
         ipos = _image_shape;
     } else {
+        std::lock_guard<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
         auto image = _loader->GetStokesImage(stokes_source);
         if (image) {
             ipos = image->shape();
@@ -1060,9 +1068,14 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             required_stats.push_back(stats_config.stats_types(i));
         }
 
+        auto has_required_stats = [&required_stats](const std::map<CARTA::StatsType, double>& stats_map) {
+            return std::all_of(required_stats.begin(), required_stats.end(),
+                [&stats_map](CARTA::StatsType type) { return stats_map.find(type) != stats_map.end(); });
+        };
+
         // Use loader image stats
         auto& image_stats = _loader->GetImageStats(stokes, z);
-        if (image_stats.full) {
+        if (image_stats.full && has_required_stats(image_stats.basic_stats)) {
             FillStatistics(stats_data, required_stats, image_stats.basic_stats);
             stats_data_callback(stats_data);
             continue;
@@ -1070,11 +1083,22 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
         // Use cached stats
         ChannelKey cache_key(stokes, z);
-        if (_image_stats.count(cache_key)) {
-            auto stats_map = _image_stats[cache_key];
-            FillStatistics(stats_data, required_stats, stats_map);
+        auto cached = _image_stats.find(cache_key);
+        if (cached != _image_stats.end() && has_required_stats(cached->second)) {
+            FillStatistics(stats_data, required_stats, cached->second);
             stats_data_callback(stats_data);
             continue;
+        }
+
+        // Start from the cached and loader statistics, and calculate only the missing ones.
+        std::map<CARTA::StatsType, double> stats_map;
+        if (cached != _image_stats.end()) {
+            stats_map = cached->second;
+        }
+        if (image_stats.full) {
+            for (const auto& [type, value] : image_stats.basic_stats) {
+                stats_map.try_emplace(type, value);
+            }
         }
 
         Timer t;
@@ -1082,9 +1106,11 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
         bool per_z(false);
         std::map<CARTA::StatsType, std::vector<double>> stats_vector_map;
-        if (GetSlicerStats(stokes_slicer, required_stats, per_z, stats_vector_map)) {
+        std::vector<CARTA::StatsType> missing_stats;
+        std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(missing_stats),
+            [&stats_map](CARTA::StatsType type) { return !stats_map.count(type); });
+        if (GetSlicerStats(stokes_slicer, missing_stats, per_z, stats_vector_map)) {
             // convert vector to single value in map
-            std::map<CARTA::StatsType, double> stats_map;
             for (auto& value : stats_vector_map) {
                 stats_map[value.first] = value.second[0];
             }
@@ -1093,8 +1119,8 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
 
-            // cache results
-            _image_stats[cache_key] = stats_map;
+            // cache results, only after a successful calculation
+            _image_stats[cache_key] = std::move(stats_map);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }
@@ -1408,11 +1434,6 @@ bool Frame::SetSpectralRequirements(int region_id, const std::vector<CARTA::SetS
         return false;
     }
 
-    if (configs.empty()) {
-        _cursor_spectral_configs.clear();
-        return true;
-    }
-
     std::vector<SpectralConfig> spectral_configs;
     for (auto& config : configs) {
         std::string coordinate(config.coordinate());
@@ -1443,7 +1464,10 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     }
 
     // No spectral profile requirements
-    if (_cursor_spectral_configs.empty()) {
+    std::unique_lock<std::mutex> ulock(_spectral_mutex);
+    auto current_configs = _cursor_spectral_configs;
+    ulock.unlock();
+    if (current_configs.empty()) {
         return false;
     }
 
@@ -1452,10 +1476,6 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
     PointXy start_cursor = _cursor; // if cursor changes, cancel profiles
 
     Timer t;
-    std::vector<SpectralConfig> current_configs;
-    std::unique_lock<std::mutex> ulock(_spectral_mutex);
-    current_configs.insert(current_configs.begin(), _cursor_spectral_configs.begin(), _cursor_spectral_configs.end());
-    ulock.unlock();
 
     for (auto& config : current_configs) {
         if (!(_cursor == start_cursor) || !IsConnected()) {
@@ -1666,8 +1686,10 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
 
     if (data.empty()) {
         // Apply region to image to get SubImage data
+        // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+        std::lock_guard<std::mutex> guard(_image_mutex);
         casacore::SubImage<float> sub_image;
-        bool subimage_ok = GetRegionSubImage(stokes_region, sub_image);
+        bool subimage_ok = _loader->GetSubImage(stokes_region, sub_image);
 
         if (!subimage_ok) {
             return false;
@@ -1684,8 +1706,7 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             casacore::Slicer slicer(start, count); // entire subimage
             bool is_computed_stokes(!stokes_region.stokes_source.IsOriginalImage());
 
-            // Get image data and mask, with image mutex locked
-            std::unique_lock<std::mutex> ulock(_image_mutex);
+            // Get image data and mask
             if (_loader->IsGenerated() || is_computed_stokes) { // For the image in memory
                 casacore::Array<float> tmpdata;
                 sub_image.doGetSlice(tmpdata, slicer);
@@ -1699,7 +1720,6 @@ bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>&
             // Get mask that defines region in subimage bounding box
             casacore::Array<bool> tmpmask;
             sub_image.doGetMaskSlice(tmpmask, slicer);
-            ulock.unlock();
             region_mask = tmpmask.tovector();
         } catch (const casacore::AipsError& err) {
             data.clear();
@@ -1760,15 +1780,17 @@ bool Frame::GetSlicerData(const StokesSlicer& stokes_slicer, float* data) {
 }
 
 bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
-    std::map<CARTA::StatsType, std::vector<double>>& stats_values) {
+    std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::function<bool()>& is_cancelled) {
     // Get stats for image data with a region applied
+    // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+    std::lock_guard<std::mutex> guard(_image_mutex);
     casacore::SubImage<float> sub_image;
-    bool subimage_ok = GetRegionSubImage(stokes_region, sub_image);
+    bool subimage_ok = _loader->GetSubImage(stokes_region, sub_image);
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
-        return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        return CalcStatsValues(
+            stats_values, required_stats, sub_image, per_z, [&] { return !IsConnected() || (is_cancelled && is_cancelled()); });
     }
 
     return subimage_ok;
@@ -1777,13 +1799,14 @@ bool Frame::GetRegionStats(const StokesRegion& stokes_region, const std::vector<
 bool Frame::GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA::StatsType>& required_stats, bool per_z,
     std::map<CARTA::StatsType, std::vector<double>>& stats_values) {
     // Get stats for image data with a slicer applied
+    // Declared before the SubImage, which must be destroyed under the lock: its destructor can call the HDF5 library
+    std::lock_guard<std::mutex> guard(_image_mutex);
     casacore::SubImage<float> sub_image;
-    bool subimage_ok = GetSlicerSubImage(stokes_slicer, sub_image);
+    bool subimage_ok = _loader->GetSubImage(stokes_slicer, sub_image);
     _loader->CloseImageIfUpdated();
 
     if (subimage_ok) {
-        std::lock_guard<std::mutex> guard(_image_mutex);
-        return CalcStatsValues(stats_values, required_stats, sub_image, per_z);
+        return CalcStatsValues(stats_values, required_stats, sub_image, per_z, [this] { return !IsConnected(); });
     }
     return subimage_ok;
 }
@@ -1801,6 +1824,10 @@ bool Frame::GetLoaderSpectralData(int region_id, const AxisRange& z_range, int s
     const casacore::IPosition& origin, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress) {
     // Get spectral data from loader (add image mutex for swizzled data)
     return _loader->GetRegionSpectralData(region_id, z_range, stokes, mask, origin, _image_mutex, results, progress);
+}
+
+void Frame::RemoveLoaderSpectralData(int region_id) {
+    _loader->RemoveRegionSpectralData(region_id);
 }
 
 bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
@@ -2003,18 +2030,14 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
 
     // Try to save file from loader (for entire LEL image in CASA format only)
     if (!region && !change_rest_freq) {
+        std::lock_guard<std::mutex> image_lock(_image_mutex);
         if (_loader->SaveFile(output_file_type, output_filename.string(), message)) {
             save_file_ack.set_success(true);
             return;
         }
     }
 
-    // Begin with entire image
     auto image_shape = ImageShape();
-    casacore::ImageInterface<float>* image = _loader->GetImage().get();
-
-    // Modify image to export
-    casacore::SubImage<float> sub_image;
     std::shared_ptr<casacore::LCRegion> image_region;
     casacore::IPosition region_shape;
 
@@ -2030,10 +2053,21 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
         region_shape = image_region->shape();
     }
 
+    // Lock the image until the file is saved and the SubImage is destroyed, because creating, copying and destroying it use the image
+    std::lock_guard<std::mutex> image_lock(_image_mutex);
+
+    // Begin with entire image
+    casacore::ImageInterface<float>* image = _loader->GetImage().get();
+
+    // Modify image to export
+    casacore::SubImage<float> sub_image;
+    std::unique_ptr<casacore::ImageInterface<float>> cloned_image;
+
     //// Todo: support saving computed stokes images
     if (image_shape.size() == 2) {
-        if (region && GetRegionSubImage(StokesRegion(StokesSource(), ImageRegion(image_region->cloneRegion())), sub_image)) {
-            image = sub_image.cloneII();
+        if (region && _loader->GetSubImage(StokesRegion(StokesSource(), ImageRegion(image_region->cloneRegion())), sub_image)) {
+            cloned_image.reset(sub_image.cloneII());
+            image = cloned_image.get();
             _loader->CloseImageIfUpdated();
         }
     } else if (image_shape.size() > 2 && image_shape.size() < 5) {
@@ -2050,10 +2084,11 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
 
             // If keep degenerated axes
             if (save_file_msg.keep_degenerate()) {
-                image = sub_image.cloneII();
+                cloned_image.reset(sub_image.cloneII());
             } else {
-                image = casacore::SubImage<float>(sub_image, casacore::AxesSpecifier(false), true).cloneII();
+                cloned_image.reset(casacore::SubImage<float>(sub_image, casacore::AxesSpecifier(false), true).cloneII());
             }
+            image = cloned_image.get();
         } catch (const casacore::AipsError& error) {
             message = error.getMesg();
             save_file_ack.set_success(false);
@@ -2077,21 +2112,17 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     // Export image data to file
     bool success(false);
     try {
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Lock the image while saving the file
-        {
-            switch (output_file_type) {
-                case CARTA::FileType::CASA:
-                    success = ExportCASAImage(*image, output_filename, message);
-                    break;
-                case CARTA::FileType::FITS:
-                    success = ExportFITSImage(*image, output_filename, message);
-                    break;
-                default:
-                    message = fmt::format("Could not export file. Unknown file type {}.", FileTypeString[output_file_type]);
-                    break;
-            }
+        switch (output_file_type) {
+            case CARTA::FileType::CASA:
+                success = ExportCASAImage(*image, output_filename, message);
+                break;
+            case CARTA::FileType::FITS:
+                success = ExportFITSImage(*image, output_filename, message);
+                break;
+            default:
+                message = fmt::format("Could not export file. Unknown file type {}.", FileTypeString[output_file_type]);
+                break;
         }
-        ulock.unlock(); // Unlock the image
 
         if (success) {
             spdlog::info("Exported a {} file \'{}\'.", FileTypeString[output_file_type], output_filename.string());
@@ -2207,8 +2238,6 @@ bool Frame::ExportFITSImage(casacore::ImageInterface<casacore::Float>& image, fs
 // Input save_file_msg as the parameters from the request, which gives input range
 // Return void
 void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& stokes, const CARTA::SaveFile& save_file_msg) {
-    auto image_shape = ImageShape();
-
     // Default for channels
     int channels_max = _dims.depth;
     int channels_start = 0;
