@@ -8,6 +8,8 @@
 
 #include "RegionStatistics.h"
 
+#include <algorithm>
+
 #include "Util/File.h"
 #include "Util/Message.h"
 
@@ -64,7 +66,8 @@ std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const S
 }
 
 bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message) {
+    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message,
+    const std::function<bool()>& is_cancelled) {
     bool success(false);
     int z(stokes_region.stokes_source.z_range.from);
     int stokes_index(stokes_region.stokes_source.stokes);
@@ -79,11 +82,19 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         return true;
     }
 
-    // Use cached stats if valid and they have every required type (shared lock allows concurrent readers)
+    // Get the cached stats; an entry may have only some of the required ones
+    std::map<CARTA::StatsType, double> stats_results;
+    auto get_cached_stats = [&] {
+        return cache->valid && cache->GetStats(stats_results) &&
+               std::all_of(required_stats.begin(), required_stats.end(),
+                   [&stats_results](CARTA::StatsType type) { return stats_results.count(type) > 0; });
+    };
+
+    // Use cached stats if complete (shared lock allows concurrent readers)
     {
         std::shared_lock read_lock(cache->mutex);
-        if (cache->valid && cache->HasStats(required_stats)) {
-            FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
+        if (get_cached_stats()) {
+            FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
             return true;
         }
     } // release read lock before requesting write lock
@@ -91,9 +102,9 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     // Hold write lock for the whole calculation, so other threads wait for the result instead of reading partial data
     std::unique_lock write_lock(cache->mutex);
 
-    // Check again: another thread may have calculated it while this one waited
-    if (cache->valid && cache->HasStats(required_stats)) {
-        FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
+    // Check again: another thread may have calculated them while this one waited
+    if (get_cached_stats()) {
+        FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
         return true;
     }
 
@@ -111,28 +122,24 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         return true;
     }
 
-    // Calculate the stats types that are not cached
-    std::vector<CARTA::StatsType> missing_stats;
-    for (const auto& type : required_stats) {
-        if (!cache->valid || (cache->stats.find(type) == cache->stats.end())) {
-            missing_stats.push_back(type);
-        }
-    }
-
+    // Calculate missing stats
     bool per_z(false);
     std::map<CARTA::StatsType, std::vector<double>> stats_map;
-    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map)) {
-        // cache results with the types cached before; on failure the entry is unchanged and the next thread recalculates
-        if (!cache->valid) {
-            cache->stats.clear();
-        }
+    std::vector<CARTA::StatsType> missing_stats;
+    std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(missing_stats),
+        [&stats_results](CARTA::StatsType type) { return !stats_results.count(type); });
+    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map, is_cancelled)) {
+        // convert vector to single value in map
         for (const auto& [type, statistic] : stats_map) {
-            cache->stats[type] = statistic[0];
+            stats_results[type] = statistic[0];
         }
-        cache->valid = true;
 
         // add values to message
-        FillStatistics(stats_data_message, required_stats, cache->stats); // Message helper
+        FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
+
+        // cache results; on failure or cancel the entry is not changed and the next thread recalculates
+        cache->stats = stats_results;
+        cache->valid = true;
         return true;
     }
 
