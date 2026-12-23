@@ -14,6 +14,7 @@
 #include <memory>
 #include <thread>
 #include <tuple>
+#include <unordered_set>
 #include <vector>
 
 #include <casacore/casa/OS/File.h>
@@ -537,16 +538,9 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
             // remove loader from the cache (if we open another copy of this file, we will need a new loader object)
             _loaders.Remove(fullname);
 
-            if (frame->IsValid()) {
-                // Check if the old _frames[file_id] object exists. If so, delete it.
-                if (_frames.count(file_id) > 0) {
-                    DeleteFrame(file_id);
-                }
-                std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
-                _frames[file_id] = std::move(frame);
-                _last_file_id = file_id;
-                lock.unlock();
-
+            if (!frame->IsValid()) {
+                err_message = frame->GetErrorMessage();
+            } else if (AddFrame(file_id, std::move(frame), false, err_message)) {
                 // copy file info, extended file info
                 auto response_file_info = Message::FileInfo(file_info.name(), file_info.type(), file_info.size(), hdu);
                 *ack.mutable_file_info() = response_file_info;
@@ -569,8 +563,6 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                     *ack.mutable_beam_table() = {beams.begin(), beams.end()};
                 }
                 success = true;
-            } else {
-                err_message = frame->GetErrorMessage();
             }
         }
     }
@@ -594,8 +586,8 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
     return success;
 }
 
-bool Session::OnOpenFile(
-    int file_id, const string& name, std::shared_ptr<casacore::ImageInterface<casacore::Float>> image, CARTA::OpenFileAck* open_file_ack) {
+bool Session::OnOpenFile(int file_id, const string& name, std::shared_ptr<casacore::ImageInterface<casacore::Float>> image,
+    CARTA::OpenFileAck* open_file_ack, bool is_generated) {
     // Response message for opening a file
     open_file_ack->set_file_id(file_id);
 
@@ -610,15 +602,9 @@ bool Session::OnOpenFile(
         // Create Frame for image
         auto frame = std::make_unique<Frame>(_id, image_loader, "");
 
-        if (frame->IsValid()) {
-            if (_frames.count(file_id) > 0) {
-                DeleteFrame(file_id);
-            }
-            std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
-            _frames[file_id] = std::move(frame);
-            _last_file_id = file_id;
-            lock.unlock();
-
+        if (!frame->IsValid()) {
+            err_message = frame->GetErrorMessage();
+        } else if (AddFrame(file_id, std::move(frame), is_generated, err_message)) {
             // Set file info, extended file info
             auto response_file_info = Message::FileInfo(name, CARTA::FileType::CASA);
             *open_file_ack->mutable_file_info() = response_file_info;
@@ -630,8 +616,6 @@ bool Session::OnOpenFile(
                 *open_file_ack->mutable_beam_table() = {beams.begin(), beams.end()};
             }
             success = true;
-        } else {
-            err_message = frame->GetErrorMessage();
         }
     }
 
@@ -654,9 +638,27 @@ void Session::OnCloseFile(const CARTA::CloseFile& message) {
     DeleteFrame(file_id);
 }
 
+bool Session::AddFrame(int file_id, std::shared_ptr<Frame> frame, bool is_generated, std::string& message) {
+    std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
+    if (!is_generated && _reserved_file_ids.count(file_id)) {
+        message = fmt::format("File id {} is reserved for a generated image", file_id);
+        return false;
+    }
+    if (_frames.count(file_id)) {
+        DeleteLockedFrame(file_id);
+    }
+    _frames[file_id] = std::move(frame);
+    _last_file_id = std::max(_last_file_id, file_id);
+    return true;
+}
+
 void Session::DeleteFrame(int file_id) {
-    // call destructor and erase from map
     std::unique_lock<std::mutex> lock(_frame_mutex);
+    DeleteLockedFrame(file_id);
+}
+
+void Session::DeleteLockedFrame(int file_id) {
+    // call destructor and erase from map
     if (file_id == ALL_FILES) {
         for (auto& frame : _frames) {
             frame.second->WaitForTaskCancellation(); // call to stop Frame's jobs and wait for jobs finished
@@ -1418,6 +1420,58 @@ void Session::OnCatalogFilter(CARTA::CatalogFilterRequest filter_request, uint32
     });
 }
 
+bool Session::ReserveFileIds(
+    const google::protobuf::RepeatedField<int32_t>& requested_ids, int num_images, std::vector<int>& file_ids, std::string& message) {
+    if (requested_ids.empty()) {
+        return true;
+    }
+
+    if (requested_ids.size() != num_images) {
+        message = fmt::format("The request has {} file ids for {} generated images", requested_ids.size(), num_images);
+        return false;
+    }
+
+    std::unordered_set<int> checked_ids;
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    for (int file_id : requested_ids) {
+        if (file_id < 0 || _frames.count(file_id) || _reserved_file_ids.count(file_id) || !checked_ids.insert(file_id).second) {
+            message = fmt::format("File id {} for a generated image is invalid or already used", file_id);
+            return false;
+        }
+    }
+    _reserved_file_ids.insert(requested_ids.begin(), requested_ids.end());
+    file_ids.assign(requested_ids.begin(), requested_ids.end());
+    return true;
+}
+
+bool Session::ReserveNextFileIds(int num_images, std::vector<int>& file_ids, std::string& message) {
+    if (!file_ids.empty()) {
+        return true;
+    }
+
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    int last_id(_last_file_id);
+    for (int file_id : _reserved_file_ids) {
+        last_id = std::max(last_id, file_id);
+    }
+    if (num_images > std::numeric_limits<int>::max() - std::max(last_id, 0)) {
+        message = "There are no unused file ids for the generated images";
+        return false;
+    }
+    for (int i = 1; i <= num_images; ++i) {
+        file_ids.push_back(last_id + i);
+        _reserved_file_ids.insert(last_id + i);
+    }
+    return true;
+}
+
+void Session::ReleaseFileIds(const std::vector<int>& file_ids) {
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    for (int file_id : file_ids) {
+        _reserved_file_ids.erase(file_id);
+    }
+}
+
 void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32_t request_id) {
     int file_id(moment_request.file_id());
     int region_id(moment_request.region_id());
@@ -1433,7 +1487,11 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         // Do calculations
         std::vector<GeneratedImage> collapse_results;
         CARTA::MomentResponse moment_response;
-        if (region_id > 0) {
+        std::vector<int> output_file_ids;
+        std::string message;
+        if (!ReserveFileIds(moment_request.output_file_ids(), moment_request.moments_size(), output_file_ids, message)) {
+            moment_response.set_message(message);
+        } else if (region_id > 0) {
             _region_handler->CalculateMoments(
                 file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
         } else {
@@ -1449,13 +1507,25 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
             }
         }
 
-        // Open moments images from the cache, open files acknowledgements will be sent to the frontend
-        int next_file_id = GetNextFileId();
-        for (int i = 0; i < collapse_results.size(); ++i) {
-            auto& collapse_result = collapse_results[i];
-            auto* open_file_ack = moment_response.add_open_file_acks();
-            OnOpenFile(next_file_id++, collapse_result.name, collapse_result.image, open_file_ack);
+        if (!ReserveNextFileIds(collapse_results.size(), output_file_ids, message)) {
+            moment_response.set_success(false);
+            moment_response.set_message(message);
+            collapse_results.clear();
         }
+
+        // Open moments images from the cache, open files acknowledgements will be sent to the frontend
+        // MomentGenerator can leave out the median coordinate. The other images keep the ids of their moments.
+        bool has_left_out_moment(collapse_results.size() < output_file_ids.size());
+        int id_index(0);
+        for (auto& collapse_result : collapse_results) {
+            if (has_left_out_moment && moment_request.moments(id_index) == CARTA::Moment::MEDIAN_COORDINATE) {
+                has_left_out_moment = false;
+                ++id_index;
+            }
+            auto* open_file_ack = moment_response.add_open_file_acks();
+            OnOpenFile(output_file_ids[id_index++], collapse_result.name, collapse_result.image, open_file_ack, true);
+        }
+        ReleaseFileIds(output_file_ids);
 
         // Send moment response message
         SendEvent(CARTA::EventType::MOMENT_RESPONSE, request_id, moment_response);
@@ -1541,9 +1611,14 @@ void Session::OnPvRequest(const CARTA::PvRequest& pv_request, uint32_t request_i
     CARTA::PvResponse pv_response;
 
     if (_frames.count(file_id)) {
+        std::vector<int> output_file_ids;
+        std::string message;
         if (!_region_handler || (region_id <= CURSOR_REGION_ID)) {
             pv_response.set_success(false);
             pv_response.set_message("Invalid region id.");
+        } else if (!pv_request.has_preview_settings() && !ReserveFileIds(pv_request.output_file_ids(), 1, output_file_ids, message)) {
+            pv_response.set_success(false);
+            pv_response.set_message(message);
         } else {
             Timer t;
             bool is_preview(pv_request.has_preview_settings());
@@ -1582,11 +1657,16 @@ void Session::OnPvRequest(const CARTA::PvRequest& pv_request, uint32_t request_i
                 };
 
                 if (_region_handler->CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image)) {
-                    // Fill response OpenFileAck
-                    int next_file_id = GetNextFileId();
-                    auto* open_file_ack = pv_response.mutable_open_file_ack();
-                    OnOpenFile(next_file_id, pv_image.name, pv_image.image, open_file_ack);
+                    if (ReserveNextFileIds(1, output_file_ids, message)) {
+                        // Fill response OpenFileAck
+                        auto* open_file_ack = pv_response.mutable_open_file_ack();
+                        OnOpenFile(output_file_ids[0], pv_image.name, pv_image.image, open_file_ack, true);
+                    } else {
+                        pv_response.set_success(false);
+                        pv_response.set_message(message);
+                    }
                 }
+                ReleaseFileIds(output_file_ids);
             }
             spdlog::performance("Generate pv response in {:.3f} ms", t.Elapsed().ms());
         }
@@ -1636,7 +1716,13 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
             SendEvent(CARTA::EventType::FITTING_PROGRESS, request_id, fitting_progress);
         };
 
-        if (region_id != IMAGE_REGION_ID) {
+        std::vector<int> output_file_ids;
+        int num_images = (fitting_request.create_model_image() ? 1 : 0) + (fitting_request.create_residual_image() ? 1 : 0);
+        std::string message;
+
+        if (!ReserveFileIds(fitting_request.output_file_ids(), num_images, output_file_ids, message)) {
+            fitting_response.set_message(message);
+        } else if (region_id != IMAGE_REGION_ID) {
             if (!_region_handler) {
                 _region_handler = std::unique_ptr<RegionHandler>(new RegionHandler());
             }
@@ -1646,17 +1732,24 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
             success = _frames.at(file_id)->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
         }
 
+        if (success && !ReserveNextFileIds(num_images, output_file_ids, message)) {
+            success = false;
+            fitting_response.set_success(false);
+            fitting_response.set_message(message);
+        }
+
         if (success) {
-            int next_file_id = GetNextFileId();
+            int image_index(0);
             if (fitting_request.create_model_image()) {
                 auto* model_image_open_file_ack = fitting_response.mutable_model_image();
-                OnOpenFile(next_file_id, model_image.name, model_image.image, model_image_open_file_ack);
+                OnOpenFile(output_file_ids[image_index++], model_image.name, model_image.image, model_image_open_file_ack, true);
             }
             if (fitting_request.create_residual_image()) {
                 auto* residual_image_open_file_ack = fitting_response.mutable_residual_image();
-                OnOpenFile(++next_file_id, residual_image.name, residual_image.image, residual_image_open_file_ack);
+                OnOpenFile(output_file_ids[image_index], residual_image.name, residual_image.image, residual_image_open_file_ack, true);
             }
         }
+        ReleaseFileIds(output_file_ids);
 
         spdlog::performance("Fit 2D image in {:.3f} ms", t.Elapsed().ms());
         SendEvent(CARTA::EventType::FITTING_RESPONSE, request_id, fitting_response);

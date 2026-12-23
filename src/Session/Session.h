@@ -16,6 +16,7 @@
 #include <mutex>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -63,7 +64,7 @@ public:
     void OnFileInfoRequest(const CARTA::FileInfoRequest& request, uint32_t request_id);
     bool OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bool silent = false);
     bool OnOpenFile(int file_id, const string& name, std::shared_ptr<casacore::ImageInterface<casacore::Float>> image,
-        CARTA::OpenFileAck* open_file_ack);
+        CARTA::OpenFileAck* open_file_ack, bool is_generated = false);
     void OnCloseFile(const CARTA::CloseFile& message);
     void OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int channel = CURRENT_Z, int animation_id = 0, bool skip_data = false);
     void OnSetImageChannels(const CARTA::SetImageChannels& message);
@@ -246,13 +247,19 @@ protected:
     bool FillExtendedFileInfo(CARTA::FileInfoExtended& extended_info, std::shared_ptr<casacore::ImageInterface<float>> image,
         const std::string& filename, std::string& message, std::shared_ptr<FileLoader>& image_loader);
 
-    // Next unused file id for generated images
-    inline int GetNextFileId() {
-        return _last_file_id + 1;
-    }
+    // Reserve the file ids that a request chooses for its generated images. A request can choose none.
+    // No other file can be opened with a reserved id.
+    bool ReserveFileIds(
+        const google::protobuf::RepeatedField<int32_t>& requested_ids, int num_images, std::vector<int>& file_ids, std::string& message);
+    // Reserve the next unused file ids for generated images, if the request did not choose any
+    bool ReserveNextFileIds(int num_images, std::vector<int>& file_ids, std::string& message);
+    void ReleaseFileIds(const std::vector<int>& file_ids);
 
+    // Add a Frame, and delete the one that has the same file id. Only a generated image can use a reserved id.
+    bool AddFrame(int file_id, std::shared_ptr<Frame> frame, bool is_generated, std::string& message);
     // Delete Frame(s)
     void DeleteFrame(int file_id);
+    void DeleteLockedFrame(int file_id); // _frame_mutex must be locked
 
     // Specialized for cube; accumulate per-z histograms and send progress messages
     bool CalculateCubeHistogram(int file_id, CARTA::RegionHistogramData& cube_histogram_message);
@@ -298,7 +305,8 @@ protected:
 
     // Frame; key is file_id; shared with RegionHandler for data streams
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
-    int _last_file_id;
+    int _last_file_id = -1;                     // highest file id used
+    std::unordered_set<int> _reserved_file_ids; // for the images that running requests generate
     std::mutex _frame_mutex;
 
     // Statistics work of this session. One stats task at a time applies the queued requirements and calculates the queued statistics,
