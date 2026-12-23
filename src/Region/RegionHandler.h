@@ -96,7 +96,13 @@ private:
     bool RegionSet(int region_id, bool check_annotation = false);
     bool FrameSet(int file_id);
 
+    // Access to _frames. GetFrame returns nullptr if the file is not set.
+    std::shared_ptr<Frame> GetFrame(int file_id);
+    void SetFrame(int file_id, std::shared_ptr<Frame> frame);
+    void EraseFrame(int file_id);
+
     // Requirements helpers
+    std::vector<SpectralConfig> GetSpectralConfigs(const ConfigId& config_id);
     bool HasSpectralRequirements(
         int region_id, int file_id, const std::string& coordinate, const std::vector<CARTA::StatsType>& required_stats);
     void UpdateNewSpectralRequirements(int region_id);
@@ -161,17 +167,20 @@ private:
 
     // Frames: key is file_id
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
+    std::mutex _frame_mutex;
 
     // Region analysis
-    std::unordered_map<int, std::unique_ptr<RegionHistogram>> _region_histograms;
+    std::unordered_map<int, std::shared_ptr<RegionHistogram>> _region_histograms;
     std::unordered_map<int, std::shared_ptr<RegionSpatialProfile>> _region_spatial_profiles;
-    std::unordered_map<int, std::unique_ptr<RegionStatistics>> _region_statistics;
+    std::unordered_map<int, std::shared_ptr<RegionStatistics>> _region_statistics;
+    std::mutex _region_analysis_mutex; // protects _region_histograms and _region_statistics maps
     std::mutex _spatial_mutex;
 
     // Spectral profile requirements, cache, and list of supported stats
     std::unordered_map<ConfigId, RegionSpectralConfig> _spectral_req;
-    std::unordered_map<CacheId, SpectralCache> _spectral_cache;
-    std::mutex _spectral_mutex;
+    std::unordered_map<CacheId, std::shared_ptr<SpectralCache>> _spectral_cache;
+    std::mutex _spectral_mutex;       // protects _spectral_req
+    std::mutex _spectral_cache_mutex; // protects _spectral_cache map only; entries have their own mutex
     std::vector<CARTA::StatsType> _spectral_stats = {CARTA::StatsType::Sum, CARTA::StatsType::FluxDensity, CARTA::StatsType::Mean,
         CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
         CARTA::StatsType::Extrema, CARTA::StatsType::NumPixels};
