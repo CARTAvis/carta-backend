@@ -6,6 +6,12 @@ on:
       - dev
       - release/*
   pull_request:
+
+# A new push to a pull request cancels its older run. Every other run has a group of its own, so it is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
 
 
@@ -78,6 +84,10 @@ jobs:
 
       - name: Run unit tests
         shell: bash
+        env:
+          # The threads share the coverage counters, so many OpenMP threads slow each other down. This limit also holds
+          # after a test calls ThreadManager::SetThreadLimit, unlike the --omp_threads option of the tests.
+          OMP_THREAD_LIMIT: 4
         run: |
           cd build/test
           ASAN_OPTIONS=suppressions=$GITHUB_WORKSPACE/debug/asan/myasan.supp \
