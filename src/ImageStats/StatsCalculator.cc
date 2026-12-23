@@ -61,6 +61,31 @@ private:
     std::function<bool()> _is_cancelled;
 };
 
+// Part of an image with the same check as CancellableImage. Creating one for each plane costs less than a SubLattice of a
+// CancellableImage, which copies the image and its coordinates.
+class CancellableLattice : public casacore::SubLattice<float> {
+public:
+    CancellableLattice(
+        const casacore::MaskedLattice<float>& lattice, const casacore::Slicer& slicer, const std::function<bool()>& is_cancelled)
+        : casacore::SubLattice<float>(lattice, slicer), _is_cancelled(is_cancelled) {}
+
+    // The iterators of casacore read a clone.
+    casacore::MaskedLattice<float>* cloneML() const override {
+        return new CancellableLattice(*this);
+    }
+
+protected:
+    casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+        if (_is_cancelled && _is_cancelled()) {
+            throw StatsCancelled();
+        }
+        return casacore::SubLattice<float>::doGetSlice(buffer, section);
+    }
+
+private:
+    std::function<bool()> _is_cancelled;
+};
+
 void CalcBasicStats(BasicStats<float>& stats, const float* data, const size_t data_size) {
     // Calculate stats in BasicStats struct
     BasicStatsCalculator<float> mm(data, data_size);
@@ -79,7 +104,7 @@ Histogram CalcHistogram(int num_bins, const HistogramBounds& bounds, const float
 static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stats_values,
     const std::vector<CARTA::StatsType>& requested_stats, const casacore::ImageInterface<float>& image, bool per_channel,
     const std::function<bool()>& is_cancelled) {
-    // Read the pixels through this image only; use the original image for its region and metadata.
+    // casacore::ImageStatistics reads the pixels through this image; use the original image for its region and metadata.
     const CancellableImage cancellable_image(image, is_cancelled);
 
     // Use ImageStatistics to fill statistics values according to type;
@@ -155,8 +180,8 @@ static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stat
                 {-std::numeric_limits<float>::max(), std::numeric_limits<float>::max()}};
             casacore::LatticeStepper stepper(image_shape, cursor_shape);
             for (stepper.reset(); !stepper.atEnd(); stepper++) {
-                casacore::SubLattice<float> plane(
-                    cancellable_image, casacore::Slicer(stepper.position(), stepper.endPosition(), casacore::Slicer::endIsLast));
+                CancellableLattice plane(
+                    image, casacore::Slicer(stepper.position(), stepper.endPosition(), casacore::Slicer::endIsLast), is_cancelled);
                 casacore::LatticeStatsDataProvider<float> lattice_provider;
                 casacore::MaskedLatticeStatsDataProvider<float> masked_provider;
                 casacore::LatticeStatsDataProviderBase<float>* provider;
