@@ -9,6 +9,7 @@
 #ifndef CARTA_SRC_IMAGESTATS_STATSCALCULATOR_H_
 #define CARTA_SRC_IMAGESTATS_STATSCALCULATOR_H_
 
+#include <functional>
 #include <vector>
 
 #include <casacore/images/Images/ImageInterface.h>
@@ -32,7 +33,11 @@ static std::unordered_map<CARTA::StatsType, casacore::LatticeStatsBase::Statisti
     {CARTA::StatsType::Sum, casacore::LatticeStatsBase::SUM}, {CARTA::StatsType::Mean, casacore::LatticeStatsBase::MEAN},
     {CARTA::StatsType::RMS, casacore::LatticeStatsBase::RMS}, {CARTA::StatsType::Sigma, casacore::LatticeStatsBase::SIGMA},
     {CARTA::StatsType::SumSq, casacore::LatticeStatsBase::SUMSQ}, {CARTA::StatsType::Min, casacore::LatticeStatsBase::MIN},
-    {CARTA::StatsType::Extrema, casacore::LatticeStatsBase::MIN}, {CARTA::StatsType::Max, casacore::LatticeStatsBase::MAX}};
+    {CARTA::StatsType::Extrema, casacore::LatticeStatsBase::MIN}, {CARTA::StatsType::Max, casacore::LatticeStatsBase::MAX},
+    {CARTA::StatsType::Median, casacore::LatticeStatsBase::MEDIAN},
+    {CARTA::StatsType::MedAbsDevMed, casacore::LatticeStatsBase::MEDABSDEVMED},
+    {CARTA::StatsType::Quartile, casacore::LatticeStatsBase::QUARTILE}, {CARTA::StatsType::Q1, casacore::LatticeStatsBase::Q1},
+    {CARTA::StatsType::Q3, casacore::LatticeStatsBase::Q3}};
 
 /** @brief Calculate basic stats from a float vector using BasicStatsCalculator
  *  @param stats The results returned in a BasicStats struct
@@ -55,13 +60,14 @@ Histogram CalcHistogram(int num_bins, const HistogramBounds& bounds, const float
  *  @param requested_stats Vector of statistics type to calculate
  *  @param image The image or region applied to an image (casacore::SubImage)
  *  @param per_channel Whether to calculate statistics per channel plane or single stats for the entire image
- *  @return Whether the calculation succeeded
+ *  @param is_cancelled Called before each read of the image; the calculation stops when it returns true
+ *  @return Whether the calculation succeeded; false, with no results, if it was cancelled
  *  @details Some statistics are calculated using the functions below, while others use casacore::ImageStatistics.
  *  @see GetPositionStats
  *  @see ComputeFluxDensity
  */
 bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
-    const casacore::ImageInterface<float>& image, bool per_channel = true);
+    const casacore::ImageInterface<float>& image, bool per_channel = true, const std::function<bool()>& is_cancelled = nullptr);
 
 /** @brief Calculate statistics related to the image/region position
  *  @param image The image or region applied to an image (casacore::SubImage)

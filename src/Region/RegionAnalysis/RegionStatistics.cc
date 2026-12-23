@@ -8,6 +8,8 @@
 
 #include "RegionStatistics.h"
 
+#include <algorithm>
+
 #include "Util/File.h"
 #include "Util/Message.h"
 
@@ -56,7 +58,8 @@ std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const S
 }
 
 bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> frame, const CARTA::SetStatsRequirements_StatsConfig& config,
-    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message) {
+    StokesRegion& stokes_region, std::shared_ptr<StatsCache> cache, CARTA::RegionStatsData& stats_data_message,
+    const std::function<bool()>& is_cancelled) {
     bool success(false);
     int z(stokes_region.stokes_source.z_range.from);
     int stokes_index(stokes_region.stokes_source.stokes);
@@ -68,11 +71,18 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         required_stats.push_back(config.stats_types(i));
     }
 
-    // Use cached stats if valid (shared lock allows concurrent readers)
+    // Get the cached stats; an entry may have only some of the required ones
+    std::map<CARTA::StatsType, double> stats_results;
+    auto get_cached_stats = [&] {
+        return cache->valid && cache->GetStats(stats_results) &&
+               std::all_of(required_stats.begin(), required_stats.end(),
+                   [&stats_results](CARTA::StatsType type) { return stats_results.count(type) > 0; });
+    };
+
+    // Use cached stats if complete (shared lock allows concurrent readers)
     {
         std::shared_lock read_lock(cache->mutex);
-        std::map<CARTA::StatsType, double> stats_results;
-        if (cache->valid && cache->GetStats(stats_results)) {
+        if (get_cached_stats()) {
             FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
             return true;
         }
@@ -81,13 +91,10 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     // Hold write lock for the whole calculation, so other threads wait for the result instead of reading partial data
     std::unique_lock write_lock(cache->mutex);
 
-    // Check again: another thread may have calculated it while this one waited
-    {
-        std::map<CARTA::StatsType, double> stats_results;
-        if (cache->valid && cache->GetStats(stats_results)) {
-            FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
-            return true;
-        }
+    // Check again: another thread may have calculated them while this one waited
+    if (get_cached_stats()) {
+        FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
+        return true;
     }
 
     if (!stokes_region.image_region.isLCRegion()) {
@@ -104,12 +111,14 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         return true;
     }
 
-    // Calculate stats
+    // Calculate missing stats
     bool per_z(false);
     std::map<CARTA::StatsType, std::vector<double>> stats_map;
-    if (frame->GetRegionStats(stokes_region, required_stats, per_z, stats_map)) {
+    std::vector<CARTA::StatsType> missing_stats;
+    std::copy_if(required_stats.begin(), required_stats.end(), std::back_inserter(missing_stats),
+        [&stats_results](CARTA::StatsType type) { return !stats_results.count(type); });
+    if (frame->GetRegionStats(stokes_region, missing_stats, per_z, stats_map, is_cancelled)) {
         // convert vector to single value in map
-        std::map<CARTA::StatsType, double> stats_results;
         for (const auto& [type, statistic] : stats_map) {
             stats_results[type] = statistic[0];
         }
@@ -117,7 +126,7 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
         // add values to message
         FillStatistics(stats_data_message, required_stats, stats_results); // Message helper
 
-        // cache results; on failure the entry stays invalid and the next thread recalculates
+        // cache results; on failure or cancel the entry is not changed and the next thread recalculates
         cache->stats = stats_results;
         cache->valid = true;
         return true;
