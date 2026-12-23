@@ -220,8 +220,8 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:abdae48af7ad841100f029acbc0734007"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a79c789ebc62771151da94673a325a31a" id="r_a79c789ebc62771151da94673a325a31a"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Frame.html#a79c789ebc62771151da94673a325a31a">GetSlicerData</a> (const <a class="el" href="structcarta_1_1StokesSlicer.html">StokesSlicer</a> &amp;stokes_slicer, float *data)</td></tr>
 <tr class="separator:a79c789ebc62771151da94673a325a31a"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:acc57df405598c16cab73eb62915824db" id="r_acc57df405598c16cab73eb62915824db"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Frame.html#acc57df405598c16cab73eb62915824db">GetRegionStats</a> (const <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, const std::vector&lt; CARTA::StatsType &gt; &amp;required_stats, bool per_z, std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values)</td></tr>
-<tr class="separator:acc57df405598c16cab73eb62915824db"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aab346d074546f8ce957f4c0705a1b716" id="r_aab346d074546f8ce957f4c0705a1b716"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Frame.html#aab346d074546f8ce957f4c0705a1b716">GetRegionStats</a> (const <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, const std::vector&lt; CARTA::StatsType &gt; &amp;required_stats, bool per_z, std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::function&lt; bool()&gt; &amp;is_cancelled=nullptr)</td></tr>
+<tr class="separator:aab346d074546f8ce957f4c0705a1b716"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1dd3e980e9f7d62f8dea923ea79a3183" id="r_a1dd3e980e9f7d62f8dea923ea79a3183"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Frame.html#a1dd3e980e9f7d62f8dea923ea79a3183">GetSlicerStats</a> (const <a class="el" href="structcarta_1_1StokesSlicer.html">StokesSlicer</a> &amp;stokes_slicer, std::vector&lt; CARTA::StatsType &gt; &amp;required_stats, bool per_z, std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values)</td></tr>
 <tr class="separator:a1dd3e980e9f7d62f8dea923ea79a3183"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa5835d1a307093ce5d75ab0aec98f5c5" id="r_aa5835d1a307093ce5d75ab0aec98f5c5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Frame.html#aa5835d1a307093ce5d75ab0aec98f5c5">UseLoaderSpectralData</a> (const casacore::IPosition &amp;region_shape)</td></tr>
@@ -2498,8 +2498,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="acc57df405598c16cab73eb62915824db" name="acc57df405598c16cab73eb62915824db"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#acc57df405598c16cab73eb62915824db">&#9670;&#160;</a></span>GetRegionStats()</h2>
+<a id="aab346d074546f8ce957f4c0705a1b716" name="aab346d074546f8ce957f4c0705a1b716"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aab346d074546f8ce957f4c0705a1b716">&#9670;&#160;</a></span>GetRegionStats()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -2526,7 +2526,13 @@ Here is the caller graph for this function:</div>
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype">std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;&#160;</td>
-          <td class="paramname"><em>stats_values</em>&#160;</td>
+          <td class="paramname"><em>stats_values</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::function&lt; bool()&gt; &amp;&#160;</td>
+          <td class="paramname"><em>is_cancelled</em> = <code>nullptr</code>&#160;</td>
         </tr>
         <tr>
           <td></td>
@@ -2538,7 +2544,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_acc57df405598c16cab73eb62915824db_cgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_aab346d074546f8ce957f4c0705a1b716_cgraph.svg" width="100%" height="382"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -2649,7 +2655,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_a1dd3e980e9f7d62f8dea923ea79a3183_cgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_a1dd3e980e9f7d62f8dea923ea79a3183_cgraph.svg" width="100%" height="382"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -2928,7 +2934,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_a54fc45adef933c9b039b39f21b0dd6d9_icgraph.svg" width="435" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Frame_a54fc45adef933c9b039b39f21b0dd6d9_icgraph.svg" width="100%" height="418"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>

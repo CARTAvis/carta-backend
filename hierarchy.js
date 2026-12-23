@@ -38,6 +38,7 @@ var hierarchy =
     ] ],
     [ "carta::EventHeader", "structcarta_1_1EventHeader.html", null ],
     [ "std::exception", null, [
+      [ "carta::StatsCancelled", "classcarta_1_1StatsCancelled.html", null ],
       [ "std::runtime_error", null, [
         [ "message_parsing_exception", "structmessage__parsing__exception.html", null ]
       ] ]
@@ -153,6 +154,12 @@ var hierarchy =
     [ "carta::StokesRegion", "structcarta_1_1StokesRegion.html", null ],
     [ "carta::StokesSlicer", "structcarta_1_1StokesSlicer.html", null ],
     [ "carta::StokesSource", "structcarta_1_1StokesSource.html", null ],
+    [ "casacore::SubImage", null, [
+      [ "carta::CancellableImage", "classcarta_1_1CancellableImage.html", null ]
+    ] ],
+    [ "casacore::SubLattice", null, [
+      [ "carta::CancellableLattice", "classcarta_1_1CancellableLattice.html", null ]
+    ] ],
     [ "carta::Table", "classcarta_1_1Table.html", null ],
     [ "carta::TableController", "classcarta_1_1TableController.html", null ],
     [ "carta::TableParam", "structcarta_1_1TableParam.html", null ],
@@ -167,7 +174,8 @@ var hierarchy =
         [ "carta::SetCursorTask", "classcarta_1_1SetCursorTask.html", null ],
         [ "carta::SetImageChannelsTask", "classcarta_1_1SetImageChannelsTask.html", null ],
         [ "carta::SpectralProfileTask", "classcarta_1_1SpectralProfileTask.html", null ],
-        [ "carta::StartAnimationTask", "classcarta_1_1StartAnimationTask.html", null ]
+        [ "carta::StartAnimationTask", "classcarta_1_1StartAnimationTask.html", null ],
+        [ "carta::StatsTask", "classcarta_1_1StatsTask.html", null ]
       ] ]
     ] ],
     [ "carta::ThreadManager", "classcarta_1_1ThreadManager.html", null ],

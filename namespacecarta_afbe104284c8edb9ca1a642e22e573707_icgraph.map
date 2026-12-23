@@ -1,21 +1,16 @@
 <map id="carta::GetBeamArea" name="carta::GetBeamArea">
-<area shape="rect" id="Node000001" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="1209,59,1364,84"/>
-<area shape="rect" id="Node000002" href="$namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="961,51,1161,91"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="1196,74,1162,74,1162,69,1196,69"/>
-<area shape="rect" id="Node000003" href="$namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image." alt="" coords="713,29,913,55"/>
-<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="948,61,913,56,914,51,948,55"/>
-<area shape="rect" id="Node000008" href="$classcarta_1_1FileLoader.html#aeabb6667eeb75a8e344915b498458c59" title=" " alt="" coords="744,79,883,119"/>
-<area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="948,87,883,94,882,89,947,82"/>
-<area shape="rect" id="Node000004" href="$namespacecarta.html#ad170096e224b353fb6640af99aa07cd2" title="Calculate statistics for an image or a region applied to an image." alt="" coords="495,29,661,55"/>
-<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="700,45,662,45,662,39,700,39"/>
-<area shape="rect" id="Node000005" href="$classcarta_1_1Frame.html#acc57df405598c16cab73eb62915824db" title=" " alt="" coords="229,5,443,31"/>
-<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="481,35,443,31,443,26,481,30"/>
-<area shape="rect" id="Node000006" href="$classcarta_1_1Frame.html#a1dd3e980e9f7d62f8dea923ea79a3183" title=" " alt="" coords="234,55,438,80"/>
-<area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="482,55,439,59,438,54,481,49"/>
-<area shape="rect" id="Node000007" href="$classcarta_1_1Frame.html#a7b6124c45df53a4dc2e8096ce5314b18" title=" " alt="" coords="5,47,181,87"/>
-<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="220,70,181,70,181,65,220,65"/>
-<area shape="rect" id="Node000009" href="$classcarta_1_1Hdf5Loader.html#a02aa1004502395ca555a03247e88e284" title=" " alt="" coords="491,79,665,119"/>
-<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="730,102,666,102,666,97,730,97"/>
-<area shape="rect" id="Node000010" href="$classcarta_1_1FileLoader.html#a4577664e7e2107a923c02da856c93b8d" title=" " alt="" coords="509,143,647,183"/>
-<area shape="poly" id="edge9_Node000008_Node000010" title=" " alt="" coords="731,124,648,147,647,142,730,119"/>
+<area shape="rect" id="Node000001" title="Get the area of the beam in the given unit for an image or a region applied to an image." alt="" coords="724,59,879,84"/>
+<area shape="poly" id="edge8_Node000001_Node000001" title=" " alt="" coords="842,49,831,41,801,37,777,39,765,44,762,50,769,57,765,60,757,50,761,40,776,34,801,32,833,36,845,45"/>
+<area shape="rect" id="Node000002" href="$namespacecarta.html#a31330cc493c53bb9ffa774f01ca4d2bb" title="Calculate flux density from cached pixel counts and sums without reading image pixels." alt="" coords="476,51,676,91"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="710,74,676,74,676,69,710,69"/>
+<area shape="poly" id="edge4_Node000002_Node000002" title=" " alt="" coords="614,40,601,33,576,30,554,32,542,37,537,43,539,50,534,52,532,42,538,32,553,27,576,25,602,28,616,35"/>
+<area shape="rect" id="Node000003" href="$namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image." alt="" coords="228,29,428,55"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="462,61,428,56,429,51,463,55"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1FileLoader.html#aeabb6667eeb75a8e344915b498458c59" title=" " alt="" coords="259,79,397,119"/>
+<area shape="poly" id="edge5_Node000002_Node000004" title=" " alt="" coords="463,87,398,94,397,89,462,82"/>
+<area shape="poly" id="edge3_Node000003_Node000003" title=" " alt="" coords="370,20,359,11,328,8,303,10,289,15,287,20,294,27,290,31,282,21,286,11,302,5,328,3,361,7,374,16"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Hdf5Loader.html#a02aa1004502395ca555a03247e88e284" title=" " alt="" coords="5,47,180,87"/>
+<area shape="poly" id="edge6_Node000004_Node000005" title=" " alt="" coords="244,91,180,82,181,77,245,85"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1FileLoader.html#a4577664e7e2107a923c02da856c93b8d" title=" " alt="" coords="23,111,162,151"/>
+<area shape="poly" id="edge7_Node000004_Node000006" title=" " alt="" coords="245,113,162,125,162,119,244,108"/>
 </map>

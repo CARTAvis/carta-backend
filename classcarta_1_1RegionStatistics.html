@@ -129,9 +129,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a2dacd97ff75315041d6a92ff7b38eee0" id="r_a2dacd97ff75315041d6a92ff7b38eee0"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="structcarta_1_1StatsCache.html">StatsCache</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionStatistics.html#a2dacd97ff75315041d6a92ff7b38eee0">GetCacheEntry</a> (int file_id, const <a class="el" href="structcarta_1_1StokesSource.html">StokesSource</a> &amp;stokes_source)</td></tr>
 <tr class="memdesc:a2dacd97ff75315041d6a92ff7b38eee0"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get cache entry, created if needed. Call before getting the region to calculate: if the region changes after this, ClearCache removes the entry from the map, so later requests do not find results for the old region. This depends only on the order of these calls; there is no check that the entry is still in the map when results are stored.  <br /></td></tr>
 <tr class="separator:a2dacd97ff75315041d6a92ff7b38eee0"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ac2cbb8df65aa5738514470fbf934041e" id="r_ac2cbb8df65aa5738514470fbf934041e"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionStatistics.html#ac2cbb8df65aa5738514470fbf934041e">GetRegionStatsData</a> (int file_id, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame, const CARTA::SetStatsRequirements_StatsConfig &amp;config, <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, std::shared_ptr&lt; <a class="el" href="structcarta_1_1StatsCache.html">StatsCache</a> &gt; cache, CARTA::RegionStatsData &amp;stats_data_message)</td></tr>
-<tr class="memdesc:ac2cbb8df65aa5738514470fbf934041e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add cached or calculated statistics to message.  <br /></td></tr>
-<tr class="separator:ac2cbb8df65aa5738514470fbf934041e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a8087071e8e92c54db2f5c98c1efea386" id="r_a8087071e8e92c54db2f5c98c1efea386"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionStatistics.html#a8087071e8e92c54db2f5c98c1efea386">GetRegionStatsData</a> (int file_id, std::shared_ptr&lt; <a class="el" href="classcarta_1_1Frame.html">Frame</a> &gt; frame, const CARTA::SetStatsRequirements_StatsConfig &amp;config, <a class="el" href="structcarta_1_1StokesRegion.html">StokesRegion</a> &amp;stokes_region, std::shared_ptr&lt; <a class="el" href="structcarta_1_1StatsCache.html">StatsCache</a> &gt; cache, CARTA::RegionStatsData &amp;stats_data_message, const std::function&lt; bool()&gt; &amp;is_cancelled=nullptr)</td></tr>
+<tr class="memdesc:a8087071e8e92c54db2f5c98c1efea386"><td class="mdescLeft">&#160;</td><td class="mdescRight">Add cached or calculated statistics to message.  <br /></td></tr>
+<tr class="separator:a8087071e8e92c54db2f5c98c1efea386"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a1cb2d50e1ffe873bdbe347dc1b19bd01" id="r_a1cb2d50e1ffe873bdbe347dc1b19bd01"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1RegionStatistics.html#a1cb2d50e1ffe873bdbe347dc1b19bd01">ClearCache</a> ()</td></tr>
 <tr class="memdesc:a1cb2d50e1ffe873bdbe347dc1b19bd01"><td class="mdescLeft">&#160;</td><td class="mdescRight">Clear cache when region changes.  <br /></td></tr>
 <tr class="separator:a1cb2d50e1ffe873bdbe347dc1b19bd01"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -375,8 +375,8 @@ Here is the call graph for this function:</div>
 
 </div>
 </div>
-<a id="ac2cbb8df65aa5738514470fbf934041e" name="ac2cbb8df65aa5738514470fbf934041e"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ac2cbb8df65aa5738514470fbf934041e">&#9670;&#160;</a></span>GetRegionStatsData()</h2>
+<a id="a8087071e8e92c54db2f5c98c1efea386" name="a8087071e8e92c54db2f5c98c1efea386"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a8087071e8e92c54db2f5c98c1efea386">&#9670;&#160;</a></span>GetRegionStatsData()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -415,7 +415,13 @@ Here is the call graph for this function:</div>
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype">CARTA::RegionStatsData &amp;&#160;</td>
-          <td class="paramname"><em>stats_data_message</em>&#160;</td>
+          <td class="paramname"><em>stats_data_message</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::function&lt; bool()&gt; &amp;&#160;</td>
+          <td class="paramname"><em>is_cancelled</em> = <code>nullptr</code>&#160;</td>
         </tr>
         <tr>
           <td></td>
@@ -432,8 +438,9 @@ Here is the call graph for this function:</div>
     <tr><td class="paramdir">[in]</td><td class="paramname">frame</td><td>Image frame </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">config</td><td>Statistics configuration </td></tr>
     <tr><td class="paramdir">[in]</td><td class="paramname">stokes_region</td><td>Struct holding image region and struct describing stokes and z range </td></tr>
-    <tr><td class="paramdir">[in]</td><td class="paramname">cache</td><td>Cache entry from GetCacheEntry </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">cache</td><td>Cache entry from GetCacheEntry. Only the required statistics that it does not have are calculated and added. </td></tr>
     <tr><td class="paramdir">[in,out]</td><td class="paramname">stats_data_message</td><td><a class="el" href="classcarta_1_1Region.html">Region</a> stats data message </td></tr>
+    <tr><td class="paramdir">[in]</td><td class="paramname">is_cancelled</td><td>Stops the calculation when it returns true. Closing the file of the frame stops it too. </td></tr>
   </table>
   </dd>
 </dl>
@@ -441,7 +448,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionStatistics_ac2cbb8df65aa5738514470fbf934041e_cgraph.svg" width="424" height="86"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1RegionStatistics_a8087071e8e92c54db2f5c98c1efea386_cgraph.svg" width="424" height="86"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>

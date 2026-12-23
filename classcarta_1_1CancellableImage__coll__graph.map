@@ -1,0 +1,7 @@
+<map id="carta::CancellableImage" name="carta::CancellableImage">
+<area shape="rect" id="Node000001" title=" " alt="" coords="77,108,257,133"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,5,159,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="110,53,159,106,155,109,106,57"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="183,13,322,38"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="235,50,180,110,176,106,231,46"/>
+</map>

@@ -10,9 +10,11 @@ var searchData=
   ['spectralprofiletask_7',['SpectralProfileTask',['../classcarta_1_1SpectralProfileTask.html',1,'carta']]],
   ['startanimationtask_8',['StartAnimationTask',['../classcarta_1_1StartAnimationTask.html',1,'carta']]],
   ['statscache_9',['StatsCache',['../structcarta_1_1StatsCache.html',1,'carta']]],
-  ['stokes_10',['Stokes',['../classcarta_1_1Stokes.html',1,'carta']]],
-  ['stokesfilesconnector_11',['StokesFilesConnector',['../classcarta_1_1StokesFilesConnector.html',1,'carta']]],
-  ['stokesregion_12',['StokesRegion',['../structcarta_1_1StokesRegion.html',1,'carta']]],
-  ['stokesslicer_13',['StokesSlicer',['../structcarta_1_1StokesSlicer.html',1,'carta']]],
-  ['stokessource_14',['StokesSource',['../structcarta_1_1StokesSource.html',1,'carta']]]
+  ['statscancelled_10',['StatsCancelled',['../classcarta_1_1StatsCancelled.html',1,'carta']]],
+  ['statstask_11',['StatsTask',['../classcarta_1_1StatsTask.html',1,'carta']]],
+  ['stokes_12',['Stokes',['../classcarta_1_1Stokes.html',1,'carta']]],
+  ['stokesfilesconnector_13',['StokesFilesConnector',['../classcarta_1_1StokesFilesConnector.html',1,'carta']]],
+  ['stokesregion_14',['StokesRegion',['../structcarta_1_1StokesRegion.html',1,'carta']]],
+  ['stokesslicer_15',['StokesSlicer',['../structcarta_1_1StokesSlicer.html',1,'carta']]],
+  ['stokessource_16',['StokesSource',['../structcarta_1_1StokesSource.html',1,'carta']]]
 ];

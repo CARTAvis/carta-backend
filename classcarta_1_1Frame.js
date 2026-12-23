@@ -54,7 +54,7 @@ var classcarta_1_1Frame =
     [ "GetRasterTileData", "classcarta_1_1Frame.html#a99d23a98a6fb7dfa96b52347bc8828f7", null ],
     [ "GetRegionData", "classcarta_1_1Frame.html#abdae48af7ad841100f029acbc0734007", null ],
     [ "GetRegionShape", "classcarta_1_1Frame.html#adf31710bdcc36207949ebc1e3517f363", null ],
-    [ "GetRegionStats", "classcarta_1_1Frame.html#acc57df405598c16cab73eb62915824db", null ],
+    [ "GetRegionStats", "classcarta_1_1Frame.html#aab346d074546f8ce957f4c0705a1b716", null ],
     [ "GetRegionSubImage", "classcarta_1_1Frame.html#ac7f0c67f2a09b79662fea052e406895b", null ],
     [ "GetSlicerData", "classcarta_1_1Frame.html#a79c789ebc62771151da94673a325a31a", null ],
     [ "GetSlicerStats", "classcarta_1_1Frame.html#a1dd3e980e9f7d62f8dea923ea79a3183", null ],

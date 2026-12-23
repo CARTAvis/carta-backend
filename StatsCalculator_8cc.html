@@ -95,13 +95,25 @@ $(document).ready(function(){initNavTree('StatsCalculator_8cc.html',''); initRes
 
 <div class="header">
   <div class="summary">
+<a href="#nested-classes">Classes</a> &#124;
 <a href="#namespaces">Namespaces</a> &#124;
-<a href="#func-members">Functions</a>  </div>
+<a href="#func-members">Functions</a> &#124;
+<a href="#var-members">Variables</a>  </div>
   <div class="headertitle"><div class="title">StatsCalculator.cc File Reference</div></div>
 </div><!--header-->
 <div class="contents">
 <div class="textblock"><code>#include &quot;<a class="el" href="StatsCalculator_8h.html">StatsCalculator.h</a>&quot;</code><br />
+<code>#include &lt;algorithm&gt;</code><br />
+<code>#include &lt;exception&gt;</code><br />
+<code>#include &lt;limits&gt;</code><br />
+<code>#include &lt;memory&gt;</code><br />
 <code>#include &lt;casacore/casa/Arrays/ArrayMath.h&gt;</code><br />
+<code>#include &lt;casacore/images/Images/SubImage.h&gt;</code><br />
+<code>#include &lt;casacore/lattices/LatticeMath/LatticeStatsDataProvider.h&gt;</code><br />
+<code>#include &lt;casacore/lattices/LatticeMath/MaskedLatticeStatsDataProvider.h&gt;</code><br />
+<code>#include &lt;casacore/lattices/Lattices/LatticeStepper.h&gt;</code><br />
+<code>#include &lt;casacore/lattices/Lattices/SubLattice.h&gt;</code><br />
+<code>#include &lt;casacore/scimath/StatsFramework/ClassicalStatistics.h&gt;</code><br />
 <code>#include &quot;<a class="el" href="Logger_8h.html">Logger/Logger.h</a>&quot;</code><br />
 <code>#include &quot;<a class="el" href="Nan_8h.html">Util/Nan.h</a>&quot;</code><br />
 </div><div class="textblock"><div class="dynheader">
@@ -110,6 +122,15 @@ Include dependency graph for StatsCalculator.cc:</div>
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="StatsCalculator_8cc__incl.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 </div><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="nested-classes" name="nested-classes"></a>
+Classes</h2></td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1StatsCancelled.html">carta::StatsCancelled</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CancellableImage.html">carta::CancellableImage</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CancellableLattice.html">carta::CancellableLattice</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="namespaces" name="namespaces"></a>
 Namespaces</h2></td></tr>
 <tr class="memitem:namespacecarta" id="r_namespacecarta"><td class="memItemLeft" align="right" valign="top">namespace &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html">carta</a></td></tr>
@@ -123,9 +144,11 @@ Functions</h2></td></tr>
 <tr class="memitem:a3d967873206a1f0ff9062a2ecf29ae6b" id="r_a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classcarta_1_1Histogram.html">Histogram</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a3d967873206a1f0ff9062a2ecf29ae6b">carta::CalcHistogram</a> (int num_bins, const <a class="el" href="namespacecarta.html#a8e5e52c4e8fa6d21995384f1d39280c6">HistogramBounds</a> &amp;bounds, const float *data, const size_t data_size)</td></tr>
 <tr class="memdesc:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate a histogram from a float vector using <a class="el" href="classcarta_1_1Histogram.html">Histogram</a>.  <br /></td></tr>
 <tr class="separator:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad170096e224b353fb6640af99aa07cd2" id="r_ad170096e224b353fb6640af99aa07cd2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad170096e224b353fb6640af99aa07cd2">carta::CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true)</td></tr>
-<tr class="memdesc:ad170096e224b353fb6640af99aa07cd2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
-<tr class="separator:ad170096e224b353fb6640af99aa07cd2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab46198a4d4c06cf2aa1351da14c9d608" id="r_ab46198a4d4c06cf2aa1351da14c9d608"><td class="memItemLeft" align="right" valign="top">static bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ab46198a4d4c06cf2aa1351da14c9d608">carta::CalcImageStats</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel, const std::function&lt; bool()&gt; &amp;is_cancelled)</td></tr>
+<tr class="separator:ab46198a4d4c06cf2aa1351da14c9d608"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aac2ec358a3097fe66ae3ab390ad1ac07" id="r_aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#aac2ec358a3097fe66ae3ab390ad1ac07">carta::CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true, const std::function&lt; bool()&gt; &amp;is_cancelled=nullptr)</td></tr>
+<tr class="memdesc:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
+<tr class="separator:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad8b192f665b49ae5cafe68ce415e9b30" id="r_ad8b192f665b49ae5cafe68ce415e9b30"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30">carta::GetPositionStats</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, casacore::ImageStatistics&lt; float &gt; image_stats, CARTA::StatsType carta_stats_type, std::vector&lt; double &gt; &amp;dbl_result)</td></tr>
 <tr class="memdesc:ad8b192f665b49ae5cafe68ce415e9b30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics related to the image/region position.  <br /></td></tr>
 <tr class="separator:ad8b192f665b49ae5cafe68ce415e9b30"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -138,6 +161,11 @@ Functions</h2></td></tr>
 <tr class="memitem:afbe104284c8edb9ca1a642e22e573707" id="r_afbe104284c8edb9ca1a642e22e573707"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#afbe104284c8edb9ca1a642e22e573707">carta::GetBeamArea</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, int channel, const casacore::String unit, double &amp;beam_area)</td></tr>
 <tr class="memdesc:afbe104284c8edb9ca1a642e22e573707"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the area of the beam in the given unit for an image or a region applied to an image.  <br /></td></tr>
 <tr class="separator:afbe104284c8edb9ca1a642e22e573707"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table><table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="var-members" name="var-members"></a>
+Variables</h2></td></tr>
+<tr class="memitem:ae6ab8e8739546a0a8d91a4f8eb37a54e" id="r_ae6ab8e8739546a0a8d91a4f8eb37a54e"><td class="memItemLeft" align="right" valign="top">static constexpr casacore::uInt&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ae6ab8e8739546a0a8d91a4f8eb37a54e">carta::QUANTILE_ARRAY_BYTES</a> = 4096 * 4096</td></tr>
+<tr class="separator:ae6ab8e8739546a0a8d91a4f8eb37a54e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 </div><!-- contents -->
 </div><!-- doc-content -->

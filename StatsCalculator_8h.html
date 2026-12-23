@@ -101,7 +101,8 @@ $(document).ready(function(){initNavTree('StatsCalculator_8h.html',''); initResi
   <div class="headertitle"><div class="title">StatsCalculator.h File Reference</div></div>
 </div><!--header-->
 <div class="contents">
-<div class="textblock"><code>#include &lt;vector&gt;</code><br />
+<div class="textblock"><code>#include &lt;functional&gt;</code><br />
+<code>#include &lt;vector&gt;</code><br />
 <code>#include &lt;casacore/images/Images/ImageInterface.h&gt;</code><br />
 <code>#include &lt;casacore/images/Images/ImageStatistics.h&gt;</code><br />
 <code>#include &lt;carta-protobuf/enums.pb.h&gt;</code><br />
@@ -131,9 +132,9 @@ Functions</h2></td></tr>
 <tr class="memitem:a3d967873206a1f0ff9062a2ecf29ae6b" id="r_a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classcarta_1_1Histogram.html">Histogram</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a3d967873206a1f0ff9062a2ecf29ae6b">carta::CalcHistogram</a> (int num_bins, const <a class="el" href="namespacecarta.html#a8e5e52c4e8fa6d21995384f1d39280c6">HistogramBounds</a> &amp;bounds, const float *data, const size_t data_size)</td></tr>
 <tr class="memdesc:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate a histogram from a float vector using <a class="el" href="classcarta_1_1Histogram.html">Histogram</a>.  <br /></td></tr>
 <tr class="separator:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad170096e224b353fb6640af99aa07cd2" id="r_ad170096e224b353fb6640af99aa07cd2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad170096e224b353fb6640af99aa07cd2">carta::CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true)</td></tr>
-<tr class="memdesc:ad170096e224b353fb6640af99aa07cd2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
-<tr class="separator:ad170096e224b353fb6640af99aa07cd2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aac2ec358a3097fe66ae3ab390ad1ac07" id="r_aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#aac2ec358a3097fe66ae3ab390ad1ac07">carta::CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true, const std::function&lt; bool()&gt; &amp;is_cancelled=nullptr)</td></tr>
+<tr class="memdesc:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
+<tr class="separator:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad8b192f665b49ae5cafe68ce415e9b30" id="r_ad8b192f665b49ae5cafe68ce415e9b30"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30">carta::GetPositionStats</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, casacore::ImageStatistics&lt; float &gt; image_stats, CARTA::StatsType carta_stats_type, std::vector&lt; double &gt; &amp;dbl_result)</td></tr>
 <tr class="memdesc:ad8b192f665b49ae5cafe68ce415e9b30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics related to the image/region position.  <br /></td></tr>
 <tr class="separator:ad8b192f665b49ae5cafe68ce415e9b30"><td class="memSeparator" colspan="2">&#160;</td></tr>

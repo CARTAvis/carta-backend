@@ -7,7 +7,7 @@ var classcarta_1_1RegionStatistics =
     [ "GetCacheEntry", "classcarta_1_1RegionStatistics.html#a2dacd97ff75315041d6a92ff7b38eee0", null ],
     [ "GetConfigFileIds", "classcarta_1_1RegionStatistics.html#a7c33fea2833d2aed7919c75110e477d9", null ],
     [ "GetConfigurations", "classcarta_1_1RegionStatistics.html#a96e40aa6c0e916bdacd3d591aa105afa", null ],
-    [ "GetRegionStatsData", "classcarta_1_1RegionStatistics.html#ac2cbb8df65aa5738514470fbf934041e", null ],
+    [ "GetRegionStatsData", "classcarta_1_1RegionStatistics.html#a8087071e8e92c54db2f5c98c1efea386", null ],
     [ "SetConfigurations", "classcarta_1_1RegionStatistics.html#a57fd53b346bccff4616d9d18b3e81d43", null ],
     [ "_cache", "classcarta_1_1RegionStatistics.html#a24748d573e13a05b008eaf5a5fe317e7", null ],
     [ "_cache_mutex", "classcarta_1_1RegionStatistics.html#a9a5d037a28b2a84a103244c5ff30496a", null ],

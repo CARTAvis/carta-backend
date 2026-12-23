@@ -128,6 +128,10 @@ Classes</h2></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1Bounds.html">Bounds</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CancellableImage.html">CancellableImage</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CancellableLattice.html">CancellableLattice</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CartaFitsImage.html">CartaFitsImage</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1CartaHdf5Image.html">CartaHdf5Image</a></td></tr>
@@ -331,6 +335,11 @@ Classes</h2></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">struct &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="structcarta_1_1StatsCache.html">StatsCache</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1StatsCancelled.html">StatsCancelled</a></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1StatsTask.html">StatsTask</a></td></tr>
+<tr class="memdesc:"><td class="mdescLeft">&#160;</td><td class="mdescRight">Applies the queued statistics requirements and sends the queued statistics of a session.  <a href="classcarta_1_1StatsTask.html#details">More...</a><br /></td></tr>
+<tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Stokes.html">Stokes</a></td></tr>
 <tr class="separator:"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:"><td class="memItemLeft" align="right" valign="top">class &#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1StokesFilesConnector.html">StokesFilesConnector</a></td></tr>
@@ -468,9 +477,11 @@ Functions</h2></td></tr>
 <tr class="memitem:a3d967873206a1f0ff9062a2ecf29ae6b" id="r_a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classcarta_1_1Histogram.html">Histogram</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a3d967873206a1f0ff9062a2ecf29ae6b">CalcHistogram</a> (int num_bins, const <a class="el" href="namespacecarta.html#a8e5e52c4e8fa6d21995384f1d39280c6">HistogramBounds</a> &amp;bounds, const float *data, const size_t data_size)</td></tr>
 <tr class="memdesc:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate a histogram from a float vector using <a class="el" href="classcarta_1_1Histogram.html">Histogram</a>.  <br /></td></tr>
 <tr class="separator:a3d967873206a1f0ff9062a2ecf29ae6b"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ad170096e224b353fb6640af99aa07cd2" id="r_ad170096e224b353fb6640af99aa07cd2"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad170096e224b353fb6640af99aa07cd2">CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true)</td></tr>
-<tr class="memdesc:ad170096e224b353fb6640af99aa07cd2"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
-<tr class="separator:ad170096e224b353fb6640af99aa07cd2"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ab46198a4d4c06cf2aa1351da14c9d608" id="r_ab46198a4d4c06cf2aa1351da14c9d608"><td class="memItemLeft" align="right" valign="top">static bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ab46198a4d4c06cf2aa1351da14c9d608">CalcImageStats</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel, const std::function&lt; bool()&gt; &amp;is_cancelled)</td></tr>
+<tr class="separator:ab46198a4d4c06cf2aa1351da14c9d608"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:aac2ec358a3097fe66ae3ab390ad1ac07" id="r_aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#aac2ec358a3097fe66ae3ab390ad1ac07">CalcStatsValues</a> (std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;stats_values, const std::vector&lt; CARTA::StatsType &gt; &amp;requested_stats, const casacore::ImageInterface&lt; float &gt; &amp;image, bool per_channel=true, const std::function&lt; bool()&gt; &amp;is_cancelled=nullptr)</td></tr>
+<tr class="memdesc:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics for an image or a region applied to an image.  <br /></td></tr>
+<tr class="separator:aac2ec358a3097fe66ae3ab390ad1ac07"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ad8b192f665b49ae5cafe68ce415e9b30" id="r_ad8b192f665b49ae5cafe68ce415e9b30"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30">GetPositionStats</a> (const casacore::ImageInterface&lt; float &gt; &amp;image, casacore::ImageStatistics&lt; float &gt; image_stats, CARTA::StatsType carta_stats_type, std::vector&lt; double &gt; &amp;dbl_result)</td></tr>
 <tr class="memdesc:ad8b192f665b49ae5cafe68ce415e9b30"><td class="mdescLeft">&#160;</td><td class="mdescRight">Calculate statistics related to the image/region position.  <br /></td></tr>
 <tr class="separator:ad8b192f665b49ae5cafe68ce415e9b30"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -527,6 +538,8 @@ Variables</h2></td></tr>
 <tr class="separator:a894ff549c3828e8eb37d9ade86e176a8"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a55d0e4a09efee3dc6cb3aa79af60bbbb" id="r_a55d0e4a09efee3dc6cb3aa79af60bbbb"><td class="memItemLeft" align="right" valign="top">static const std::unordered_map&lt; std::string, std::string &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a55d0e4a09efee3dc6cb3aa79af60bbbb">MimeTypes</a></td></tr>
 <tr class="separator:a55d0e4a09efee3dc6cb3aa79af60bbbb"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ae6ab8e8739546a0a8d91a4f8eb37a54e" id="r_ae6ab8e8739546a0a8d91a4f8eb37a54e"><td class="memItemLeft" align="right" valign="top">static constexpr casacore::uInt&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#ae6ab8e8739546a0a8d91a4f8eb37a54e">QUANTILE_ARRAY_BYTES</a> = 4096 * 4096</td></tr>
+<tr class="separator:ae6ab8e8739546a0a8d91a4f8eb37a54e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a558a4b2833be3a1ee6039f6dcce54971" id="r_a558a4b2833be3a1ee6039f6dcce54971"><td class="memItemLeft" align="right" valign="top">static std::unordered_map&lt; CARTA::StatsType, casacore::LatticeStatsBase::StatisticsTypes &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="namespacecarta.html#a558a4b2833be3a1ee6039f6dcce54971">carta_stats_to_casacore</a></td></tr>
 <tr class="memdesc:a558a4b2833be3a1ee6039f6dcce54971"><td class="mdescLeft">&#160;</td><td class="mdescRight">Functions to calculate image and region statistics and histograms.  <br /></td></tr>
 <tr class="separator:a558a4b2833be3a1ee6039f6dcce54971"><td class="memSeparator" colspan="2">&#160;</td></tr>
@@ -1149,8 +1162,67 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="ad170096e224b353fb6640af99aa07cd2" name="ad170096e224b353fb6640af99aa07cd2"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ad170096e224b353fb6640af99aa07cd2">&#9670;&#160;</a></span>CalcStatsValues()</h2>
+<a id="ab46198a4d4c06cf2aa1351da14c9d608" name="ab46198a4d4c06cf2aa1351da14c9d608"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ab46198a4d4c06cf2aa1351da14c9d608">&#9670;&#160;</a></span>CalcImageStats()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">static bool carta::CalcImageStats </td>
+          <td>(</td>
+          <td class="paramtype">std::map&lt; CARTA::StatsType, std::vector&lt; double &gt; &gt; &amp;&#160;</td>
+          <td class="paramname"><em>stats_values</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::vector&lt; CARTA::StatsType &gt; &amp;&#160;</td>
+          <td class="paramname"><em>requested_stats</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const casacore::ImageInterface&lt; float &gt; &amp;&#160;</td>
+          <td class="paramname"><em>image</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">bool&#160;</td>
+          <td class="paramname"><em>per_channel</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::function&lt; bool()&gt; &amp;&#160;</td>
+          <td class="paramname"><em>is_cancelled</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_ab46198a4d4c06cf2aa1351da14c9d608_icgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="aac2ec358a3097fe66ae3ab390ad1ac07" name="aac2ec358a3097fe66ae3ab390ad1ac07"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#aac2ec358a3097fe66ae3ab390ad1ac07">&#9670;&#160;</a></span>CalcStatsValues()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1177,7 +1249,13 @@ Here is the caller graph for this function:</div>
           <td class="paramkey"></td>
           <td></td>
           <td class="paramtype">bool&#160;</td>
-          <td class="paramname"><em>per_channel</em> = <code>true</code>&#160;</td>
+          <td class="paramname"><em>per_channel</em> = <code>true</code>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">const std::function&lt; bool()&gt; &amp;&#160;</td>
+          <td class="paramname"><em>is_cancelled</em> = <code>nullptr</code>&#160;</td>
         </tr>
         <tr>
           <td></td>
@@ -1194,22 +1272,23 @@ Here is the caller graph for this function:</div>
     <tr><td class="paramname">requested_stats</td><td>Vector of statistics type to calculate </td></tr>
     <tr><td class="paramname">image</td><td>The image or region applied to an image (casacore::SubImage) </td></tr>
     <tr><td class="paramname">per_channel</td><td>Whether to calculate statistics per channel plane or single stats for the entire image </td></tr>
+    <tr><td class="paramname">is_cancelled</td><td>Called before each read of the image; the calculation stops when it returns true </td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>Whether the calculation succeeded</dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>Whether the calculation succeeded; false, with no results, if it was cancelled</dd></dl>
 <p>Some statistics are calculated using the functions below, while others use casacore::ImageStatistics. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#ad8b192f665b49ae5cafe68ce415e9b30" title="Calculate statistics related to the image/region position.">GetPositionStats</a> </dd>
 <dd>
 <a class="el" href="namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image.">ComputeFluxDensity</a> </dd></dl>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad170096e224b353fb6640af99aa07cd2_cgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_aac2ec358a3097fe66ae3ab390ad1ac07_cgraph.svg" width="391" height="60"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad170096e224b353fb6640af99aa07cd2_icgraph.svg" width="663" height="94"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_aac2ec358a3097fe66ae3ab390ad1ac07_icgraph.svg" width="663" height="94"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -1482,18 +1561,18 @@ Here is the caller graph for this function:</div>
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Whether the calculation succeeded</dd></dl>
-<p>Flux density calculation fails when image unit is not compatible or when the unit is per beam but no beam is defined. ImageStatistics is used to retrieve the sum. GetBeamArea is called when the image unit is per beam. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#ad170096e224b353fb6640af99aa07cd2" title="Calculate statistics for an image or a region applied to an image.">CalcStatsValues</a> </dd>
+<p>Flux density calculation fails when image unit is not compatible or when the unit is per beam but no beam is defined. ImageStatistics is used to retrieve the sum. GetBeamArea is called when the image unit is per beam. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#aac2ec358a3097fe66ae3ab390ad1ac07" title="Calculate statistics for an image or a region applied to an image.">CalcStatsValues</a> </dd>
 <dd>
 <a class="el" href="namespacecarta.html#afbe104284c8edb9ca1a642e22e573707" title="Get the area of the beam in the given unit for an image or a region applied to an image.">GetBeamArea</a> </dd></dl>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_cgraph.svg" width="662" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_cgraph.svg" width="662" height="75"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_icgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_abb062a6fb38ecb29210058e4e4417b7b_icgraph.svg" width="211" height="60"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -1550,12 +1629,12 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_cgraph.svg" width="414" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_cgraph.svg" width="414" height="75"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_icgraph.svg" width="100%" height="442"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_a31330cc493c53bb9ffa774f01ca4d2bb_icgraph.svg" width="100%" height="418"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -1847,9 +1926,14 @@ Here is the caller graph for this function:</div>
 <dl class="section return"><dt>Returns</dt><dd>Whether the calculation succeeded</dd></dl>
 <p>The beam area calculation fails when the image has no beam. casacore::ImageInfo is used to get the area of the beam. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#abb062a6fb38ecb29210058e4e4417b7b" title="Calculate flux density statistics for an image or a region applied to an image.">ComputeFluxDensity</a> </dd></dl>
 <div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_afbe104284c8edb9ca1a642e22e573707_cgraph.svg" width="166" height="60"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_afbe104284c8edb9ca1a642e22e573707_icgraph.svg" width="100%" height="442"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_afbe104284c8edb9ca1a642e22e573707_icgraph.svg" width="100%" height="418"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -2129,11 +2213,16 @@ Here is the caller graph for this function:</div>
   </table>
   </dd>
 </dl>
-<p>The casacore::Slicer defining the image bounds is used to determine Blc and Trc. ImageStatistics is used to retrieve the minimum and maximum position. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#ad170096e224b353fb6640af99aa07cd2" title="Calculate statistics for an image or a region applied to an image.">CalcStatsValues</a> </dd></dl>
+<p>The casacore::Slicer defining the image bounds is used to determine Blc and Trc. ImageStatistics is used to retrieve the minimum and maximum position. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="namespacecarta.html#aac2ec358a3097fe66ae3ab390ad1ac07" title="Calculate statistics for an image or a region applied to an image.">CalcStatsValues</a> </dd></dl>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad8b192f665b49ae5cafe68ce415e9b30_cgraph.svg" width="182" height="60"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad8b192f665b49ae5cafe68ce415e9b30_icgraph.svg" width="100%" height="370"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="namespacecarta_ad8b192f665b49ae5cafe68ce415e9b30_icgraph.svg" width="182" height="60"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -3007,7 +3096,11 @@ Here is the caller graph for this function:</div>
 <div class="line">    {CARTA::StatsType::Sum, casacore::LatticeStatsBase::SUM}, {CARTA::StatsType::Mean, casacore::LatticeStatsBase::MEAN},</div>
 <div class="line">    {CARTA::StatsType::RMS, casacore::LatticeStatsBase::RMS}, {CARTA::StatsType::Sigma, casacore::LatticeStatsBase::SIGMA},</div>
 <div class="line">    {CARTA::StatsType::SumSq, casacore::LatticeStatsBase::SUMSQ}, {CARTA::StatsType::Min, casacore::LatticeStatsBase::MIN},</div>
-<div class="line">    {CARTA::StatsType::Extrema, casacore::LatticeStatsBase::MIN}, {CARTA::StatsType::Max, casacore::LatticeStatsBase::MAX}}</div>
+<div class="line">    {CARTA::StatsType::Extrema, casacore::LatticeStatsBase::MIN}, {CARTA::StatsType::Max, casacore::LatticeStatsBase::MAX},</div>
+<div class="line">    {CARTA::StatsType::Median, casacore::LatticeStatsBase::MEDIAN},</div>
+<div class="line">    {CARTA::StatsType::MedAbsDevMed, casacore::LatticeStatsBase::MEDABSDEVMED},</div>
+<div class="line">    {CARTA::StatsType::Quartile, casacore::LatticeStatsBase::QUARTILE}, {CARTA::StatsType::Q1, casacore::LatticeStatsBase::Q1},</div>
+<div class="line">    {CARTA::StatsType::Q3, casacore::LatticeStatsBase::Q3}}</div>
 </div><!-- fragment -->
 <p>Functions to calculate image and region statistics and histograms. </p>
 <p>These function are used to calculate basic statistics for histograms, per-channel image and region statistics for Z profiles, and per-plane image and region statistics. </p><dl class="section see"><dt>See also</dt><dd><a class="el" href="classcarta_1_1BasicStatsCalculator.html">BasicStatsCalculator</a> </dd>
@@ -3118,6 +3211,28 @@ Here is the caller graph for this function:</div>
           <td class="memname">const std::unordered_set&lt;std::string&gt; carta::OBJECT_TYPES = {&quot;layout&quot;, &quot;snippet&quot;, &quot;workspace&quot;}</td>
         </tr>
       </table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ae6ab8e8739546a0a8d91a4f8eb37a54e" name="ae6ab8e8739546a0a8d91a4f8eb37a54e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ae6ab8e8739546a0a8d91a4f8eb37a54e">&#9670;&#160;</a></span>QUANTILE_ARRAY_BYTES</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">constexpr casacore::uInt carta::QUANTILE_ARRAY_BYTES = 4096 * 4096</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">static</span><span class="mlabel">constexpr</span></span>  </td>
+  </tr>
+</table>
 </div><div class="memdoc">
 
 </div>

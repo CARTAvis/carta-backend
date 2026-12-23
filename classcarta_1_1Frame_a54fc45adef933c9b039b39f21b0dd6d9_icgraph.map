@@ -1,5 +1,11 @@
 <map id="carta::Frame::IsConnected" name="carta::Frame::IsConnected">
-<area shape="rect" id="Node000001" title=" " alt="" coords="237,13,429,38"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1Frame.html#ad1fb3b57f336f8f186fe08eca46b0101" title=" " alt="" coords="5,5,189,45"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="224,28,189,28,189,23,224,23"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="491,70,683,95"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Frame.html#ad1fb3b57f336f8f186fe08eca46b0101" title=" " alt="" coords="244,5,428,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="516,69,423,48,424,43,518,64"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Frame.html#aab346d074546f8ce957f4c0705a1b716" title=" " alt="" coords="229,70,443,95"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="477,85,443,85,443,80,477,80"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Frame.html#a1dd3e980e9f7d62f8dea923ea79a3183" title=" " alt="" coords="234,119,438,145"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="509,101,402,122,401,117,508,95"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Frame.html#a7b6124c45df53a4dc2e8096ce5314b18" title=" " alt="" coords="5,112,181,152"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="220,135,181,135,181,129,220,129"/>
 </map>

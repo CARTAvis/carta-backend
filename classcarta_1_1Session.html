@@ -151,8 +151,12 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a58a607b5c97ef56c8967084ce2d3e6da"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5dfe97b76414c785e8a35d56659c4148" id="r_a5dfe97b76414c785e8a35d56659c4148"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a5dfe97b76414c785e8a35d56659c4148">OnSetSpectralRequirements</a> (const CARTA::SetSpectralRequirements &amp;message)</td></tr>
 <tr class="separator:a5dfe97b76414c785e8a35d56659c4148"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aec59964865528b6bc7779eb15688b78a" id="r_aec59964865528b6bc7779eb15688b78a"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aec59964865528b6bc7779eb15688b78a">OnSetStatsRequirements</a> (const CARTA::SetStatsRequirements &amp;message)</td></tr>
-<tr class="separator:aec59964865528b6bc7779eb15688b78a"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ade286bbadaf55e6a414697f09e1c91ff" id="r_ade286bbadaf55e6a414697f09e1c91ff"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ade286bbadaf55e6a414697f09e1c91ff">QueueStatsRequirements</a> (const CARTA::SetStatsRequirements &amp;message)</td></tr>
+<tr class="memdesc:ade286bbadaf55e6a414697f09e1c91ff"><td class="mdescLeft">&#160;</td><td class="mdescRight">Queue statistics requirements, in websocket arrival order, for the stats task of this session.  <br /></td></tr>
+<tr class="separator:ade286bbadaf55e6a414697f09e1c91ff"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a37ae0e5b293297d16c66f402eab8e010" id="r_a37ae0e5b293297d16c66f402eab8e010"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a37ae0e5b293297d16c66f402eab8e010">ExecuteStatsTasks</a> ()</td></tr>
+<tr class="memdesc:a37ae0e5b293297d16c66f402eab8e010"><td class="mdescLeft">&#160;</td><td class="mdescRight">Apply the queued statistics requirements and send the queued statistics, until the queue is empty. Only one stats task of a session runs at a time. It applies every queued requirement in order, then calculates each region's statistics once, for its latest requirements.  <br /></td></tr>
+<tr class="separator:a37ae0e5b293297d16c66f402eab8e010"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a83fe47dca761560cced8837cec8d631c" id="r_a83fe47dca761560cced8837cec8d631c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a83fe47dca761560cced8837cec8d631c">OnSetContourParameters</a> (const CARTA::SetContourParameters &amp;message, bool silent=false)</td></tr>
 <tr class="separator:a83fe47dca761560cced8837cec8d631c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0f92557a426b306b488b22d50dd9af3d" id="r_a0f92557a426b306b488b22d50dd9af3d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a0f92557a426b306b488b22d50dd9af3d">OnRegionListRequest</a> (const CARTA::RegionListRequest &amp;request, uint32_t request_id)</td></tr>
@@ -336,6 +340,15 @@ Protected Member Functions</h2></td></tr>
 <tr class="separator:a36ede4133a5424416c8e085af6387fee"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5fd62896cf8474c7b37c27093a24459e" id="r_a5fd62896cf8474c7b37c27093a24459e"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a5fd62896cf8474c7b37c27093a24459e">SendRegionStatsData</a> (int file_id, int region_id)</td></tr>
 <tr class="separator:a5fd62896cf8474c7b37c27093a24459e"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac5fbce602c9342f5a7a38e49666a17d6" id="r_ac5fbce602c9342f5a7a38e49666a17d6"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ac5fbce602c9342f5a7a38e49666a17d6">QueueRegionStatsData</a> (int file_id, int region_id)</td></tr>
+<tr class="memdesc:ac5fbce602c9342f5a7a38e49666a17d6"><td class="mdescLeft">&#160;</td><td class="mdescRight">Queue sending the statistics of a region for the stats task, instead of calculating them on this thread.  <br /></td></tr>
+<tr class="separator:ac5fbce602c9342f5a7a38e49666a17d6"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3e51f06cf09df15a5ac9f0de102ba161" id="r_a3e51f06cf09df15a5ac9f0de102ba161"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a3e51f06cf09df15a5ac9f0de102ba161">SetStatsRequirements</a> (const CARTA::SetStatsRequirements &amp;message)</td></tr>
+<tr class="memdesc:a3e51f06cf09df15a5ac9f0de102ba161"><td class="mdescLeft">&#160;</td><td class="mdescRight">Set statistics requirements without calculating them.  <br /></td></tr>
+<tr class="separator:a3e51f06cf09df15a5ac9f0de102ba161"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a04e6dae0e651767598de3df40120999c" id="r_a04e6dae0e651767598de3df40120999c"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a04e6dae0e651767598de3df40120999c">ScheduleStatsTask</a> ()</td></tr>
+<tr class="memdesc:a04e6dae0e651767598de3df40120999c"><td class="mdescLeft">&#160;</td><td class="mdescRight">Queue a stats task unless one is queued or running. Call with _stats_queue_mutex held.  <br /></td></tr>
+<tr class="separator:a04e6dae0e651767598de3df40120999c"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aef4b334b4727ea531b229d242c3108b2" id="r_aef4b334b4727ea531b229d242c3108b2"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aef4b334b4727ea531b229d242c3108b2">UpdateImageData</a> (int file_id, bool send_image_histogram, bool z_changed, bool stokes_changed)</td></tr>
 <tr class="separator:aef4b334b4727ea531b229d242c3108b2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ac86d5f7886628a9429955f05426f25ab" id="r_ac86d5f7886628a9429955f05426f25ab"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ac86d5f7886628a9429955f05426f25ab">UpdateRegionData</a> (int file_id, int region_id, bool z_changed, bool stokes_changed)</td></tr>
@@ -373,6 +386,14 @@ Protected Attributes</h2></td></tr>
 <tr class="separator:a6f96366926983ba3cb956749be71b567"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ac2d8942e113b34cf5f8c4474315027ef" id="r_ac2d8942e113b34cf5f8c4474315027ef"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ac2d8942e113b34cf5f8c4474315027ef">_frame_mutex</a></td></tr>
 <tr class="separator:ac2d8942e113b34cf5f8c4474315027ef"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:abaf6d88ded3c83b4aa2bf11b902c1f0b" id="r_abaf6d88ded3c83b4aa2bf11b902c1f0b"><td class="memItemLeft" align="right" valign="top">std::mutex&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#abaf6d88ded3c83b4aa2bf11b902c1f0b">_stats_queue_mutex</a></td></tr>
+<tr class="separator:abaf6d88ded3c83b4aa2bf11b902c1f0b"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac6ad4dba15c4f23e4cf1d28028c77c73" id="r_ac6ad4dba15c4f23e4cf1d28028c77c73"><td class="memItemLeft" align="right" valign="top">std::vector&lt; CARTA::SetStatsRequirements &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ac6ad4dba15c4f23e4cf1d28028c77c73">_queued_stats_requirements</a></td></tr>
+<tr class="separator:ac6ad4dba15c4f23e4cf1d28028c77c73"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ad9ff23623a49041cf02443af18f84255" id="r_ad9ff23623a49041cf02443af18f84255"><td class="memItemLeft" align="right" valign="top">std::vector&lt; std::pair&lt; int, int &gt; &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ad9ff23623a49041cf02443af18f84255">_queued_stats_data</a></td></tr>
+<tr class="separator:ad9ff23623a49041cf02443af18f84255"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a1ea79cd96511a1f5dbb90dc71fcfdc21" id="r_a1ea79cd96511a1f5dbb90dc71fcfdc21"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a1ea79cd96511a1f5dbb90dc71fcfdc21">_is_stats_task_queued</a> = false</td></tr>
+<tr class="separator:a1ea79cd96511a1f5dbb90dc71fcfdc21"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aa154f4dec045372b6db4c4ed76a647fc" id="r_aa154f4dec045372b6db4c4ed76a647fc"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aa154f4dec045372b6db4c4ed76a647fc">_remote_file_index</a></td></tr>
 <tr class="separator:aa154f4dec045372b6db4c4ed76a647fc"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:aeb78096afd300df488c69b5561d5cad9" id="r_aeb78096afd300df488c69b5561d5cad9"><td class="memItemLeft" align="right" valign="top">const std::unique_ptr&lt; <a class="el" href="classcarta_1_1TableController.html">TableController</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aeb78096afd300df488c69b5561d5cad9">_table_controller</a></td></tr>
@@ -1177,6 +1198,35 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a258addc8994b72cb71c51280d3850bf4_icgraph.svg" width="467" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
+<a id="a37ae0e5b293297d16c66f402eab8e010" name="a37ae0e5b293297d16c66f402eab8e010"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a37ae0e5b293297d16c66f402eab8e010">&#9670;&#160;</a></span>ExecuteStatsTasks()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Session::ExecuteStatsTasks </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Apply the queued statistics requirements and send the queued statistics, until the queue is empty. Only one stats task of a session runs at a time. It applies every queued requirement in order, then calculates each region's statistics once, for its latest requirements. </p>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a37ae0e5b293297d16c66f402eab8e010_cgraph.svg" width="100%" height="461"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a37ae0e5b293297d16c66f402eab8e010_icgraph.svg" width="448" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -3213,34 +3263,6 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="aec59964865528b6bc7779eb15688b78a" name="aec59964865528b6bc7779eb15688b78a"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aec59964865528b6bc7779eb15688b78a">&#9670;&#160;</a></span>OnSetStatsRequirements()</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Session::OnSetStatsRequirements </td>
-          <td>(</td>
-          <td class="paramtype">const CARTA::SetStatsRequirements &amp;&#160;</td>
-          <td class="paramname"><em>message</em></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-<div class="dynheader">
-Here is the call graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aec59964865528b6bc7779eb15688b78a_cgraph.svg" width="100%" height="462"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
-</div>
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aec59964865528b6bc7779eb15688b78a_icgraph.svg" width="454" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
-</div>
-
-</div>
-</div>
 <a id="a9df0abdf3fc19744d46e54ff520d1f15" name="a9df0abdf3fc19744d46e54ff520d1f15"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a9df0abdf3fc19744d46e54ff520d1f15">&#9670;&#160;</a></span>OnSetVectorOverlayParameters()</h2>
 
@@ -3371,6 +3393,84 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="ac5fbce602c9342f5a7a38e49666a17d6" name="ac5fbce602c9342f5a7a38e49666a17d6"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac5fbce602c9342f5a7a38e49666a17d6">&#9670;&#160;</a></span>QueueRegionStatsData()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Session::QueueRegionStatsData </td>
+          <td>(</td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>file_id</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int&#160;</td>
+          <td class="paramname"><em>region_id</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Queue sending the statistics of a region for the stats task, instead of calculating them on this thread. </p>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ac5fbce602c9342f5a7a38e49666a17d6_cgraph.svg" width="660" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ac5fbce602c9342f5a7a38e49666a17d6_icgraph.svg" width="100%" height="482"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
+<a id="ade286bbadaf55e6a414697f09e1c91ff" name="ade286bbadaf55e6a414697f09e1c91ff"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ade286bbadaf55e6a414697f09e1c91ff">&#9670;&#160;</a></span>QueueStatsRequirements()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Session::QueueStatsRequirements </td>
+          <td>(</td>
+          <td class="paramtype">const CARTA::SetStatsRequirements &amp;&#160;</td>
+          <td class="paramname"><em>message</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Queue statistics requirements, in websocket arrival order, for the stats task of this session. </p>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ade286bbadaf55e6a414697f09e1c91ff_cgraph.svg" width="648" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ade286bbadaf55e6a414697f09e1c91ff_icgraph.svg" width="482" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
 <a id="a4565eed986a6f5ed57ab3a0a6c5b6110" name="a4565eed986a6f5ed57ab3a0a6c5b6110"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a4565eed986a6f5ed57ab3a0a6c5b6110">&#9670;&#160;</a></span>RegionDataStreams()</h2>
 
@@ -3440,6 +3540,43 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_af04404d4795dc3973358399dc3ceb6d7_icgraph.svg" width="504" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
+<a id="a04e6dae0e651767598de3df40120999c" name="a04e6dae0e651767598de3df40120999c"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a04e6dae0e651767598de3df40120999c">&#9670;&#160;</a></span>ScheduleStatsTask()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">void Session::ScheduleStatsTask </td>
+          <td>(</td>
+          <td class="paramname"></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Queue a stats task unless one is queued or running. Call with _stats_queue_mutex held. </p>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a04e6dae0e651767598de3df40120999c_cgraph.svg" width="404" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a04e6dae0e651767598de3df40120999c_icgraph.svg" width="100%" height="520"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -3799,7 +3936,7 @@ Here is the call graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a5fd62896cf8474c7b37c27093a24459e_icgraph.svg" width="100%" height="530"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a5fd62896cf8474c7b37c27093a24459e_icgraph.svg" width="100%" height="300"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -4089,6 +4226,45 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ad8a393254598d44b7b2c518b57d667e0_icgraph.svg" width="302" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+
+</div>
+</div>
+<a id="a3e51f06cf09df15a5ac9f0de102ba161" name="a3e51f06cf09df15a5ac9f0de102ba161"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3e51f06cf09df15a5ac9f0de102ba161">&#9670;&#160;</a></span>SetStatsRequirements()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool Session::SetStatsRequirements </td>
+          <td>(</td>
+          <td class="paramtype">const CARTA::SetStatsRequirements &amp;&#160;</td>
+          <td class="paramname"><em>message</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+<p>Set statistics requirements without calculating them. </p>
+<dl class="section return"><dt>Returns</dt><dd>Whether the requirements were set. </dd></dl>
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a3e51f06cf09df15a5ac9f0de102ba161_cgraph.svg" width="100%" height="461"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a3e51f06cf09df15a5ac9f0de102ba161_icgraph.svg" width="100%" height="300"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -4913,6 +5089,28 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="a1ea79cd96511a1f5dbb90dc71fcfdc21" name="a1ea79cd96511a1f5dbb90dc71fcfdc21"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a1ea79cd96511a1f5dbb90dc71fcfdc21">&#9670;&#160;</a></span>_is_stats_task_queued</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool carta::Session::_is_stats_task_queued = false</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
 <a id="a6f96366926983ba3cb956749be71b567" name="a6f96366926983ba3cb956749be71b567"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a6f96366926983ba3cb956749be71b567">&#9670;&#160;</a></span>_last_file_id</h2>
 
@@ -5034,6 +5232,50 @@ Here is the caller graph for this function:</div>
       <table class="memname">
         <tr>
           <td class="memname"><a class="el" href="classcarta_1_1concurrent__queue.html">concurrent_queue</a>&lt;std::pair&lt;std::vector&lt;char&gt;, bool&gt; &gt; carta::Session::_out_msgs</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ad9ff23623a49041cf02443af18f84255" name="ad9ff23623a49041cf02443af18f84255"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ad9ff23623a49041cf02443af18f84255">&#9670;&#160;</a></span>_queued_stats_data</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;std::pair&lt;int, int&gt; &gt; carta::Session::_queued_stats_data</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="ac6ad4dba15c4f23e4cf1d28028c77c73" name="ac6ad4dba15c4f23e4cf1d28028c77c73"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac6ad4dba15c4f23e4cf1d28028c77c73">&#9670;&#160;</a></span>_queued_stats_requirements</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::vector&lt;CARTA::SetStatsRequirements&gt; carta::Session::_queued_stats_requirements</td>
         </tr>
       </table>
   </td>
@@ -5202,6 +5444,28 @@ Here is the caller graph for this function:</div>
       <table class="memname">
         <tr>
           <td class="memname">uWS::WebSocket&lt;false, true, <a class="el" href="structcarta_1_1PerSocketData.html">PerSocketData</a>&gt;* carta::Session::_socket</td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">protected</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+
+</div>
+</div>
+<a id="abaf6d88ded3c83b4aa2bf11b902c1f0b" name="abaf6d88ded3c83b4aa2bf11b902c1f0b"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#abaf6d88ded3c83b4aa2bf11b902c1f0b">&#9670;&#160;</a></span>_stats_queue_mutex</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">std::mutex carta::Session::_stats_queue_mutex</td>
         </tr>
       </table>
   </td>

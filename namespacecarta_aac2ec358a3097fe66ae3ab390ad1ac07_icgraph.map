@@ -1,0 +1,10 @@
+<map id="carta::CalcStatsValues" name="carta::CalcStatsValues">
+<area shape="rect" id="Node000001" title="Calculate statistics for an image or a region applied to an image." alt="" coords="491,31,657,56"/>
+<area shape="poly" id="edge1_Node000001_Node000001" title=" " alt="" coords="617,22,605,13,574,9,549,11,535,16,532,22,539,29,535,32,527,22,531,12,547,6,574,4,607,8,620,17"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Frame.html#aab346d074546f8ce957f4c0705a1b716" title=" " alt="" coords="229,5,443,31"/>
+<area shape="poly" id="edge2_Node000001_Node000002" title=" " alt="" coords="477,36,442,32,443,27,477,30"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Frame.html#a1dd3e980e9f7d62f8dea923ea79a3183" title=" " alt="" coords="234,55,438,80"/>
+<area shape="poly" id="edge3_Node000001_Node000003" title=" " alt="" coords="477,56,438,60,438,54,476,50"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Frame.html#a7b6124c45df53a4dc2e8096ce5314b18" title=" " alt="" coords="5,47,181,87"/>
+<area shape="poly" id="edge4_Node000003_Node000004" title=" " alt="" coords="220,70,181,70,181,65,220,65"/>
+</map>

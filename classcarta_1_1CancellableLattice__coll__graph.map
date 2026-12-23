@@ -1,0 +1,7 @@
+<map id="carta::CancellableLattice" name="carta::CancellableLattice">
+<area shape="rect" id="Node000001" title=" " alt="" coords="77,108,260,133"/>
+<area shape="rect" id="Node000002" title=" " alt="" coords="5,5,161,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="112,53,160,106,156,109,108,57"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="186,13,325,38"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="237,50,181,110,177,106,233,46"/>
+</map>

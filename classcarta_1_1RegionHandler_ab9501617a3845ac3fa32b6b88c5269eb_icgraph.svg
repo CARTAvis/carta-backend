@@ -160,6 +160,25 @@
 </a>
 </g>
 </g>
+<!-- Node8 -->
+<g id="Node000008" class="node">
+<title>Node8</title>
+<g id="a_Node000008"><a xlink:href="classcarta_1_1RegionHandler.html#a784c53414608adef3f077f1c642deaa5" target="_top" xlink:title=" ">
+<polygon fill="white" stroke="#666666" points="129.5,-30 10.5,-30 10.5,0 129.5,0 129.5,-30"/>
+<text text-anchor="start" x="18.5" y="-18" font-family="Helvetica,sans-Serif" font-size="10.00">carta::RegionHandler</text>
+<text text-anchor="middle" x="70" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">::RegionHandler</text>
+</a>
+</g>
+</g>
+<!-- Node7&#45;&gt;Node8 -->
+<g id="edge9_Node000007_Node000008" class="edge">
+<title>Node7&#45;&gt;Node8</title>
+<g id="a_edge9_Node000007_Node000008"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M179.31,-15C162.8,-15 145.52,-15 129.75,-15"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="179.48,-18.5 189.48,-15 179.48,-11.5 179.48,-18.5"/>
+</a>
+</g>
+</g>
 </g>
 </svg>
 </svg>

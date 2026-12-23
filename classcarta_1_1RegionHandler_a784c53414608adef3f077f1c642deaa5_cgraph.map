@@ -1,0 +1,13 @@
+<map id="carta::RegionHandler::RegionHandler" name="carta::RegionHandler::RegionHandler">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,69,164,109"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1RegionHandler.html#a0917d5f2e048be320f6998267fe808a1" title=" " alt="" coords="212,69,387,109"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="164,87,198,87,198,92,164,92"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1RegionHandler.html#ab9501617a3845ac3fa32b6b88c5269eb" title=" " alt="" coords="435,5,593,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="366,67,432,47,434,52,368,72"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1RegionHandler.html#a9e8b41c9fe29c95b66a44f78490bbcae" title=" " alt="" coords="435,69,593,109"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="387,87,421,87,421,92,387,92"/>
+<area shape="rect" id="Node000006" href="$classcarta_1_1RegionHandler.html#a1b9dfad96a188e6755967846b7456df9" title=" " alt="" coords="435,133,593,173"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="368,107,434,127,432,132,366,112"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1RegionHandler.html#a4d3eaa8da979a4b0640aa3b598a9415b" title=" " alt="" coords="641,5,800,45"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="594,23,628,23,628,28,594,28"/>
+</map>

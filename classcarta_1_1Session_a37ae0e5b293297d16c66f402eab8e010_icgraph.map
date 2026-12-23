@@ -1,0 +1,5 @@
+<map id="carta::Session::ExecuteStatsTasks" name="carta::Session::ExecuteStatsTasks">
+<area shape="rect" id="Node000001" title="Apply the queued statistics requirements and send the queued statistics, until the queue is empty...." alt="" coords="237,5,443,45"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1StatsTask.html#ad8c0f9406780d815b9418253a8588264" title=" " alt="" coords="5,13,189,38"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="224,28,189,28,189,23,224,23"/>
+</map>

@@ -1,0 +1,5 @@
+<map id="carta::Session::QueueStatsRequirements" name="carta::Session::QueueStatsRequirements">
+<area shape="rect" id="Node000001" title="Queue statistics requirements, in websocket arrival order, for the stats task of this session." alt="" coords="280,5,476,45"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1SessionManager.html#a17bb49742cbbc81728d6f46a956c2852" title=" " alt="" coords="5,5,232,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="266,28,232,28,232,23,266,23"/>
+</map>

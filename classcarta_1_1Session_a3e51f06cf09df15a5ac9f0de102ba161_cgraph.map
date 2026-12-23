@@ -1,0 +1,19 @@
+<map id="carta::Session::SetStatsRequirements" name="carta::Session::SetStatsRequirements">
+<area shape="rect" id="Node000001" title="Set statistics requirements without calculating them." alt="" coords="5,53,180,93"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Session.html#a9614e33dea4622ec90432fa7aad7a451" title=" " alt="" coords="228,60,441,85"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="180,70,214,70,214,75,180,75"/>
+<area shape="rect" id="Node000003" href="$classMessage.html#a99e84f303d54a46b1cf582bf343c7f29" title=" " alt="" coords="509,35,660,60"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="441,59,495,54,496,59,442,65"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1Session.html#af5f45b72e3fb7d4ad6fbf32fcc9da912" title=" " alt="" coords="489,84,680,109"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="442,80,476,84,475,89,441,86"/>
+<area shape="rect" id="Node000005" href="$classMessage.html#ad7554f7b047d88c0106266229a2f7f74" title="Encodes a protobuf message with a CARTA event header for transmission." alt="" coords="747,5,940,31"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="643,81,679,69,703,54,727,40,750,32,751,37,729,44,705,59,681,74,644,86"/>
+<area shape="rect" id="Node000006" href="$namespacecarta_1_1logger.html#ab9e339746ee51ea21696ab43b50841d5" title=" " alt="" coords="728,55,959,80"/>
+<area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="680,83,717,79,718,84,681,89"/>
+<area shape="rect" id="Node000008" href="$classcarta_1_1concurrent__queue.html#ab1a11795f017e1c7dd870fce5da5ede1" title=" " alt="" coords="754,105,933,145"/>
+<area shape="poly" id="edge7_Node000004_Node000008" title=" " alt="" coords="681,104,741,111,740,116,680,110"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1concurrent__queue.html#a44dc990ae7a71921648cad573058357d" title=" " alt="" coords="754,169,933,209"/>
+<area shape="poly" id="edge8_Node000004_Node000009" title=" " alt="" coords="614,107,729,154,753,162,752,167,727,159,612,112"/>
+<area shape="rect" id="Node000007" href="$namespacecarta_1_1logger.html#a23c9bf75209165cf69eb8d50f64b81b4" title=" " alt="" coords="1007,47,1161,87"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="959,65,993,65,993,70,959,70"/>
+</map>

@@ -1,0 +1,29 @@
+<map id="carta::StatsTask::execute" name="carta::StatsTask::execute">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,32,189,57"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Session.html#a37ae0e5b293297d16c66f402eab8e010" title="Apply the queued statistics requirements and send the queued statistics, until the queue is empty...." alt="" coords="237,24,443,64"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="189,42,224,42,224,47,189,47"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Session.html#a9614e33dea4622ec90432fa7aad7a451" title=" " alt="" coords="737,32,951,57"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="419,22,490,10,590,3,690,10,782,26,781,31,689,15,590,8,491,15,420,27"/>
+<area shape="rect" id="Node000011" href="$classcarta_1_1Session.html#a5fd62896cf8474c7b37c27093a24459e" title=" " alt="" coords="491,88,689,128"/>
+<area shape="poly" id="edge10_Node000002_Node000011" title=" " alt="" coords="420,62,499,82,498,87,418,67"/>
+<area shape="rect" id="Node000013" href="$classcarta_1_1Session.html#a3e51f06cf09df15a5ac9f0de102ba161" title="Set statistics requirements without calculating them." alt="" coords="503,24,677,64"/>
+<area shape="poly" id="edge13_Node000002_Node000013" title=" " alt="" coords="443,42,489,42,489,47,443,47"/>
+<area shape="rect" id="Node000004" href="$classMessage.html#a99e84f303d54a46b1cf582bf343c7f29" title=" " alt="" coords="1019,32,1169,57"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="951,42,1005,42,1005,47,951,47"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Session.html#af5f45b72e3fb7d4ad6fbf32fcc9da912" title=" " alt="" coords="999,85,1189,110"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="905,54,1021,79,1020,85,904,60"/>
+<area shape="rect" id="Node000006" href="$classMessage.html#ad7554f7b047d88c0106266229a2f7f74" title="Encodes a protobuf message with a CARTA event header for transmission." alt="" coords="1256,6,1449,32"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="1141,82,1188,66,1212,53,1236,40,1263,32,1264,37,1238,45,1214,58,1190,71,1143,87"/>
+<area shape="rect" id="Node000007" href="$namespacecarta_1_1logger.html#ab9e339746ee51ea21696ab43b50841d5" title=" " alt="" coords="1237,56,1468,81"/>
+<area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="1189,84,1227,80,1227,85,1190,89"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1concurrent__queue.html#ab1a11795f017e1c7dd870fce5da5ede1" title=" " alt="" coords="1263,106,1442,146"/>
+<area shape="poly" id="edge8_Node000005_Node000009" title=" " alt="" coords="1190,105,1250,112,1249,117,1189,111"/>
+<area shape="rect" id="Node000010" href="$classcarta_1_1concurrent__queue.html#a44dc990ae7a71921648cad573058357d" title=" " alt="" coords="1263,170,1442,210"/>
+<area shape="poly" id="edge9_Node000005_Node000010" title=" " alt="" coords="1124,108,1238,155,1263,163,1261,168,1236,160,1122,113"/>
+<area shape="rect" id="Node000008" href="$namespacecarta_1_1logger.html#a23c9bf75209165cf69eb8d50f64b81b4" title=" " alt="" coords="1516,48,1671,88"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="1468,66,1502,66,1502,71,1468,71"/>
+<area shape="rect" id="Node000012" href="$classcarta_1_1Session.html#ae6ff58d2a61d3872bc741f12ed2b91d7" title=" " alt="" coords="756,84,932,124"/>
+<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="690,104,742,103,742,109,690,109"/>
+<area shape="poly" id="edge12_Node000012_Node000005" title=" " alt="" coords="932,99,985,98,985,103,932,105"/>
+<area shape="poly" id="edge14_Node000013_Node000003" title=" " alt="" coords="677,42,723,42,723,47,677,47"/>
+</map>

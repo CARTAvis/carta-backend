@@ -49,7 +49,7 @@
 <!-- Node3 -->
 <g id="Node000003" class="node">
 <title>Node3</title>
-<g id="a_Node000003"><a xlink:href="classcarta_1_1RegionStatistics.html#ac2cbb8df65aa5738514470fbf934041e" target="_top" xlink:title="Add cached or calculated statistics to message.">
+<g id="a_Node000003"><a xlink:href="classcarta_1_1RegionStatistics.html#a8087071e8e92c54db2f5c98c1efea386" target="_top" xlink:title="Add cached or calculated statistics to message.">
 <polygon fill="white" stroke="#666666" points="129,-30 3,-30 3,0 129,0 129,-30"/>
 <text text-anchor="start" x="11" y="-18" font-family="Helvetica,sans-Serif" font-size="10.00">carta::RegionStatistics</text>
 <text text-anchor="middle" x="66" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">::GetRegionStatsData</text>

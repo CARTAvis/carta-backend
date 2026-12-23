@@ -7,5 +7,6 @@ var OnMessageTask_8h =
     [ "carta::StartAnimationTask", "classcarta_1_1StartAnimationTask.html", "classcarta_1_1StartAnimationTask" ],
     [ "carta::RegionDataStreamsTask", "classcarta_1_1RegionDataStreamsTask.html", "classcarta_1_1RegionDataStreamsTask" ],
     [ "carta::SpectralProfileTask", "classcarta_1_1SpectralProfileTask.html", "classcarta_1_1SpectralProfileTask" ],
+    [ "carta::StatsTask", "classcarta_1_1StatsTask.html", "classcarta_1_1StatsTask" ],
     [ "carta::PvPreviewUpdateTask", "classcarta_1_1PvPreviewUpdateTask.html", "classcarta_1_1PvPreviewUpdateTask" ]
 ];
