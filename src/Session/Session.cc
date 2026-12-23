@@ -148,6 +148,11 @@ void Session::SetInitExitTimeout(int secs) {
 
 void Session::WaitForTaskCancellation() {
     _connected = false;
+    {
+        std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+        _queued_stats_requirements.clear();
+        _queued_stats_data.clear();
+    }
     for (auto& frame : _frames) {
         frame.second->WaitForTaskCancellation(); // call to stop Frame's jobs and wait for jobs finished
     }
@@ -1178,41 +1183,106 @@ void Session::OnSetSpectralRequirements(const CARTA::SetSpectralRequirements& me
     }
 }
 
-void Session::OnSetStatsRequirements(const CARTA::SetStatsRequirements& message) {
-    auto file_id(message.file_id());
-    auto region_id = message.region_id();
-    bool requirements_set(false);
+void Session::QueueStatsRequirements(const CARTA::SetStatsRequirements& message) {
+    std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+    _queued_stats_requirements.push_back(message);
+    ScheduleStatsTask();
+}
 
-    if (_frames.count(file_id)) {
-        std::vector<CARTA::SetStatsRequirements_StatsConfig> requirements;
-        for (size_t i = 0; i < message.stats_configs_size(); ++i) {
-            requirements.push_back(message.stats_configs(i));
-        }
+void Session::QueueRegionStatsData(int file_id, int region_id) {
+    std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+    std::pair<int, int> stats_data(file_id, region_id);
+    if (std::find(_queued_stats_data.begin(), _queued_stats_data.end(), stats_data) == _queued_stats_data.end()) {
+        _queued_stats_data.push_back(stats_data);
+    }
+    ScheduleStatsTask();
+}
 
-        if (region_id > CURSOR_REGION_ID) {
-            if (!_region_handler) {
-                string error = fmt::format("Region {} has not been set", region_id);
-                SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
+void Session::ScheduleStatsTask() {
+    if (!_is_stats_task_queued && _connected) {
+        _is_stats_task_queued = true;
+        ThreadManager::QueueTask(new StatsTask(this));
+    }
+}
+
+void Session::ExecuteStatsTasks() {
+    while (true) {
+        std::vector<CARTA::SetStatsRequirements> requirements;
+        std::vector<std::pair<int, int>> stats_data;
+        {
+            std::lock_guard<std::mutex> guard(_stats_queue_mutex);
+            if (!_connected || (_queued_stats_requirements.empty() && _queued_stats_data.empty())) {
+                _queued_stats_requirements.clear();
+                _queued_stats_data.clear();
+                _is_stats_task_queued = false;
                 return;
             }
-            requirements_set = _region_handler->SetStatsRequirements(region_id, file_id, _frames.at(file_id), requirements);
-        } else {
-            requirements_set = _frames.at(file_id)->SetStatsRequirements(region_id, requirements);
+            requirements.swap(_queued_stats_requirements);
+            stats_data.swap(_queued_stats_data);
         }
 
-        if (requirements_set) {
-            if ((message.stats_configs_size() > 0) && !SendRegionStatsData(file_id, region_id)) {
+        // Apply the requirements in arrival order. Rapid changes for a region cost one calculation, for its latest requirements.
+        std::vector<std::pair<int, int>> to_send;
+        std::map<std::pair<int, int>, bool> has_requirements; // whether the latest requirements of a region ask for statistics
+        for (const auto& message : requirements) {
+            std::pair<int, int> ids(message.file_id(), message.region_id());
+            if (SetStatsRequirements(message)) {
+                has_requirements[ids] = message.stats_configs_size() > 0;
+                if (std::find(to_send.begin(), to_send.end(), ids) == to_send.end()) {
+                    to_send.push_back(ids);
+                }
+            }
+        }
+        for (const auto& ids : stats_data) {
+            if (std::find(to_send.begin(), to_send.end(), ids) == to_send.end()) {
+                to_send.push_back(ids);
+            }
+        }
+
+        for (const auto& [file_id, region_id] : to_send) {
+            auto requirement = has_requirements.find({file_id, region_id});
+            if (requirement != has_requirements.end() && !requirement->second) {
+                continue; // statistics no longer required
+            }
+            if (!SendRegionStatsData(file_id, region_id) && requirement != has_requirements.end()) {
                 std::string error = fmt::format("Statistics calculation for region {} failed", region_id);
                 SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
             }
-        } else {
-            string error = fmt::format("Stats requirements not valid for region id {}", region_id);
-            SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
         }
-    } else {
+    }
+}
+
+bool Session::SetStatsRequirements(const CARTA::SetStatsRequirements& message) {
+    auto file_id(message.file_id());
+    auto region_id = message.region_id();
+    if (!_frames.count(file_id)) {
         string error = fmt::format("File id {} not found", file_id);
         SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::DEBUG);
+        return false;
     }
+
+    std::vector<CARTA::SetStatsRequirements_StatsConfig> requirements;
+    for (size_t i = 0; i < message.stats_configs_size(); ++i) {
+        requirements.push_back(message.stats_configs(i));
+    }
+
+    bool requirements_set(false);
+    if (region_id > CURSOR_REGION_ID) {
+        if (!_region_handler) {
+            string error = fmt::format("Region {} has not been set", region_id);
+            SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
+            return false;
+        }
+        requirements_set = _region_handler->SetStatsRequirements(region_id, file_id, _frames.at(file_id), requirements);
+    } else {
+        requirements_set = _frames.at(file_id)->SetStatsRequirements(region_id, requirements);
+    }
+
+    if (!requirements_set) {
+        string error = fmt::format("Stats requirements not valid for region id {}", region_id);
+        SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
+    }
+    return requirements_set;
 }
 
 void Session::OnSetContourParameters(const CARTA::SetContourParameters& message, bool silent) {
@@ -1951,9 +2021,21 @@ bool Session::SendRegionStatsData(int file_id, int region_id) {
         // Region stats
         data_sent = _region_handler->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
     } else if (region_id == IMAGE_REGION_ID) {
-        // Image stats
-        if (_frames.count(file_id)) {
-            data_sent = _frames.at(file_id)->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
+        // Image stats. The stats task runs outside _frame_mutex, so keep the frame and make DeleteFrame() wait
+        // until the calculation, which it cancels, has stopped.
+        std::shared_ptr<Frame> frame;
+        {
+            std::lock_guard<std::mutex> lock(_frame_mutex);
+            auto it = _frames.find(file_id);
+            if (it != _frames.end()) {
+                frame = it->second;
+            }
+        }
+        if (frame) {
+            std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+            if (frame->IsConnected()) {
+                data_sent = frame->FillRegionStatsData(region_stats_data_callback, region_id, file_id);
+            }
         }
     }
     return data_sent;
@@ -2078,7 +2160,7 @@ void Session::UpdateImageData(int file_id, bool send_image_histogram, bool z_cha
                 SendRegionHistogramData(file_id, IMAGE_REGION_ID, channel_changed);
             }
 
-            SendRegionStatsData(file_id, IMAGE_REGION_ID);
+            QueueRegionStatsData(file_id, IMAGE_REGION_ID);
 
             if (z_changed) { // requirements sent for stokes change
                 SendSpatialProfileData(file_id, ALL_REGIONS);
@@ -2096,7 +2178,7 @@ void Session::UpdateRegionData(int file_id, int region_id, bool z_changed, bool 
 
     // Send histogram, stats, and spatial profile if z, stokes, or region changes
     SendRegionHistogramData(file_id, region_id, image_frame_changed);
-    SendRegionStatsData(file_id, region_id);
+    QueueRegionStatsData(file_id, region_id);
     SendSpatialProfileData(file_id, region_id);
 }
 

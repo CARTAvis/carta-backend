@@ -871,6 +871,10 @@ bool FileLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     return false;
 }
 
+void FileLoader::RemoveRegionSpectralData(int region_id) {
+    // Implemented in subclasses that keep data for regions
+}
+
 bool FileLoader::GetDownsampledRasterData(
     std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex) {
     // Must be implemented in subclasses
