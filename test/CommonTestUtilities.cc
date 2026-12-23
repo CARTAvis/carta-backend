@@ -15,6 +15,7 @@
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/SubImage.h>
 #include <lattices/Lattices/MaskedLatticeIterator.h>
+#include <zlib.h>
 
 #include "CommonTestUtilities.h"
 #include "Logger/Logger.h"
@@ -57,6 +58,94 @@ fs::path MixedImages() {
 
 fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
+}
+
+fs::path CopyFitsAsDouble(const fs::path& image_path) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}_double.fits", image_path.stem().string());
+    fs::remove(copy_path);
+
+    fitsfile* input(nullptr);
+    fitsfile* output(nullptr);
+    int status(0), bitpix(0), naxis(0), anynul(0);
+    std::vector<LONGLONG> naxes(9, 1);
+    fits_open_diskfile(&input, image_path.c_str(), READONLY, &status);
+    fits_get_img_paramll(input, naxes.size(), &bitpix, &naxis, naxes.data(), &status);
+    LONGLONG num_pixels(1);
+    for (int i = 0; i < naxis; ++i) {
+        num_pixels *= naxes[i];
+    }
+
+    std::vector<double> pixels(num_pixels);
+    double nan_value(std::numeric_limits<double>::quiet_NaN());
+    fits_read_img(input, TDOUBLE, 1, num_pixels, &nan_value, pixels.data(), &anynul, &status);
+
+    fits_create_diskfile(&output, copy_path.c_str(), &status);
+    fits_copy_header(input, output, &status);
+    fits_resize_imgll(output, DOUBLE_IMG, naxis, naxes.data(), &status);
+    fits_write_imgnull(output, TDOUBLE, 1, num_pixels, pixels.data(), &nan_value, &status);
+
+    // The other HDUs as they are, such as a table of beams
+    int num_hdus(0);
+    fits_get_num_hdus(input, &num_hdus, &status);
+    for (int hdu = 2; hdu <= num_hdus; ++hdu) {
+        fits_movabs_hdu(input, hdu, nullptr, &status);
+        fits_copy_hdu(input, output, 0, &status);
+    }
+    EXPECT_EQ(status, 0);
+
+    int close_status(0);
+    if (input) {
+        fits_close_file(input, &close_status);
+    }
+    if (output) {
+        fits_close_file(output, &close_status);
+    }
+    return copy_path;
+}
+
+fs::path CopyFitsAsGzip(const fs::path& image_path) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}.fits.gz", image_path.stem().string());
+    fs::remove(copy_path);
+
+    std::ifstream input(image_path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+    gzFile output = gzopen(copy_path.c_str(), "wb");
+    EXPECT_NE(output, nullptr);
+    if (output) {
+        EXPECT_EQ(gzwrite(output, bytes.data(), bytes.size()), bytes.size());
+        gzclose(output);
+    }
+    return copy_path;
+}
+
+fs::path CopyFitsWithShape(const fs::path& image_path, int width, int height, int depth) {
+    auto copy_path = TestRoot() / "data" / "generated" / fmt::format("{}_{}x{}x{}.fits", image_path.stem().string(), width, height, depth);
+    fs::remove(copy_path);
+
+    std::vector<LONGLONG> naxes = {width, height, depth};
+    std::vector<float> pixels((size_t)width * height * depth);
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = std::sin(0.37 * i) + 1e-6 * i;
+    }
+
+    fitsfile* input(nullptr);
+    fitsfile* output(nullptr);
+    int status(0);
+    fits_open_diskfile(&input, image_path.c_str(), READONLY, &status);
+    fits_create_diskfile(&output, copy_path.c_str(), &status);
+    fits_copy_header(input, output, &status);
+    fits_resize_imgll(output, FLOAT_IMG, naxes.size(), naxes.data(), &status);
+    fits_write_img(output, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+    EXPECT_EQ(status, 0);
+
+    int close_status(0);
+    if (input) {
+        fits_close_file(input, &close_status);
+    }
+    if (output) {
+        fits_close_file(output, &close_status);
+    }
+    return copy_path;
 }
 
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {

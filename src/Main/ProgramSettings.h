@@ -22,6 +22,7 @@
 #define ZARR_FILE_IO_CONCURRENCY 0
 #define ZARR_DATA_COPY_CONCURRENCY 0
 #define ZARR_CACHE_POOL_GIB 1.0
+#define FITS_IO_THREADS 0
 #define DEFAULT_SOCKET_PORT 3002
 
 #ifndef CARTA_DEFAULT_FRONTEND_FOLDER
@@ -51,6 +52,7 @@ struct ProgramSettings {
     int zarr_file_io_concurrency = ZARR_FILE_IO_CONCURRENCY;
     int zarr_data_copy_concurrency = ZARR_DATA_COPY_CONCURRENCY;
     double zarr_cache_pool_gib = ZARR_CACHE_POOL_GIB;
+    int fits_io_thread_count = FITS_IO_THREADS;
     std::string top_level_folder = "/";
     std::string starting_folder = ".";
     std::string host = "0.0.0.0";
@@ -93,6 +95,7 @@ struct ProgramSettings {
         {"event_thread_count", &event_thread_count},
         {"zarr_io", &zarr_file_io_concurrency},
         {"zarr_decode", &zarr_data_copy_concurrency},
+        {"fits_io", &fits_io_thread_count},
         {"exit_timeout", &wait_time},
         {"initial_timeout", &init_wait_time},
         {"idle_timeout", &idle_session_wait_time}
