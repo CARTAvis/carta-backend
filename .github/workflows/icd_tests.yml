@@ -12,9 +12,13 @@ permissions:
 jobs:
   icd:
     name: ICD-RxJS tests
+    # The ICD-RxJS branch is set in two places: `@dev` below selects the workflow, and
+    # `icd_rxjs_ref` selects the scripts and tests. `uses:` cannot take a variable, so
+    # change both together (e.g. on release branches).
     uses: CARTAvis/ICD-RxJS/.github/workflows/icd_run.yml@dev
     with:
-      carta_backend_branch: ${{ github.ref_name }}
+      # Pin the run's commit so every platform, and any re-run, tests the same code.
+      carta_backend_branch: ${{ github.sha }}
       icd_rxjs_ref: dev
       stages: all
 
