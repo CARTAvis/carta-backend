@@ -362,8 +362,14 @@ TEST_F(RegionImportExportTest, TestDs9PixExportImport) {
     contents_string = ConcatContents(export_contents);
     CARTA::ImportRegionAck import_ack1;
     region_handler.ImportRegion(file_id, frame1, CARTA::DS9_REG, contents_string, file_is_filename, import_ack1);
-    // Check that all regions were imported
+    // Check that all regions were imported correctly and equal original regions
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
+    imported_regions = {import_ack1.regions().begin(), import_ack1.regions().end()};
+    for (auto imported_region : imported_regions) {
+        auto original_region_state = region_handler.GetRegion(imported_region.first - 2 * num_regions)->GetRegionState();
+        auto imported_region_state = GetRegionState(original_region_state.reference_file_id, imported_region.second);
+        EXPECT_TRUE(RegionsEqual(imported_region_state, original_region_state, CARTA::DS9_REG)) << "type " << original_region_state.type;
+    }
 }
 
 TEST_F(RegionImportExportTest, TestDs9WorldExportImport) {

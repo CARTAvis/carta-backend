@@ -233,30 +233,31 @@ std::string Ds9Exporter::GetRegionPixelLine(CARTA::RegionType region_type, const
     float rotation, const CARTA::RegionStyle& region_style) {
     std::string file_line;
 
+    // Change from 0-based to 1-based image coordinates
+    double one_based_x = control_points[0].getValue() + 1;
+    double one_based_y = control_points[1].getValue() + 1;
+
     switch (region_type) {
         case CARTA::RegionType::POINT:
         case CARTA::RegionType::ANNPOINT: {
             // point(x, y)
-            file_line =
-                fmt::format("{}({:.4f}, {:.4f})", _region_names[region_type], control_points[0].getValue(), control_points[1].getValue());
+            file_line = fmt::format("{}({:.4f}, {:.4f})", _region_names[region_type], one_based_x, one_based_y);
             break;
         }
         case CARTA::RegionType::RECTANGLE:
         case CARTA::RegionType::ANNRECTANGLE: {
             // box(x,y,width,height,angle)
-            file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", _region_names[region_type], control_points[0].getValue(),
-                control_points[1].getValue(), control_points[2].getValue(), control_points[3].getValue(), rotation);
+            file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", _region_names[region_type], one_based_x, one_based_y,
+                control_points[2].getValue(), control_points[3].getValue(), rotation);
             break;
         }
         case CARTA::RegionType::ANNTEXT: {
             // # textbox(x,y,width,height)
-            auto cx = control_points[0].getValue();
-            auto cy = control_points[1].getValue();
-            file_line = fmt::format("# textbox({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", cx, cy, control_points[2].getValue(),
+            file_line = fmt::format("# textbox({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", one_based_x, one_based_y, control_points[2].getValue(),
                 control_points[3].getValue(), rotation);
             AddTextboxStyle(region_style, file_line);
             // # text(x,y)
-            file_line += fmt::format("{}({:.4f}, {:.4f})", _region_names[region_type], cx, cy);
+            file_line += fmt::format("{}({:.4f}, {:.4f})", _region_names[region_type], one_based_x, one_based_y);
             if (rotation > 0.0) {
                 file_line += fmt::format(" textangle={}", rotation);
             }
@@ -271,16 +272,14 @@ std::string Ds9Exporter::GetRegionPixelLine(CARTA::RegionType region_type, const
                 if (region_type != CARTA::RegionType::ANNCOMPASS) {
                     name = (region_type == CARTA::RegionType::ELLIPSE ? "circle" : "# circle");
                 }
-                file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}\")", name, control_points[0].getValue(), control_points[1].getValue(),
-                    control_points[2].getValue());
+                file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f})", name, one_based_x, one_based_y, control_points[2].getValue());
             } else {
                 if (rotation == 0.0) {
-                    file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f})", _region_names[region_type], control_points[0].getValue(),
-                        control_points[1].getValue(), control_points[2].getValue(), control_points[3].getValue());
+                    file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f})", _region_names[region_type], one_based_x, one_based_y,
+                        control_points[2].getValue(), control_points[3].getValue());
                 } else {
-                    file_line =
-                        fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", _region_names[region_type], control_points[0].getValue(),
-                            control_points[1].getValue(), control_points[2].getValue(), control_points[3].getValue(), rotation);
+                    file_line = fmt::format("{}({:.4f}, {:.4f}, {:.4f}, {:.4f}, {})", _region_names[region_type], one_based_x, one_based_y,
+                        control_points[2].getValue(), control_points[3].getValue(), rotation);
                 }
             }
             break;
@@ -293,9 +292,9 @@ std::string Ds9Exporter::GetRegionPixelLine(CARTA::RegionType region_type, const
         case CARTA::RegionType::ANNPOLYGON:
         case CARTA::RegionType::ANNRULER: {
             // polygon(x1,y1,x2,y2,x3,y3,...)
-            file_line = fmt::format("{}({:.4f}", _region_names[region_type], control_points[0].getValue());
+            file_line = fmt::format("{}({:.4f}", _region_names[region_type], one_based_x);
             for (size_t i = 1; i < control_points.size(); ++i) {
-                file_line += fmt::format(", {:.4f}", control_points[i].getValue());
+                file_line += fmt::format(", {:.4f}", control_points[i].getValue() + 1);
             }
             file_line += ")";
             break;
@@ -310,7 +309,8 @@ std::string Ds9Exporter::GetRegionPixelLine(CARTA::RegionType region_type, const
             // Angle from x-axis
             auto angle = atan2((y1 - y0), (x1 - x0)) * 180.0 / M_PI;
 
-            file_line = fmt::format("{}({:.4f}, {:.4f}, {:.2f}, {:.2f})", _region_names[region_type], x0, y0, length, angle);
+            file_line =
+                fmt::format("{}({:.4f}, {:.4f}, {:.2f}, {:.2f})", _region_names[region_type], one_based_x, one_based_y, length, angle);
             break;
         }
         default:
