@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed image fitting with automatic initial values missing sources when the region or image has blank pixels (B008).
 * Fixed a small memory leak in every image fit with automatic initial values (B313).
 * Fixed blank Stokes planes or a backend crash when saving non-adjacent Stokes, such as I and U, of a MIRIAD image with a mask (B325).
+* Fixed crash when a save request has an incomplete channel or Stokes range.
+* Fixed crash when saving to a path that the file system refuses, such as a name that is too long or a folder without access.
+* Fixed the full server path being shown in some errors of a failed save.
+* Fixed image fits of fractional polarization and polarization angle reporting an integrated flux in Jy.
+* Fixed image fitting failing when the region or image has an infinite pixel (B120).
+* Fixed crash when fitting with every parameter fixed, or without any components.
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
