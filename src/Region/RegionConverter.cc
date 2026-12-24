@@ -786,6 +786,11 @@ casacore::TableRecord RegionConverter::GetPointRecord(
     std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape) {
     // Convert wcs points to output image in format of LCBox::toRecord()
     casacore::TableRecord record;
+    if (_wcs_control_points.empty()) {
+        spdlog::error("Error converting point to world coordinates.");
+        return record;
+    }
+
     try {
         // wcs control points is single point (x, y)
         casacore::Vector<casacore::Double> pixel_point;

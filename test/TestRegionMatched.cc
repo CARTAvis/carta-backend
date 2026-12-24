@@ -547,6 +547,28 @@ TEST_F(RegionMatchedTest, TestEllipseRecordInOtherSkyFrame) {
     }
 }
 
+TEST_F(RegionMatchedTest, TestNoRecordForRegionOutsideSky) {
+    // The sky is a disk with a radius of 57.3 pixels, so the corners have no world coordinates
+    casacore::Matrix<casacore::Double> pc(2, 2, 0.0);
+    pc.diagonal() = 1.0;
+    double increment = M_PI / 180.0;
+    auto csys = std::make_shared<casacore::CoordinateSystem>();
+    csys->addCoordinate(casacore::DirectionCoordinate(
+        casacore::MDirection::J2000, casacore::Projection(casacore::Projection::SIN), 0.0, 0.0, -increment, increment, pc, 50.0, 50.0));
+
+    for (auto type : {CARTA::RegionType::POINT, CARTA::RegionType::ELLIPSE, CARTA::RegionType::ANNCOMPASS}) {
+        for (float center : {50.0, 2.0}) {
+            std::vector<CARTA::Point> points{Message::Point(center, center)};
+            if (type != CARTA::RegionType::POINT) {
+                points.push_back(Message::Point(5, 5));
+            }
+            Region region(RegionState(0, type, points, 0.0), csys);
+            auto record = region.GetImageRegionRecord(1, csys, casacore::IPosition(2, 101, 101));
+            EXPECT_EQ(record.empty(), center == 2.0) << "type " << type << " at " << center;
+        }
+    }
+}
+
 TEST_F(RegionMatchedTest, TestMatchedImagePolygonRecord) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";
