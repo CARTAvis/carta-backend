@@ -263,6 +263,12 @@ bool Table::ConstructFromFITS(bool header_only) {
         _parse_error_message = "File does not contain a FITS table!";
         return false;
     }
+    if (hdu_type == ASCII_TBL) {
+        // Its values are text, but the columns are read as binary numbers
+        _parse_error_message = "ASCII FITS tables are not supported, please use a binary FITS table or a VOTable!";
+        fits_close_file(file_ptr, &status);
+        return false;
+    }
 
     char ext_name[80];
     // read table extension name

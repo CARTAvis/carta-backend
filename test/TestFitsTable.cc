@@ -518,3 +518,25 @@ TEST_F(FitsTableTest, TextEndsAtFirstNul) {
     ASSERT_NE(column, nullptr);
     EXPECT_EQ(column->entries, (std::vector<std::string>{"M31", "M33", "NGC 224", "M 1", ""}));
 }
+
+TEST_F(FitsTableTest, AsciiTableIsRefused) {
+    auto path = TestRoot() / "data" / "generated" / "table_ascii.fits";
+    const char* names[] = {"ID"};
+    const char* formats[] = {"I6"};
+    std::vector<int> ids = {1, 2, 3};
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, ASCII_TBL, ids.size(), 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_col(fptr, TINT, 1, 1, 1, ids.size(), ids.data(), &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    for (bool header_only : {true, false}) {
+        SCOPED_TRACE(header_only);
+        Table table(path, header_only);
+        EXPECT_FALSE(table.IsValid());
+        EXPECT_NE(table.ParseError().find("ASCII"), std::string::npos);
+    }
+}
