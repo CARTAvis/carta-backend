@@ -196,8 +196,10 @@ CARTA::TextAnnotationPosition RegionImporter::GetTextPosition(const std::string&
 void RegionImporter::AddTextStyleToProperties(const CARTA::RegionStyle& text_style, RegionProperties& textbox_properties) {
     // Add imported text style to existing textbox region properties.
     // Textbox defines state and style: name, text_position
-    // Text defines style: color, text label, font
+    // Text defines style: color, line width, dashes, text label, font
     textbox_properties.style.set_color(text_style.color());
+    textbox_properties.style.set_line_width(text_style.line_width());
+    *textbox_properties.style.mutable_dash_list() = text_style.dash_list();
     auto annotation_style = textbox_properties.style.mutable_annotation_style();
     annotation_style->set_text_label0(text_style.annotation_style().text_label0());
     annotation_style->set_font_style(text_style.annotation_style().font_style());

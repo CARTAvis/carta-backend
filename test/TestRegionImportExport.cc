@@ -698,3 +698,25 @@ TEST_F(RegionImportExportTest, CrtfExcludedRegionsAreRefused) {
         EXPECT_THAT(excluded_ack.message(), testing::HasSubstr("not supported")) << region;
     }
 }
+
+TEST_F(RegionImportExportTest, TextKeepsLineWidthAndDashes) {
+    // The exporters write the line style on the text line, not on the textbox line
+    auto crtf_ack = ImportContents(
+        CARTA::CRTF, "#CRTFv0\n# textbox [[5pix, 5pix], [4pix, 2pix]]\ntext [[5pix, 5pix], \"hello\"], linewidth=4, linestyle=:\n");
+    ASSERT_EQ(crtf_ack.region_styles_size(), 1) << crtf_ack.message();
+    auto crtf_style = crtf_ack.region_styles().begin()->second;
+    EXPECT_EQ(crtf_style.line_width(), 4);
+    EXPECT_THAT(crtf_style.dash_list(), testing::ElementsAre(1));
+
+    std::string textbox = "image\n# textbox(5,5,4,2,0) width=3\n";
+    auto ds9_ack = ImportContents(CARTA::DS9_REG, textbox + "# text(5,5) width=4 dash=1 dashlist=8 3 text={hello}\n");
+    ASSERT_EQ(ds9_ack.region_styles_size(), 1) << ds9_ack.message();
+    auto ds9_style = ds9_ack.region_styles().begin()->second;
+    EXPECT_EQ(ds9_style.line_width(), 4);
+    EXPECT_THAT(ds9_style.dash_list(), testing::ElementsAre(8, 3));
+
+    // A text line that can't be read has no style to copy
+    auto bad_ack = ImportContents(CARTA::DS9_REG, textbox + "# text(5,abc) width=4 text={hello}\n");
+    ASSERT_EQ(bad_ack.region_styles_size(), 1) << bad_ack.message();
+    EXPECT_EQ(bad_ack.region_styles().begin()->second.line_width(), 3);
+}
