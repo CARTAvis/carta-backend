@@ -7,6 +7,7 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #include <csignal>
 
@@ -729,4 +730,63 @@ TEST_F(RegionImportExportTest, LineWithManySpaces) {
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
     ASSERT_EQ(import_ack.region_styles_size(), 1) << import_ack.message();
     EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
+}
+
+TEST_F(RegionImportExportTest, ExportReplacesLinkButNotItsTarget) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::POINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, GetRegionStyle(CARTA::POINT)}};
+
+    auto folder = fs::temp_directory_path() / fmt::format("carta-region-export-link-{}", getpid());
+    auto target_folder = folder / "target";
+    fs::create_directories(target_folder);
+    auto target = target_folder / "notes.txt";
+    std::ofstream(target) << "notes";
+    // The new file must have the target's group, so use another one than new files get, if there is one
+    std::vector<gid_t> groups(std::max(getgroups(0, nullptr), 0));
+    groups.resize(std::max(getgroups(groups.size(), groups.data()), 0));
+    auto group = [](const fs::path& path) {
+        struct stat info;
+        return stat(path.c_str(), &info) == 0 ? info.st_gid : gid_t(-1);
+    };
+    for (auto gid : groups) {
+        if (gid != group(target) && chown(target.c_str(), -1, gid) == 0) {
+            break;
+        }
+    }
+    fs::permissions(target, fs::perms(0660));
+    fs::create_symlink(target, folder / "symlink");
+    fs::create_hard_link(target, folder / "hard_link");
+    auto read = [](const fs::path& path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    auto success = [&](const std::string& name) {
+        std::string filename = folder / name;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, true, export_ack);
+        return export_ack.success();
+    };
+
+    // A link that can't be replaced is an error, but root can always replace it
+    if (geteuid() != 0) {
+        fs::permissions(folder, fs::perms(0500));
+        EXPECT_FALSE(success("symlink"));
+        fs::permissions(folder, fs::perms(0700));
+        EXPECT_TRUE(fs::is_symlink(folder / "symlink"));
+        EXPECT_EQ(read(target), "notes");
+    }
+
+    for (auto name : {"symlink", "hard_link"}) {
+        EXPECT_TRUE(success(name)) << name;
+        EXPECT_FALSE(fs::is_symlink(folder / name)) << name;
+        EXPECT_EQ(read(folder / name).rfind("#CRTF", 0), 0) << name;
+        EXPECT_EQ(fs::status(folder / name).permissions(), fs::perms(0660)) << name;
+        EXPECT_EQ(group(folder / name), group(target)) << name;
+        EXPECT_EQ(read(target), "notes") << name;
+    }
+    EXPECT_EQ(std::distance(fs::directory_iterator(folder), {}), 3); // no temporary files
+    fs::remove_all(folder);
 }
