@@ -215,7 +215,21 @@ static std::string Card(std::string keyword, const std::string& value) {
 
 class TestSession : public Session {
 public:
-    TestSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+    TestSession(std::shared_ptr<Frame> frame = nullptr) : Session(nullptr, nullptr, 0, "", nullptr) {
+        if (frame) {
+            _frames[0] = frame;
+        }
+    }
+
+    CARTA::SaveFileAck SaveFile(const CARTA::SaveFile& save_file) {
+        _out_msgs.clear();
+        OnSaveFile(save_file, 0);
+        std::pair<std::vector<char>, bool> message;
+        _out_msgs.try_pop(message);
+        return Message::DecodeMessage<CARTA::SaveFileAck>(std::string_view(message.first.data(), message.first.size()));
+    }
+
+    using Session::_region_handler;
 
     void TestFileInfo(const std::string& request_filename, const CARTA::FileType& request_file_type, const std::string& request_hdu = "") {
         auto request = FileInfoLoaderTest::FileInfoRequest(MixedImages(), request_filename, request_hdu);
@@ -466,6 +480,16 @@ TEST_F(SaveRequestTest, RangeWithoutEndGoesToTheLastChannel) {
     auto loader = FileLoader::GetLoader((folder / "copy.fits").string());
     loader->OpenFile("0");
     EXPECT_EQ(loader->GetImage()->shape(), casacore::IPosition(3, 4, 4, 2));
+}
+
+TEST_F(SaveRequestTest, UnknownRegionIsRefused) {
+    TestSession session(std::make_shared<Frame>(0, FileLoader::GetLoader((folder / "cube.image").string()), ""));
+    CARTA::SaveFile save_file;
+    save_file.set_region_id(7);
+    EXPECT_EQ(session.SaveFile(save_file).message(), "No region with id 7 found.") << "before the first region";
+
+    session._region_handler = std::make_unique<carta::RegionHandler>();
+    EXPECT_EQ(session.SaveFile(save_file).message(), "No region with id 7 found.");
 }
 
 TEST_F(SaveRequestTest, ErrorDoesNotShowTheTopLevelFolder) {

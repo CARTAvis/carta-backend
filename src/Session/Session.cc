@@ -1486,12 +1486,12 @@ void Session::OnSaveFile(const CARTA::SaveFile& save_file, uint32_t request_id) 
         } else {
             try {
                 if (region_id) {
-                    std::shared_ptr<Region> _region = _region_handler->GetRegion(region_id);
+                    std::shared_ptr<Region> _region = _region_handler ? _region_handler->GetRegion(region_id) : nullptr;
                     if (_region) {
                         active_frame->SaveFile(_top_level_folder, save_file, save_file_ack, _region);
                     } else {
                         save_file_ack.set_success(false);
-                        save_file_ack.set_message("No region with id {} found.", region_id);
+                        save_file_ack.set_message(fmt::format("No region with id {} found.", region_id));
                     }
                 } else {
                     // Save full image
