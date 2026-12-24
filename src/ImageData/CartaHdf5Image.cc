@@ -8,6 +8,10 @@
 
 #include "CartaHdf5Image.h"
 
+#include <algorithm>
+
+#include <spdlog/fmt/fmt.h>
+
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <casacore/coordinates/Coordinates/Projection.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
@@ -32,8 +36,9 @@ CartaHdf5Image::CartaHdf5Image(
       _mask_spec(mask_spec),
       _lattice(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(filename)), array_name, hdu) {
     _shape = _lattice.shape();
-    _pixel_mask = new casacore::ArrayLattice<bool>();
     SetUpImage();
+    // After SetUpImage, which can throw: the destructor does not run then
+    _pixel_mask = new casacore::ArrayLattice<bool>();
 }
 
 CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
@@ -176,27 +181,24 @@ void CartaHdf5Image::SetUpImage() {
             // extract HDF5 headers for MiscInfo
             casacore::String schema, converter, converter_version, date;
             for (auto& header : _fits_header_strings) {
+                // Match the keyword exactly, as the cards may not be in the order they were written in (#1732)
                 std::vector<std::string> kw_value;
-                if (header.contains("SCHEMA_VERSION")) {
-                    SplitString(header, '=', kw_value);
-                    schema = kw_value[1];
-                    schema.trim();
-                    schema.gsub("'", "");
-                } else if (header.contains("HDF5_CONVERTER=")) {
-                    SplitString(header, '=', kw_value);
-                    converter = kw_value[1];
-                    converter.trim();
-                    converter.gsub("'", "");
-                } else if (header.contains("HDF5_CONVERTER_VERSION")) {
-                    SplitString(header, '=', kw_value);
-                    converter_version = kw_value[1];
-                    converter_version.trim();
-                    converter_version.gsub("'", "");
-                } else if (header.contains("DATE")) {
-                    SplitString(header, '=', kw_value);
-                    date = kw_value[1];
-                    date.trim();
-                    date.gsub("'", "");
+                SplitString(header, '=', kw_value);
+                if (kw_value.size() < 2) {
+                    continue;
+                }
+                casacore::String keyword(kw_value[0]), value(kw_value[1]);
+                keyword.trim();
+                value.trim();
+                value.gsub("'", "");
+                if (keyword == "SCHEMA_VERSION") {
+                    schema = value;
+                } else if (keyword == "HDF5_CONVERTER") {
+                    converter = value;
+                } else if (keyword == "HDF5_CONVERTER_VERSION") {
+                    converter_version = value;
+                } else if (keyword == "HDF5_DATE" || (keyword == "DATE" && date.empty())) {
+                    date = value;
                 }
             }
 
@@ -208,8 +210,28 @@ void CartaHdf5Image::SetUpImage() {
             unsigned int which_rep(0);
             casacore::IPosition image_shape(shape());
             bool drop_stokes(false); // need csys shape to match lattice shape
+            // WCSLIB reads the header as records of 80 characters. Leave out longer cards, so that the rest of a long value is
+            // not read as another card.
+            std::vector<casacore::String> fits_cards;
+            for (std::string card : _fits_header_strings) {
+                // Trailing spaces of a FITS string value are not significant. Remove them, so that a padded value fits.
+                if (card.size() > 80 && card.back() == '\'') {
+                    const size_t value_end = card.find_last_not_of(' ', card.size() - 2);
+                    card.erase(value_end + 1, card.size() - value_end - 2);
+                    if (card.size() < 80) {
+                        card.append(80 - card.size(), ' ');
+                    }
+                }
+                if (card.size() == 80) {
+                    // FITS allows only printable ASCII. With other characters, casacore loses other cards, such as the beam.
+                    std::replace_if(card.begin(), card.end(), [](char c) { return c < ' ' || c > '~'; }, '?');
+                    fits_cards.push_back(card);
+                }
+            }
+            fits_cards.push_back(fmt::format("{:<80}", "END"));
+            casacore::Vector<casacore::String> fits_header(fits_cards);
             casacore::CoordinateSystem coordinate_system = casacore::ImageFITSConverter::getCoordinateSystem(
-                stokes_fits_value, unused_headers_rec, _fits_header_strings, log, which_rep, image_shape, drop_stokes);
+                stokes_fits_value, unused_headers_rec, fits_header, log, which_rep, image_shape, drop_stokes);
             setCoordinateInfo(coordinate_system);
 
             // set image units
@@ -241,7 +263,9 @@ void CartaHdf5Image::SetUpImage() {
             if (!date.empty()) {
                 misc_info.define("h5date", date);
             }
-            misc_info.removeField("simple"); // remove redundant header
+            if (misc_info.isDefined("simple")) {
+                misc_info.removeField("simple"); // remove redundant header
+            }
             setMiscInfo(misc_info);
         }
     } catch (casacore::AipsError& err) {
