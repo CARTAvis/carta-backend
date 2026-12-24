@@ -400,3 +400,50 @@ TEST_F(FitsTableTest, ColumnsAfterBitOrVariableLengthColumn) {
         EXPECT_EQ(ra_column->entries, ra);
     }
 }
+
+TEST_F(FitsTableTest, ColumnsOutsideRowAreUnsupported) {
+    // The repeat counts of the second case overflow, so that the row seems to be 8 bytes wide but its second column starts 1 TB further on
+    std::vector<std::vector<std::string>> cases = {{"1D", "0D"}, {"137438953472D", "1D", "2305842871774740480D"}};
+    for (auto& formats : cases) {
+        SCOPED_TRACE(formats[1]);
+        auto path = TestRoot() / "data" / "generated" / "table_outside_row.fits";
+        std::vector<char*> names(formats.size(), const_cast<char*>("Column"));
+        std::vector<char*> forms;
+        for (auto& format : formats) {
+            forms.push_back(format.data());
+        }
+
+        fitsfile* fptr = nullptr;
+        int status(0);
+        fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+        fits_create_tbl(fptr, BINARY_TBL, 3, formats.size(), names.data(), forms.data(), nullptr, "TABLE", &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        Table table(path);
+        ASSERT_TRUE(table.IsValid());
+        EXPECT_EQ(table[1]->data_type, CARTA::UnsupportedType);
+    }
+}
+
+TEST_F(FitsTableTest, SecondRowWidthIsIgnored) {
+    auto path = TestRoot() / "data" / "generated" / "table_second_naxis1.fits";
+    const char* names[] = {"RA"};
+    const char* formats[] = {"1D"};
+    std::vector<double> ra = {150.1, 150.2, 150.3};
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, ra.size(), 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_col(fptr, TDOUBLE, 1, 1, 1, ra.size(), ra.data(), &status);
+    fits_write_record(fptr, "NAXIS1  =                    1", &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto ra_column = DataColumn<double>::TryCast(table["RA"]);
+    ASSERT_NE(ra_column, nullptr);
+    EXPECT_EQ(ra_column->entries, ra);
+}

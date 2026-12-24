@@ -141,15 +141,21 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
             column = ColumnFromFitsType(col_type, col_name);
             std::make_unique<Column>(col_name);
         }
-    } else if (col_repeat > 1) {
-        // Can't support array-based column types
+    } else if (col_repeat != 1) {
+        // Can't support array-based column types, or columns without any value
         column = std::make_unique<Column>(col_name);
     } else {
         column = ColumnFromFitsType(col_type, col_name);
     }
 
     // cfitsio has already worked out where each column starts in a row, whatever its type
-    column->data_offset = fits_ptr->Fptr->tableptr[column_index - 1].tbcol;
+    size_t data_offset = fits_ptr->Fptr->tableptr[column_index - 1].tbcol;
+    size_t row_size = fits_ptr->Fptr->rowlength;
+    if (data_offset > row_size || column->data_type_size > row_size - data_offset) {
+        // Huge repeat counts can overflow cfitsio's own check that the columns fit in a row
+        column = std::make_unique<Column>(col_name);
+    }
+    column->data_offset = data_offset;
     column->unit = unit;
     TrimSpaces(column->unit);
 
