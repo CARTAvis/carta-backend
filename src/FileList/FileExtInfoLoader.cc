@@ -584,7 +584,7 @@ void FileExtInfoLoader::AddInitialComputedEntries(const std::string& hdu, CARTA:
     // Add computed entries for filename, hdu, data type, shape, and axes
     fs::path filepath(filename);
     std::string filename_nopath = filepath.filename().string();
-    Message::AddComputedEntry(extended_info, "Has Name", filename_nopath);
+    Message::AddComputedEntry(extended_info, "Name", filename_nopath);
 
     if (!hdu.empty()) {
         Message::AddComputedEntry(extended_info, "HDU", hdu);
