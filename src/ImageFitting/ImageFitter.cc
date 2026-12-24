@@ -75,6 +75,16 @@ bool ImageFitter::FitImage(size_t width, size_t height, float* image, double bea
 
     success = false;
 
+    // GSL ends the program when there is nothing to fit
+    if (_fdf.p == 0) {
+        fitting_response.set_message("all parameters are fixed");
+        fitting_response.set_success(success);
+
+        gsl_vector_free(_fit_values);
+        gsl_vector_free(_fit_errors);
+        return false;
+    }
+
     // avoid SolveSystem crashes with insufficient data points
     if (_fit_data.n_notnan < _fit_values->size) {
         fitting_response.set_message("insufficient data points");

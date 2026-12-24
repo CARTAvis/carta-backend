@@ -271,6 +271,12 @@ TEST_F(ImageFittingTest, FitIgnoresBlankAndInfinitePixels) {
     }
 }
 
+TEST_F(ImageFittingTest, AllParametersFixed) {
+    SetInitialValues({1, 64, 64, 20, 20, 10, 135});
+    SetFixedParams(std::vector<bool>(7, true));
+    FitImage(FitsImages() / "128_128_gaussian_model_one_component.fits", "all parameters are fixed");
+}
+
 TEST_F(ImageFittingTest, CenterFixedFitting) {
     auto file_path = FitsImages() / "128_128_gaussian_model_one_component.fits";
     std::vector<float> gaussian_model = {1, 64, 64, 20, 20, 10, 135};
