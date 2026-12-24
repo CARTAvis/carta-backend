@@ -126,9 +126,9 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     std::string url(req->getUrl());
     fs::path path = _http_root_folder;
 
-    // Trim prefix and any number of slashes before and after it
-    std::regex prefix(fmt::format("^/*{}/*", _url_prefix));
-    url = std::regex_replace(url, prefix, "");
+    // Trim the prefix, which every URL routed here starts with, and any number of slashes after it
+    url.erase(0, _url_prefix.size());
+    url.erase(0, url.find_first_not_of('/'));
 
     if (url.empty()) {
         path /= "index.html";

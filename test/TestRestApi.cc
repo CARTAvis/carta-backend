@@ -976,3 +976,11 @@ TEST_F(RestApiTest, EmptyFrontendFileIsServed) {
     EXPECT_EQ(headers.substr(0, 12), "HTTP/1.1 200");
     EXPECT_NE(headers.find("Content-Length: 0"), std::string::npos) << headers;
 }
+
+TEST_F(RestApiTest, FrontendIsServedWithPlusSignInUrlPrefix) {
+    WriteFrontendFile("index.html", "page");
+
+    for (auto& path : {"/a+b/", "/a+b/index.html", "/a+b//index.html"}) {
+        EXPECT_EQ(GetFrontendHeaders(path, "/a+b").substr(0, 12), "HTTP/1.1 200") << path;
+    }
+}
