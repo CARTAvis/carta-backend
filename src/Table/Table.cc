@@ -44,7 +44,7 @@ Table::Table(const std::string& filename, bool header_only) : _valid(false), _fi
     bool is_gz = IsGzMagicNumber(magic_number);
     if (is_gz && UnpackedSizeExceeds(filename, MAX_UNPACKED_SIZE)) {
         // cfitsio would unpack the whole file into memory, also if it's a large image
-        _parse_error_message = "Compressed file is too large to open as a table, please unpack it first!";
+        _parse_error_message = "Compressed file is over 4 GB unpacked and too large to open as a table, please unpack it first!";
     } else if (magic_number == FITS_MAGIC_NUMBER || is_gz) {
         _valid = ConstructFromFITS(header_only);
         _file_type = CARTA::FITSTable;
