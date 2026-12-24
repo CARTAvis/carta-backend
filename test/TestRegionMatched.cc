@@ -525,6 +525,28 @@ TEST_F(RegionMatchedTest, TestMatchedImageEllipseRecord) {
     ASSERT_FLOAT_EQ(radii[1], points[2]);
 }
 
+TEST_F(RegionMatchedTest, TestEllipseRecordInOtherSkyFrame) {
+    // casacore does not convert an ellipse to another sky frame, but J2000 and ICRS are nearly the same
+    auto reference_csys = TurnedCoordinateSystem(0.0);
+    casacore::IPosition shape(2, 101, 101);
+
+    for (auto axes : {Message::Point(10, 30), Message::Point(30, 10)}) {
+        for (double angle : {0.0, 45.0}) {
+            Region region(RegionState(0, CARTA::RegionType::ELLIPSE, {Message::Point(50, 50), axes}, 20.0), reference_csys);
+            auto same_frame = region.GetImageRegionRecord(1, TurnedCoordinateSystem(angle), shape);
+            auto other_frame = region.GetImageRegionRecord(2, TurnedCoordinateSystem(angle, false, casacore::MDirection::ICRS), shape);
+            ASSERT_FALSE(same_frame.empty());
+            ASSERT_FALSE(other_frame.empty());
+
+            auto radii = other_frame.asArrayFloat("radii").tovector();
+            EXPECT_NEAR(radii[0], 30.0, 1e-3);
+            EXPECT_NEAR(radii[1], 10.0, 1e-3);
+            double difference = remainder(other_frame.asDouble("theta") - same_frame.asDouble("theta"), M_PI);
+            EXPECT_NEAR(difference, 0.0, 1e-3) << "radii " << axes.x() << ", " << axes.y() << ", image turned by " << angle;
+        }
+    }
+}
+
 TEST_F(RegionMatchedTest, TestMatchedImagePolygonRecord) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";

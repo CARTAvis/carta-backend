@@ -930,24 +930,28 @@ casacore::TableRecord RegionConverter::GetRotboxRecord(std::shared_ptr<casacore:
 }
 
 casacore::TableRecord RegionConverter::GetEllipseRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys) {
-    // Convert wcs points to output image in format of LCEllipsoid::toRecord()
+    // Convert control points to output image in format of LCEllipsoid::toRecord()
     casacore::TableRecord record;
     casacore::Vector<casacore::Float> center(2), radii(2); // for record
 
-    // Center point
-    std::vector<casacore::Quantity> ref_world_point(2);
-    ref_world_point[0] = _wcs_control_points[0];
-    ref_world_point[1] = _wcs_control_points[1];
-    casacore::Vector<casacore::Double> out_pixel_point;
-
     try {
+        std::vector<casacore::Quantity> wcs_points;
+        float ellipse_rotation;
+        if (!EllipseControlPointsToWorld(wcs_points, ellipse_rotation, output_csys)) {
+            spdlog::error("Error converting ellipse to world coordinates.");
+            return record;
+        }
+
+        // Center point
+        std::vector<casacore::Quantity> ref_world_point{wcs_points[0], wcs_points[1]};
+        casacore::Vector<casacore::Double> out_pixel_point;
         if (WorldPointToImagePixels(ref_world_point, output_csys, out_pixel_point)) {
             center(0) = out_pixel_point(0);
             center(1) = out_pixel_point(1);
 
             // Convert radii to output world units, then to pixels using increment
-            casacore::Quantity bmaj = _wcs_control_points[2];
-            casacore::Quantity bmin = _wcs_control_points[3];
+            casacore::Quantity bmaj = wcs_points[2];
+            casacore::Quantity bmin = wcs_points[3];
             casacore::Vector<casacore::Double> out_increments(output_csys->increment());
             casacore::Vector<casacore::String> out_units(output_csys->worldAxisUnits());
             bmaj.convert(out_units(0));
@@ -961,7 +965,7 @@ casacore::TableRecord RegionConverter::GetEllipseRecord(std::shared_ptr<casacore
             record.define("radii", radii);
 
             // LCEllipsoid measured from major (x) axis
-            casacore::Quantity theta = casacore::Quantity(_region_state.rotation + 90.0, "deg");
+            casacore::Quantity theta = casacore::Quantity(ellipse_rotation, "deg");
             theta.convert("rad");
             record.define("theta", theta.getValue());
         } else {
