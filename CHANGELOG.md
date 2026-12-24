@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+* Added carta-zarr dependency and settings for reading Zarr images ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
 * Added median, median absolute deviation, first and third quartiles, and interquartile range for image and region statistics and region spectral profiles ([#1421](https://github.com/CARTAvis/carta-backend/issues/1421)).
 
 ### Fixed
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region export changing the mask used for matched-image statistics.
 
 ### Changed
+* Moved image loaders of each file format into subdirectories ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
 * Updated the code format check from clang-format 14 to clang-format 23.1.2 ([#1462](https://github.com/CARTAvis/carta-backend/issues/1462)).
 

@@ -24,7 +24,7 @@
 #include "CommonTestUtilities.h"
 #include "ExpectedStatistics.h"
 #include "ImageData/FileLoader.h"
-#include "ImageData/Hdf5Loader.h"
+#include "ImageData/Hdf5/Hdf5Loader.h"
 #include "ReadHookImage.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
