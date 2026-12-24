@@ -159,7 +159,7 @@ void ImageFitter::CalculateNanNumAndStd() {
 
     _fit_data.n_notnan = _fit_data.n;
     for (size_t i = 0; i < _fit_data.n; i++) {
-        if (isnan(_fit_data.data[i])) {
+        if (!std::isfinite(_fit_data.data[i])) {
             _fit_data.n_notnan--;
         } else {
             data_notnan.push_back(_fit_data.data[i]);
@@ -381,7 +381,7 @@ void ImageFitter::CalculateImageData(const gsl_vector* residual) {
             _model_data[i] = _fit_data.data[i] - gsl_vector_get(residual, i);
         }
         if (_create_residual_data) {
-            _residual_data[i] = isnan(_fit_data.data[i]) ? _fit_data.data[i] : gsl_vector_get(residual, i);
+            _residual_data[i] = std::isfinite(_fit_data.data[i]) ? gsl_vector_get(residual, i) : _fit_data.data[i];
         }
     }
 }
@@ -491,7 +491,7 @@ int ImageFitter::FuncF(const gsl_vector* fit_values, void* fit_data, gsl_vector*
 #pragma omp parallel for
         for (size_t i = 0; i < d->n; i++) {
             float data_i = d->data[i] - background_offset;
-            if (!isnan(data_i)) {
+            if (std::isfinite(d->data[i])) {
                 double dx = i % d->width - center_x;
                 double dy = i / d->width - center_y;
                 float data = amp * exp(-(a * dx * dx + dbl_b * dx * dy + c * dy * dy));

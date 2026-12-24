@@ -139,7 +139,7 @@ std::vector<GaussianParams> InitialValueCalculator::MethodOfMoments(std::vector<
                 int index = j * _width + i;
                 double value = _image[index];
 
-                if (!std::isnan(value)) {
+                if (std::isfinite(value)) {
                     m0[closest_centroid_index] += value;
                     mx[closest_centroid_index] += i * value;
                     my[closest_centroid_index] += j * value;

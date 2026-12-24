@@ -125,9 +125,9 @@ public:
     }
 
     // Expects components in ascending order of the center x
-    void FitBlankPixelWithGeneratedInitialValues(const std::vector<CARTA::GaussianComponent>& expected) {
+    void FitWithGeneratedInitialValues(const std::vector<CARTA::GaussianComponent>& expected, float first_pixel) {
         std::vector<float> image = Gaussian(expected);
-        image[0] = std::numeric_limits<float>::quiet_NaN();
+        image[0] = first_pixel;
 
         double nan = std::numeric_limits<double>::quiet_NaN();
         auto nan_point = Message::DoublePoint(nan, nan);
@@ -259,12 +259,16 @@ TEST_F(ImageFittingTest, ThreeComponentFitting) {
     FitImage(file_path, "fit did not converge");
 }
 
-TEST_F(ImageFittingTest, GeneratedInitialValuesIgnoreBlankPixels) {
+TEST_F(ImageFittingTest, FitIgnoresBlankAndInfinitePixels) {
     auto fwhm = Message::DoublePoint(8, 8);
     std::vector<CARTA::GaussianComponent> sources = {Message::GaussianComponent(Message::DoublePoint(45, 50), 1, fwhm, 0),
         Message::GaussianComponent(Message::DoublePoint(62, 88), 1, fwhm, 0),
         Message::GaussianComponent(Message::DoublePoint(85, 55), 1, fwhm, 0)};
-    FitBlankPixelWithGeneratedInitialValues(sources);
+    const float infinity = std::numeric_limits<float>::infinity();
+    for (float pixel : {std::numeric_limits<float>::quiet_NaN(), infinity, -infinity}) {
+        SCOPED_TRACE(pixel);
+        FitWithGeneratedInitialValues(sources, pixel);
+    }
 }
 
 TEST_F(ImageFittingTest, CenterFixedFitting) {
