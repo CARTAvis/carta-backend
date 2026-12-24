@@ -39,6 +39,14 @@ private:
     bool IsDs9Coord(std::string& file_line);
 
     /**
+     * @brief Check whether a region line asks for several annulus rings with n=.
+     * @param file_line Line of region file to check
+     * @return Whether its region definition, up to the closing parenthesis of its parameters or the # that starts its
+     * properties, has n= in any case, outside text in braces or quotes
+     */
+    bool HasRingCount(const std::string& file_line);
+
+    /**
      * @brief Convert DS9 coordinate frame to casacore coordinate frame
      * @param ds9_coord File line with DS9 coordinate frame
      */
@@ -80,6 +88,14 @@ private:
      * @return region state struct
      */
     RegionState ImportEllipseRegion(std::vector<std::string>& parameters, bool is_annotation = false);
+
+    /**
+     * @brief Import annulus region.
+     * @param parameters Region definition parameters
+     * @param is_annotation Whether region is annotation region
+     * @return region state struct
+     */
+    RegionState ImportAnnulusRegion(std::vector<std::string>& parameters, bool is_annotation = false);
 
     /**
      * @brief Import rectangle region.
