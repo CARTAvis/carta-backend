@@ -66,8 +66,9 @@ public:
         GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
 
     // Create preview image by applying rebinning to SubImage, and cache cube data.
-    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage(
-        casacore::SubImage<float>& sub_image, GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
+    // The mask can be left out if the masked pixels are NaN.
+    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage(casacore::SubImage<float>& sub_image, bool apply_mask,
+        GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
 
     // Check if cube is loaded
     bool CubeLoaded();
@@ -105,6 +106,7 @@ private:
 
     // SubImage for data access when preview image is RebinImage
     casacore::SubImage<float> _preview_subimage;
+    bool _apply_mask;
 
     // Image cube cache
     casacore::Array<float> _cube_data;

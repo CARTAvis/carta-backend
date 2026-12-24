@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <casacore/images/Images/PagedImage.h>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageGenerator.h"
@@ -73,6 +75,18 @@ public:
 
     void SetUp() {
         setenv("HDF5_USE_FILE_LOCKING", "FALSE", 0);
+    }
+
+    static std::vector<float> GetPreviewValues(
+        carta::RegionHandler& region_handler, const CARTA::PvRequest& pv_request, std::shared_ptr<Frame>& frame) {
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+        EXPECT_TRUE(pv_response.success()) << pv_response.message();
+        auto& bytes = pv_response.preview_data().image_data();
+        std::vector<float> values(bytes.size() / sizeof(float));
+        memcpy(values.data(), bytes.data(), bytes.size());
+        return values;
     }
 
     static void TestAveragingWidthRange(int width, bool expected_width_range) {
@@ -786,5 +800,43 @@ TEST_F(PvGeneratorTest, PvPreviewOfCutOffFileFails) {
             EXPECT_FALSE(pv_response.cancel());
             EXPECT_FALSE(pv_response.message().empty());
         }
+    }
+}
+
+TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
+    // CASA image with the channel number in every pixel. The mask hides x = 4 and 5, and all of channel 1.
+    auto path = TestRoot() / "data" / "generated" / "masked_preview.image";
+    {
+        std::shared_ptr<casacore::ImageInterface<float>> source;
+        ASSERT_TRUE(OpenImage(source, FitsImages() / "noise_3d.fits")); // 10x10x10 image
+        casacore::PagedImage<float> image(source->shape(), source->coordinates(), path.string());
+        image.makeMask("mask0", true, true);
+        casacore::Array<bool> mask(image.shape(), true);
+        for (int z = 0; z < 10; ++z) {
+            casacore::IPosition start(3, 0, 0, z);
+            image.putSlice(casacore::Array<float>(casacore::IPosition(3, 10, 10, 1), float(z)), start);
+            mask(start, casacore::IPosition(3, 9, 9, z)) = (z != 1);
+        }
+        mask(casacore::IPosition(3, 4, 0, 0), casacore::IPosition(3, 5, 9, 9)) = false;
+        image.pixelMask().put(mask);
+    }
+    std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
+    carta::RegionHandler region_handler;
+    int cut_id(-1);
+    std::vector<float> endpoints = {7.0, 5.0, 2.0, 5.0};
+    SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+    auto values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 3, 1), frame);
+    ASSERT_EQ(values.size(), 5 * 4);
+    auto rebinned_values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 3, 2), frame);
+    ASSERT_EQ(rebinned_values.size(), 5 * 2);
+
+    for (int x = 0; x < 5; ++x) {
+        bool masked(x == 2);
+        for (int z = 0; z < 4; ++z) {
+            CmpValues(values[z * 5 + x], masked || z == 1 ? FLOAT_NAN : z);
+        }
+        CmpValues(rebinned_values[x], masked ? FLOAT_NAN : 0.0f); // channel 1 is left out of the mean
+        CmpValues(rebinned_values[5 + x], masked ? FLOAT_NAN : 2.5f);
     }
 }

@@ -1640,11 +1640,6 @@ casacore::IPosition Frame::GetRegionShape(const StokesRegion& stokes_region) {
     return lattice_region.shape();
 }
 
-bool Frame::GetRegionSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
-    std::lock_guard<std::mutex> ulock(_image_mutex);
-    return _loader->GetSubImage(stokes_region, sub_image);
-}
-
 bool Frame::GetSlicerSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
     std::lock_guard<std::mutex> ulock(_image_mutex);
     return _loader->GetSubImage(stokes_slicer, sub_image);

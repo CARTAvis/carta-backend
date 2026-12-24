@@ -9,6 +9,8 @@
 #include <cmath>
 #include <valarray>
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
+#include <casacore/casa/Arrays/MaskedArray.h>
 #include <casacore/images/Images/RebinImage.h>
 
 #include "DataStream/Smoothing.h"
@@ -23,6 +25,7 @@ namespace carta {
 PvPreviewCube::PvPreviewCube(const PreviewCubeParameters& parameters)
     : _cube_parameters(parameters),
       _origin(casacore::IPosition(2, 0, 0)),
+      _apply_mask(false),
       _stop_cube(false),
       _cancel_message("PV image preview cancelled.") {}
 
@@ -64,8 +67,8 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
     return _preview_image;
 }
 
-std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
-    casacore::SubImage<float>& sub_image, GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(casacore::SubImage<float>& sub_image, bool apply_mask,
+    GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
     // Input SubImage is preview region, spectral range, and stokes applied to source image.
     // Apply downsampling to this subimage if needed.
     // Returns false if sub_image not set, preview image fails, or cancelled.
@@ -86,6 +89,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
 
     // For data access, instead of RebinImage (too slow)
     _preview_subimage = sub_image;
+    _apply_mask = apply_mask && sub_image.isMasked();
 
     if (DoRebin()) {
         try {
@@ -248,6 +252,9 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
         casacore::IPosition rebin_channel_shape(2, rebin_width, rebin_height);
         size_t rebin_channel_size = rebin_width * rebin_height;
         size_t new_chan(0);
+        std::vector<float> channel_sum(rebin_channel_size);
+        std::vector<int> channel_count(rebin_channel_size);
+        std::vector<float> rebinned_data(rebin_xy > 1 ? rebin_channel_size : 0);
 
         // Timer for progress updates
         auto t_start = std::chrono::high_resolution_clock::now();
@@ -265,7 +272,8 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
             }
 
             // Accumulate rebin_z channels
-            std::vector<float> channel_sum(rebin_channel_size, 0.0);
+            std::fill(channel_sum.begin(), channel_sum.end(), 0.0f);
+            std::fill(channel_count.begin(), channel_count.end(), 0);
 
             for (int rebin_chan = 0; rebin_chan < rebin_z; ++rebin_chan) {
                 // Apply channel slicer to get data and mask for this channel
@@ -273,23 +281,31 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
                 start(spectral_axis) = ichan + rebin_chan;
                 casacore::Slicer channel_slicer(start, length);
                 _preview_subimage.getSlice(data, channel_slicer, true);
-                auto channel_data = data.tovector();
+                data.unique(); // contiguous, and not shared with the image
+                if (_apply_mask) {
+                    casacore::Array<bool> mask;
+                    _preview_subimage.getMaskSlice(mask, channel_slicer, true);
+                    data(!mask) = FLOAT_NAN;
+                }
+                const float* channel_data = data.data();
 
                 if (rebin_xy > 1) {
                     // Rebin channel data in xy
-                    std::vector<float> rebinned_data(rebin_channel_size, 0.0);
-                    BlockSmooth(channel_data.data(), rebinned_data.data(), width, height, rebin_width, rebin_height, 0, 0, rebin_xy);
+                    BlockSmooth(channel_data, rebinned_data.data(), width, height, rebin_width, rebin_height, 0, 0, rebin_xy);
+                    channel_data = rebinned_data.data();
+                }
 
-                    // Accumulate rebinned channel data
-                    std::transform(channel_sum.begin(), channel_sum.end(), rebinned_data.begin(), channel_sum.begin(), std::plus<float>());
-                } else {
-                    // Accumulate channel data
-                    std::transform(channel_sum.begin(), channel_sum.end(), channel_data.begin(), channel_sum.begin(), std::plus<float>());
+                // Accumulate channel data, without blank pixels
+                for (size_t i = 0; i < rebin_channel_size; ++i) {
+                    bool is_finite = std::isfinite(channel_data[i]); // no branch, so that the loop is vectorized
+                    channel_sum[i] += is_finite ? channel_data[i] : 0.0f;
+                    channel_count[i] += is_finite;
                 }
             }
 
-            // Get mean for rebin_z
-            std::transform(channel_sum.begin(), channel_sum.end(), channel_sum.begin(), [rebin_z](float& s) { return s / (float)rebin_z; });
+            // Get mean for rebin_z: 0 / 0 is NaN for blank pixels
+            std::transform(channel_sum.begin(), channel_sum.end(), channel_count.begin(), channel_sum.begin(),
+                [](float sum, int count) { return sum / count; });
 
             // Reshape vector to 2D and set cube data for this output channel
             casacore::Vector<float> channel_sumv(channel_sum);
@@ -321,7 +337,12 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
             cube_shape = cube_shape.removeAxes(casacore::IPosition(1, stokes_axis));
         }
         // Reference avoids a second copy of the cube
-        _cube_data.reference(_preview_subimage.get().reform(cube_shape));
+        auto data = _preview_subimage.get();
+        if (_apply_mask) {
+            data.unique(); // it may share the image's pixels
+            data(!_preview_subimage.getMask()) = FLOAT_NAN;
+        }
+        _cube_data.reference(data.reform(cube_shape));
         spdlog::performance("PV preview cube data (no rebin) loaded in {:.3f} ms", t.Elapsed().ms());
     }
 

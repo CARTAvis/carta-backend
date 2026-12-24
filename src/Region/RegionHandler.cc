@@ -1012,20 +1012,12 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         if (!preview_image) {
             profile_lock.lock();
             try {
-                // Apply preview region or slicer to get SubImage, and set preview region origin.
+                // Load the bounding box of the preview region, also outside a rotated rectangle or an ellipse
                 casacore::SubImage<float> sub_image;
+                casacore::IPosition origin(2, 0, 0);
+                auto slicer = frame->GetImageSlicer(spectral_range, stokes_index);
 
-                if (is_image_region) {
-                    // Apply slicer to source image to get SubImage
-                    auto slicer = frame->GetImageSlicer(spectral_range, stokes_index);
-                    if (!frame->GetSlicerSubImage(slicer, sub_image)) {
-                        pv_response.set_message("Failed to set spectral range for preview cube.");
-                        return false;
-                    }
-                    casacore::IPosition origin(2, 0, 0);
-                    preview_cube->SetPreviewRegionOrigin(origin);
-                } else {
-                    // Apply preview LCRegion to source image to get SubImage
+                if (!is_image_region) {
                     StokesSource stokes_source(stokes_index, spectral_range);
                     auto lc_region = preview_region->GetLCRegion(
                         file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
@@ -1035,27 +1027,27 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
                         return false;
                     }
 
-                    // Origin (blc) for setting pv cut in cube
-                    auto origin = lc_region->boundingBox().start();
-                    preview_cube->SetPreviewRegionOrigin(origin);
-
-                    // Apply LCRegion and spectral range/stokes to source image to get ImageRegion
-                    casacore::ImageRegion image_region;
-                    if (!GetImageRegion(preview_region, frame, spectral_range, stokes_index, lc_region, image_region)) {
-                        pv_response.set_message("Failed to set preview region or spectral range for preview cube.");
-                        return false;
-                    }
-
-                    // Apply StokesRegion to source image to get SubImage
-                    StokesRegion stokes_region(stokes_source, image_region);
-                    if (!frame->GetRegionSubImage(stokes_region, sub_image)) {
-                        pv_response.set_message("Failed to set preview region in image for preview cube.");
-                        return false;
-                    }
+                    auto bounding_box = lc_region->boundingBox();
+                    origin = bounding_box.start();
+                    auto end = bounding_box.end();
+                    slicer =
+                        frame->GetImageSlicer(AxisRange(origin[0], end[0]), AxisRange(origin[1], end[1]), spectral_range, stokes_index);
                 }
 
+                if (!frame->GetSlicerSubImage(slicer, sub_image)) {
+                    pv_response.set_message("Failed to set preview region or spectral range for preview cube.");
+                    return false;
+                }
+
+                // Origin (blc) for setting pv cut in cube
+                preview_cube->SetPreviewRegionOrigin(origin);
+
+                // FITS and HDF5 images have NaN in their masked pixels, and reading their mask reads the pixels a second time
+                auto image_type = frame->GetImage()->imageType();
+                bool apply_mask = image_type != "FITSImage" && image_type != "CartaFitsImage" && image_type != "CartaHdf5Image";
+
                 // Get preview image from SubImage and downsampling parameters
-                preview_image = preview_cube->GetPreviewImage(sub_image, progress_callback, cancel, message);
+                preview_image = preview_cube->GetPreviewImage(sub_image, apply_mask, progress_callback, cancel, message);
                 if (!preview_image || cancel) {
                     return preview_failed();
                 }
