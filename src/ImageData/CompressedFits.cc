@@ -570,17 +570,21 @@ void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_i
 
     int nchan(beam_table_info.nchan), npol(beam_table_info.npol), nrow(beam_table_info.nrow);
 
-    _beam_set.resize(nchan, npol);
-    _beam_set.set(casacore::GaussianBeam::NULL_BEAM);
+    casacore::ImageBeamSet beam_set(nchan, npol, casacore::GaussianBeam::NULL_BEAM);
 
     size_t bufsize(FITS_BLOCK_SIZE);
     unsigned char buffer[bufsize];
     int err(0), nrow_read(0);
 
     while (nrow_read < beam_table_info.nrow) {
-        size_t bytes_read = gzread(zip_file, buffer, bufsize);
+        int bytes_read = gzread(zip_file, buffer, bufsize);
 
         auto nrow_in_block = bytes_read / beam_table_info.nbytes_per_row;
+        if (nrow_in_block <= 0) {
+            spdlog::warn("Beam table is incomplete, ignoring its beams.");
+            return;
+        }
+
         auto nrow_to_read = nrow - nrow_read;
         if (nrow_in_block > nrow_to_read) {
             nrow_in_block = nrow_to_read;
@@ -627,9 +631,11 @@ void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_i
             }
 
             casacore::GaussianBeam beam(bmajq, bminq, bpaq);
-            _beam_set.setBeam(chan, pol, beam);
+            beam_set.setBeam(chan, pol, beam);
         }
     }
+
+    _beam_set = beam_set;
 }
 
 unsigned long long CompressedFits::GetDecompressSize() {

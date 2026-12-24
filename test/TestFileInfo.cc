@@ -416,6 +416,27 @@ TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMinor("arcsec"), 2.0);
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsCutBeamTableKeepsHeaderBeam) {
+    auto path = TestRoot() / "data" / "generated" / "cut_beam_table_test.fits.gz";
+    std::vector<std::string> image = {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"),
+        Card("NAXIS2", "2"), Card("BMAJ", "0.5"), Card("BMIN", "0.25"), Card("BPA", "30")};
+    std::vector<std::string> table = {Card("XTENSION", "'BINTABLE'"), Card("BITPIX", "8"), Card("NAXIS", "2"), Card("NAXIS1", "20"),
+        Card("NAXIS2", "1000"), Card("PCOUNT", "0"), Card("GCOUNT", "1"), Card("TFIELDS", "5"), Card("TTYPE1", "'BMAJ'"),
+        Card("TUNIT1", "'arcsec'"), Card("TTYPE2", "'BMIN'"), Card("TUNIT2", "'arcsec'"), Card("TTYPE3", "'BPA'"), Card("TUNIT3", "'deg'"),
+        Card("TTYPE4", "'CHAN'"), Card("TTYPE5", "'POL'"), Card("EXTNAME", "'BEAMS'"), Card("NCHAN", "1000"), Card("NPOL", "1")};
+    // The file ends after 144 of the 1000 rows
+    WriteGzFits(path, {{image, std::string(16, '\0')}, {table, std::string(2880, '\0')}});
+
+    CompressedFits fits(path.string());
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    EXPECT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+    EXPECT_EQ(hdu_info_map.count("0"), 1);
+    bool is_history_beam(false);
+    auto beam_set = fits.GetBeamSet(is_history_beam);
+    ASSERT_EQ(beam_set.size(), 1);
+    EXPECT_FLOAT_EQ(beam_set.getBeam().getMajor("deg"), 0.5);
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsTextLikeHugeNumber) {
     auto path = TestRoot() / "data" / "generated" / "huge_number_test.fits.gz";
     std::vector<std::string> values = {"1E0657-56", "7e4581ab2c9d", "12345678901234567890"};
