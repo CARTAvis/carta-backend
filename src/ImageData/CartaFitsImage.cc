@@ -201,6 +201,9 @@ casacore::Lattice<bool>& CartaFitsImage::pixelMask() {
 
     if (!_pixel_mask) {
         SetPixelMask();
+        if (!_pixel_mask) {
+            throw(casacore::AipsError("Cannot read the blank pixels of " + name(true)));
+        }
     }
 
     return *_pixel_mask;
