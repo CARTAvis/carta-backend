@@ -6,6 +6,9 @@
 
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <sys/resource.h>
+
+#include <csignal>
 
 #include <carta-protobuf/enums.pb.h>
 
@@ -563,4 +566,56 @@ TEST_F(RegionImportExportTest, Ds9BoxWithSexagesimalPosition) {
     EXPECT_NEAR(imported.control_points[1].x(), 4.0, 1e-3);
     EXPECT_NEAR(imported.control_points[1].y(), 2.0, 1e-3);
     EXPECT_FLOAT_EQ(imported.rotation, 30.0);
+}
+
+TEST_F(RegionImportExportTest, IncompleteExportIsAnError) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::POINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, GetRegionStyle(CARTA::POINT)}};
+
+    auto folder = fs::temp_directory_path() / fmt::format("carta-region-export-{}", getpid());
+    fs::create_directory(folder);
+    std::string old_file = folder / "old", new_file = folder / "new";
+    std::ofstream(old_file) << "old regions";
+    fs::permissions(old_file, fs::perms(0640));
+    auto read = [](const std::string& path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+
+    for (auto file_type : {CARTA::CRTF, CARTA::DS9_REG}) {
+        auto success = [&](std::string filename) {
+            CARTA::ExportRegionAck export_ack;
+            region_handler.ExportRegion(0, frame, file_type, CARTA::PIXEL, region_style_map, filename, true, export_ack);
+            EXPECT_EQ(export_ack.message().empty(), export_ack.success());
+            return export_ack.success();
+        };
+
+        // A file size limit stands in for a full disk
+        rlimit old_limit;
+        getrlimit(RLIMIT_FSIZE, &old_limit);
+        rlimit small_limit = {16, old_limit.rlim_max};
+        auto old_handler = std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &small_limit);
+        bool old_exported = success(old_file), new_exported = success(new_file);
+        setrlimit(RLIMIT_FSIZE, &old_limit);
+        std::signal(SIGXFSZ, old_handler);
+
+        EXPECT_FALSE(old_exported);
+        EXPECT_FALSE(new_exported);
+        EXPECT_EQ(read(old_file), "old regions");
+        EXPECT_EQ(std::distance(fs::directory_iterator(folder), {}), 1); // no partial or temporary files
+    }
+
+    // A complete export replaces the contents, but keeps the permissions, also in a read-only folder
+    fs::permissions(folder, fs::perms(0500));
+    CARTA::ExportRegionAck export_ack;
+    region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, old_file, true, export_ack);
+    fs::permissions(folder, fs::perms(0700));
+    EXPECT_TRUE(export_ack.success());
+    EXPECT_EQ(read(old_file).rfind("#CRTF", 0), 0);
+    EXPECT_EQ(fs::status(old_file).permissions(), fs::perms(0640));
+    fs::remove_all(folder);
 }

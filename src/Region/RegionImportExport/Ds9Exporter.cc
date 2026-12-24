@@ -165,15 +165,15 @@ bool Ds9Exporter::ExportRegions(const std::string& filename, std::string& error)
         error = "Export regions failed: no regions to export.";
         return false;
     }
-    std::ofstream export_file(filename);
+
+    std::string contents;
     for (auto& line : GetFileHeader()) {
-        export_file << line;
+        contents += line;
     }
     for (auto& line : _file_lines) {
-        export_file << line;
+        contents += line;
     }
-    export_file.close();
-    return true;
+    return WriteFile(filename, contents, error);
 }
 
 bool Ds9Exporter::ExportRegions(std::vector<std::string>& contents, std::string& error) {
