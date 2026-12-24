@@ -602,6 +602,20 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     fs::remove_all(tmp);
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsFiveAxesIsRefused) {
+    auto path = TestRoot() / "data" / "generated" / "five_axes_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "5"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                            Card("NAXIS3", "1"), Card("NAXIS4", "1"), Card("NAXIS5", "1")},
+                          std::string(16, '\0')}});
+    std::string message;
+    try {
+        CartaFitsImage image(path.string());
+    } catch (const casacore::AipsError& err) {
+        message = err.getMesg();
+    }
+    EXPECT_EQ(message, "Image must be 2D, 3D or 4D.");
+}
+
 TEST_F(SessionFileInfoTest, FitsFile) {
     TestSession t_session;
     t_session.TestFileInfo("M17_SWex_unit.fits", CARTA::FileType::FITS, "0");

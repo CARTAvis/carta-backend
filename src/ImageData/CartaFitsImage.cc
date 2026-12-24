@@ -383,6 +383,11 @@ void CartaFitsImage::GetFitsHeaderString(int& nheaders, std::string& hdrstr) {
         CloseFileIfError(1, "Image must be at least 2D.");
     }
 
+    if (naxis > maxdim) {
+        ulock.unlock(); // CloseFile takes the lock
+        CloseFileIfError(1, "Image must be 2D, 3D or 4D.");
+    }
+
     // Set data type and shape
     _bitpix = bitpix;
     _shape.resize(naxis);
