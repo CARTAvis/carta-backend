@@ -1214,13 +1214,12 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             std::string coordinate(spatial_config.coordinate());
             bool is_x_profile(coordinate.back() == 'x');
             bool is_y_profile(coordinate.back() == 'y');
-            size_t start(spatial_config.start());
-            size_t end(spatial_config.end());
             int mip(spatial_config.mip());
 
-            if (!end) {
-                end = is_x_profile ? _dims.width : _dims.height;
-            }
+            // The client can ask for pixels outside the image. An end of 0 is the end of the axis.
+            int axis_length(is_x_profile ? _dims.width : _dims.height);
+            size_t end(spatial_config.end() ? std::clamp(spatial_config.end(), 0, axis_length) : axis_length);
+            size_t start(std::clamp(spatial_config.start(), 0, (int)end));
 
             int requested_start(start);
             int requested_end(end);
@@ -1342,6 +1341,8 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                         have_profile = true;
                     }
+                } else if (start == end) { // Nothing to read
+                    have_profile = true;
                 } else { // When required stokes is not the current stokes or the stokes needs to be computed
                     profile.reserve(end - start);
                     StokesSlicer stokes_slicer;
