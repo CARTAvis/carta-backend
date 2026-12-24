@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
+
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
@@ -463,6 +465,21 @@ TEST_F(FileExtInfoLoaderTest, FitsCommentDirectlyAfterValue) {
         }
     }
     EXPECT_EQ(num_found, 2);
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsDamagedStartHasNoImage) {
+    auto path = TestRoot() / "data" / "generated" / "damaged_start_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")},
+                          std::string(16, '\0')}});
+    std::string hdu;
+    ASSERT_TRUE(CompressedFits(path.string()).GetFirstImageHdu(hdu));
+
+    // The compressed data starts after the 10 bytes of the gzip header
+    std::fstream file(path, std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(10);
+    file.put('\xff');
+    file.close();
+    EXPECT_FALSE(CompressedFits(path.string()).GetFirstImageHdu(hdu));
 }
 
 TEST_F(FileExtInfoLoaderTest, DecompressedFitsIsPrivate) {

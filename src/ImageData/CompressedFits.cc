@@ -241,7 +241,12 @@ bool CompressedFits::GetFirstImageHdu(string& hduname) {
         // Read headers
         size_t bufsize(FITS_BLOCK_SIZE);
         std::string buffer(bufsize, 0);
-        size_t bytes_read = gzread(zip_file, buffer.data(), bufsize);
+        int bytes_read = gzread(zip_file, buffer.data(), bufsize);
+
+        if (bytes_read <= 0) {
+            // gzeof never becomes true after damaged data
+            break;
+        }
 
         if ((buffer.substr(0, 6) == "SIMPLE") || (buffer.substr(0, 8) == "XTENSION")) {
             // New hdu
