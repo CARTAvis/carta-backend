@@ -245,6 +245,19 @@ bool Table::PopulateRows(const pugi::xml_node& table) {
         }
     }
 
+    for (auto& column : _columns) {
+        if (auto new_column = column->WithEmptyCells()) {
+            for (auto* column_map : {&_column_name_map, &_column_id_map}) {
+                for (auto& [key, mapped_column] : *column_map) {
+                    if (mapped_column == column.get()) {
+                        mapped_column = new_column.get();
+                    }
+                }
+            }
+            column = std::move(new_column);
+        }
+    }
+
     return true;
 }
 

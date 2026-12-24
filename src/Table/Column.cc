@@ -23,6 +23,58 @@ Column::Column(const std::string& name_chr) {
     data_offset = 0;
 }
 
+// Integer column of a VOTable. Integers have no value for an empty cell, so it remembers which cells are empty
+template <class T>
+class VoIntegerColumn : public DataColumn<T> {
+public:
+    VoIntegerColumn(const std::string& name_chr, const pugi::xml_node& field) : DataColumn<T>(name_chr) {
+        // The field can name a number that stands for an empty cell
+        auto values =
+            field.find_child([](const pugi::xml_node& node) { return node.name() == std::string("VALUES") && node.attribute("null"); });
+        auto null_attribute = values.attribute("null");
+        if (strpbrk(null_attribute.as_string(), "0123456789")) {
+            _null_value = null_attribute.as_int();
+        }
+    }
+    void Resize(size_t capacity) override {
+        DataColumn<T>::Resize(capacity);
+        _is_empty.resize(capacity);
+    }
+    void SetFromText(const pugi::xml_text& text, size_t index) override {
+        DataColumn<T>::SetFromText(text, index);
+        // An empty cell is read as 0, so the text of other cells doesn't have to be checked
+        bool is_blank = this->entries[index] == 0 && std::string(text.as_string()).find_first_not_of(" \t\r\n") == std::string::npos;
+        if (is_blank || (_null_value && text.as_int() == *_null_value)) {
+            SetEmpty(index);
+        }
+    }
+    void SetEmpty(size_t index) override {
+        DataColumn<T>::SetEmpty(index);
+        _is_empty[index] = 1;
+    }
+    std::unique_ptr<Column> WithEmptyCells() override {
+        if (std::find(_is_empty.begin(), _is_empty.end(), 1) == _is_empty.end()) {
+            std::vector<uint8_t>().swap(_is_empty);
+            return nullptr;
+        }
+        auto column = std::make_unique<DataColumn<double>>(this->name);
+        column->id = this->id;
+        column->unit = this->unit;
+        column->ucd = this->ucd;
+        column->description = this->description;
+        column->Resize(this->entries.size());
+        for (size_t i = 0; i < this->entries.size(); i++) {
+            column->entries[i] = _is_empty[i] ? std::numeric_limits<double>::quiet_NaN() : this->entries[i];
+        }
+        return column;
+    }
+
+private:
+    std::optional<int> _null_value;
+    // Not std::vector<bool>, because the rows are filled in parallel
+    std::vector<uint8_t> _is_empty;
+};
+
 std::unique_ptr<Column> Column::FromField(const pugi::xml_node& field) {
     auto data_type = field.attribute("datatype");
     std::string name = field.attribute("name").as_string();
@@ -37,12 +89,13 @@ std::unique_ptr<Column> Column::FromField(const pugi::xml_node& field) {
         // Can't support array-based column types other than char
         column = std::make_unique<Column>(name);
     } else if (type_string == "int") {
-        column = std::make_unique<DataColumn<int32_t>>(name);
+        column = std::make_unique<VoIntegerColumn<int32_t>>(name, field);
     } else if (type_string == "short") {
-        column = std::make_unique<DataColumn<int16_t>>(name);
+        column = std::make_unique<VoIntegerColumn<int16_t>>(name, field);
     } else if (type_string == "unsignedByte") {
-        column = std::make_unique<DataColumn<uint8_t>>(name);
+        column = std::make_unique<VoIntegerColumn<uint8_t>>(name, field);
     } else if (type_string == "long") {
+        // Empty cells stay 0, because the digits of large ids would be lost in a column of doubles
         column = std::make_unique<DataColumn<int64_t>>(name);
     } else if (type_string == "float") {
         column = std::make_unique<DataColumn<float>>(name);
