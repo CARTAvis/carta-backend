@@ -353,6 +353,9 @@ void CompressedFits::ParseFitsCard(
     // Split keyword, remainder of line
     std::vector<std::string> keyword_remainder;
     SplitString(fits_card, '=', keyword_remainder);
+    if (keyword_remainder.empty()) { // only equals signs
+        return;
+    }
     keyword = keyword_remainder[0];
     keyword.trim();
     if (keyword[0] == '#') {
@@ -374,8 +377,10 @@ void CompressedFits::ParseFitsCard(
             SplitString(remainder, '/', value_comment);
         } else {
             SplitString(remainder, '/', value_comment);
-            value = value_comment[0];
-            value.trim();
+            if (!value_comment.empty()) {
+                value = value_comment[0];
+                value.trim();
+            }
         }
 
         if (value_comment.size() > 1) {
