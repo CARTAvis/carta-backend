@@ -1385,8 +1385,8 @@ void FileExtInfoLoader::SplitCtypeDescriptor(std::string& ctype, std::string& de
         // Get descriptor then remove it from ctype
         descriptor = ctype.substr(delim_pos, std::string::npos);
         ctype = ctype.substr(0, delim_pos);
-        auto desc_start = descriptor.find_first_not_of('-');
-        descriptor = descriptor.substr(desc_start, std::string::npos);
+        // Leaves an empty descriptor if there is nothing after the dashes
+        descriptor.erase(0, descriptor.find_first_not_of('-'));
     }
 }
 

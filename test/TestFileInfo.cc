@@ -362,6 +362,13 @@ TEST_F(FileExtInfoLoaderTest, GzFitsUnsupportedProjection) {
     EXPECT_EQ(computed_entries("TAN-SIP"), expected);
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsAxisNamesEndInDashes) {
+    TestSession t_session;
+    t_session.TestGzFitsShape({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                  Card("CTYPE1", "'RA---'"), Card("CTYPE2", "'DEC--'")},
+        "[2, 2] (RA, DEC)");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     auto path = TestRoot() / "data" / "generated" / "beam_column_test.fits.gz";
     std::vector<std::string> image = {
