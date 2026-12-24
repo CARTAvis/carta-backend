@@ -391,23 +391,21 @@ void CompressedFits::ParseFitsCard(
         casacore::String remainder = fits_card.substr(equals_pos + 1);
         remainder.trim();
 
-        std::vector<std::string> value_comment;
-        if (remainder.startsWith("'")) {
+        bool is_text = remainder.startsWith("'");
+        if (is_text) {
             auto end_pos = remainder.find("'", 1);
             value = remainder.substr(1, end_pos - 1);
-            value.trim();
             remainder = remainder.after(end_pos);
-            SplitString(remainder, '/', value_comment);
-        } else {
-            SplitString(remainder, '/', value_comment);
-            if (!value_comment.empty()) {
-                value = value_comment[0];
-                value.trim();
-            }
         }
 
-        if (value_comment.size() > 1) {
-            comment = value_comment[1];
+        auto slash_pos = remainder.find('/');
+        if (!is_text) {
+            value = remainder.substr(0, slash_pos);
+        }
+        value.trim();
+
+        if (slash_pos != std::string::npos) {
+            comment = remainder.substr(slash_pos + 1);
             comment.trim();
         }
     }

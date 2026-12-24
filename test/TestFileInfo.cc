@@ -505,6 +505,18 @@ TEST_F(FileExtInfoLoaderTest, GzFitsEqualsSignInText) {
     CheckHeaderEntry(*entry, "wtype=tan axtype=ra", CARTA::EntryType::STRING, 0, "a=b");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsCommentWithoutValue) {
+    auto path = TestRoot() / "data" / "generated" / "comment_only_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                            Card("OBJECT", "'M17'/ name"), Card("DATE-END", " / not known yet")},
+                          std::string(16, '\0')}});
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    ASSERT_TRUE(CompressedFits(path.string()).GetFitsHeaderInfo(hdu_info_map));
+    auto entry = hdu_info_map["0"].header_entries().rbegin();
+    CheckHeaderEntry(*entry, "", CARTA::EntryType::STRING, 0, "not known yet");
+    CheckHeaderEntry(*++entry, "M17", CARTA::EntryType::STRING, 0, "name");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsEmptyCards) {
     auto path = TestRoot() / "data" / "generated" / "empty_card_test.fits.gz";
     for (const std::string card : {"OBJECT  =", "OBJECT  =                      /", "        =", "="}) {
