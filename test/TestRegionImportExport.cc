@@ -467,3 +467,23 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+TEST_F(RegionImportExportTest, Ds9BoxWithSexagesimalPosition) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+
+    // The image has RA 0, Dec 30 at pixel (5, 5), and 10 arcsec pixels
+    std::string contents = "icrs\nbox(00:00:00.0,+30:00:00.0,40\",20\",30)\n";
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 1);
+
+    auto region_info = import_ack.regions().begin()->second;
+    auto imported = GetRegionState(0, region_info);
+    EXPECT_NEAR(imported.control_points[0].x(), 5.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[0].y(), 5.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[1].x(), 4.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[1].y(), 2.0, 1e-3);
+    EXPECT_FLOAT_EQ(imported.rotation, 30.0);
+}

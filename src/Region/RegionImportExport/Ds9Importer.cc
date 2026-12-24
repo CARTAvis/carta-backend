@@ -349,7 +349,7 @@ RegionState Ds9Importer::ImportRectangleRegion(std::vector<std::string>& paramet
 
         for (size_t i = 1; i < nparam; ++i) {
             std::string param(parameters[i]);
-            bool is_angle(i == 5);
+            bool is_angle(i == 2); // dec/lat
             bool is_xy(i == 1 || i == 2);
             casacore::Quantity param_quantity;
             if (ParameterToQuantity(param, is_angle, is_xy, region_name, param_quantity)) {
