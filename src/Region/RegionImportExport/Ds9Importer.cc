@@ -71,7 +71,10 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             if (is_combo_region) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
-                AddTextStyleToProperties(text_properties.style, region_properties);
+                if (text_properties.state.RegionDefined()) {
+                    // A rejected text region has no style to add
+                    AddTextStyleToProperties(text_properties.style, region_properties);
+                }
             } else {
                 region_properties = SetRegion(line);
             }
@@ -110,17 +113,23 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
     std::vector<std::string> parameters;
     std::unordered_map<std::string, std::string> properties;
     ParseRegionParameters(file_line, parameters, properties);
-    // overwrite defaults
+    // Add to the settings of earlier global lines; the later value wins
+    properties.merge(_global_properties);
     _global_properties = properties;
 }
 
 RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     bool is_annotation(file_line[0] == '#');
+    size_t errors_size(_errors.size());
+    const std::string original_line(file_line); // parsing changes file_line
 
     // Parse region definition into parameters and properties
     std::vector<std::string> parameters;
     std::unordered_map<std::string, std::string> properties;
     ParseRegionParameters(file_line, parameters, properties);
+
+    // Each shape of a composite region except the last one is followed by ||
+    parameters.erase(std::remove(parameters.begin(), parameters.end(), "||"), parameters.end());
 
     RegionProperties region_properties;
     if (parameters.empty()) {
@@ -175,12 +184,9 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         std::vector<std::string> unsupported_regions{"projection", "annulus", "panda", "epanda", "bpanda", "composite"};
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
-        } else {
-            bool is_annulus = (region_name == "ellipse" || region_name == "box") && parameters.size() > 6;
-            if (!is_annulus) { // error already appended
-                _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
-            }
         }
+        // Show the line, after a more specific error if there is one
+        _errors.append((_errors.size() == errors_size ? "Invalid DS9 region syntax: " : "In line: ") + original_line + "\n");
     }
 
     return region_properties;

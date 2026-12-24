@@ -89,8 +89,20 @@ void RegionImporter::ParseRegionParameters(
     }
 
     // Remove spaces around =, or before = at the end of the line, to recognize properties
-    std::regex equals_spaces("[ ]+=([ ]+|$)");
-    region_definition = std::regex_replace(region_definition, equals_spaces, "=");
+    // (not with a regular expression, which is too slow for many spaces and can overflow the stack)
+    std::string line;
+    const size_t end_of_line(region_definition.size());
+    for (size_t i = 0; i < end_of_line; ++i) {
+        const char c = region_definition[i];
+        bool space_before = !line.empty() && line.back() == ' ';
+        bool space_after = i + 1 == end_of_line || region_definition[i + 1] == ' ';
+        if (c == '=' && space_before && space_after) {
+            line.erase(line.find_last_not_of(' ') + 1);
+            i = std::min(region_definition.find_first_not_of(' ', i + 1), end_of_line) - 1;
+        }
+        line += c;
+    }
+    region_definition = line;
 
     size_t next(0), current(0), end(region_definition.size());
     bool is_property(false), is_quoted_string(false);
@@ -196,8 +208,10 @@ CARTA::TextAnnotationPosition RegionImporter::GetTextPosition(const std::string&
 void RegionImporter::AddTextStyleToProperties(const CARTA::RegionStyle& text_style, RegionProperties& textbox_properties) {
     // Add imported text style to existing textbox region properties.
     // Textbox defines state and style: name, text_position
-    // Text defines style: color, text label, font
+    // Text defines style: color, line width, dashes, text label, font
     textbox_properties.style.set_color(text_style.color());
+    textbox_properties.style.set_line_width(text_style.line_width());
+    *textbox_properties.style.mutable_dash_list() = text_style.dash_list();
     auto annotation_style = textbox_properties.style.mutable_annotation_style();
     annotation_style->set_text_label0(text_style.annotation_style().text_label0());
     annotation_style->set_font_style(text_style.annotation_style().font_style());

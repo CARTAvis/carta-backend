@@ -29,6 +29,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the positions and circle radii of regions exported to DS9 region files in pixel coordinates for matched images (B016).
 * Fixed crash when a polygon region with many short sides is used on a matched image (B030).
 * Fixed crash when exporting a point, ellipse or compass outside the sky for a matched image ([#1719](https://github.com/CARTAvis/carta-backend/issues/1719)) (B330).
+* Fixed polygon annotations losing a corner when exported for a matched image in another sky frame (B067).
+* Fixed wrong pixels of small regions high up in matched images (B060).
+* Fixed shapes of composite regions being lost when importing DS9 region files (B043).
+* Fixed the error messages for DS9 region files not showing the line that can't be imported (B168).
+* Fixed a second `global` line in a region file removing the settings of the first one (B171).
+* Fixed font and symbol settings on the `global` line of CRTF region files being ignored (B157).
+* Fixed excluded boxes in CRTF region files being imported as normal or wrong boxes (B159).
+* Fixed text annotations losing their line width and dashes when they are imported from a region file (B289).
+* Fixed the backend hanging or crashing when importing a region file with a long run of spaces (B363).
+* Fixed region export overwriting the file behind a symbolic or hard link (B341).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

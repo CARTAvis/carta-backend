@@ -7,6 +7,7 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 #include <sys/resource.h>
+#include <sys/stat.h>
 
 #include <csignal>
 
@@ -173,6 +174,14 @@ public:
             }
         }
         return true;
+    }
+
+    static CARTA::ImportRegionAck ImportContents(CARTA::FileType file_type, const std::string& contents) {
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, file_type, contents, false, import_ack);
+        return import_ack;
     }
 };
 
@@ -617,5 +626,167 @@ TEST_F(RegionImportExportTest, IncompleteExportIsAnError) {
     EXPECT_TRUE(export_ack.success());
     EXPECT_EQ(read(old_file).rfind("#CRTF", 0), 0);
     EXPECT_EQ(fs::status(old_file).permissions(), fs::perms(0640));
+    fs::remove_all(folder);
+}
+
+TEST_F(RegionImportExportTest, Ds9CompositeKeepsAllShapes) {
+    // DS9 writes || after every shape of a composite region except the last one
+    auto pixel_ack = ImportContents(CARTA::DS9_REG,
+        "image\n# composite(5,5,0) || composite=1\ncircle(5,5,2) || # color=red\nbox(5,5,4,2,0)|| # color=red\n"
+        "point(3,3) || # point=circle\npolygon(2,2,4,2,3,4) ||\nellipse(5,5,3,2,0)\n");
+    EXPECT_EQ(pixel_ack.regions_size(), 5);
+    EXPECT_EQ(pixel_ack.message(), "");
+
+    auto world_ack = ImportContents(
+        CARTA::DS9_REG, "icrs\n# composite(0,30,0) || composite=1\ncircle(0,30,20\") || # color=red\nbox(0,30,40\",20\",0)\n");
+    EXPECT_EQ(world_ack.regions_size(), 2);
+    EXPECT_EQ(world_ack.message(), "");
+
+    auto text_ack = ImportContents(CARTA::DS9_REG, "image\n# text(5,5) text={a || b}\n");
+    ASSERT_EQ(text_ack.region_styles_size(), 1);
+    EXPECT_EQ(text_ack.region_styles().begin()->second.annotation_style().text_label0(), "a || b");
+}
+
+TEST_F(RegionImportExportTest, Ds9ErrorShowsTheLine) {
+    for (std::string line : {"circle(7,3) # color=red", "circle(4,abc,2)", " - box(5,5,4,2,0)", "blob(1,2)", "annulus(5,5,1,2)"}) {
+        auto import_ack = ImportContents(CARTA::DS9_REG, "image\ncircle(5,5,2)\n" + line + "\n");
+        EXPECT_EQ(import_ack.regions_size(), 1) << line;
+        EXPECT_THAT(import_ack.message(), testing::HasSubstr(line));
+    }
+}
+
+TEST_F(RegionImportExportTest, SecondGlobalLineAddsToTheFirst) {
+    auto crtf_ack =
+        ImportContents(CARTA::CRTF, "#CRTFv0\nglobal linewidth=3, color=red\nglobal color=yellow\ncircle [[5pix, 5pix], 2pix]\n");
+    auto ds9_ack = ImportContents(CARTA::DS9_REG, "global width=3 color=red\nglobal color=yellow\nimage\ncircle(5,5,2)\n");
+    for (auto& import_ack : {crtf_ack, ds9_ack}) {
+        ASSERT_EQ(import_ack.region_styles_size(), 1) << import_ack.message();
+        auto style = import_ack.region_styles().begin()->second;
+        EXPECT_EQ(style.line_width(), 3);
+        EXPECT_EQ(style.color(), "yellow");
+    }
+}
+
+TEST_F(RegionImportExportTest, CrtfGlobalFontAndSymbol) {
+    std::string global = "#CRTFv0\nglobal font=Courier, fontsize=14, fontstyle=bold, symsize=7, symthick=0\n";
+    auto text_ack = ImportContents(CARTA::CRTF, global + "text [[5pix, 5pix], 'hello'], fontsize=20\n");
+    ASSERT_EQ(text_ack.region_styles_size(), 1) << text_ack.message();
+    auto text_style = text_ack.region_styles().begin()->second.annotation_style();
+    EXPECT_EQ(text_style.font(), "Courier");
+    EXPECT_EQ(text_style.font_style(), "bold");
+    EXPECT_EQ(text_style.font_size(), 20); // the setting on the region's own line wins
+
+    auto symbol_ack = ImportContents(CARTA::CRTF, global + "ann symbol [[5pix, 5pix], o]\n");
+    ASSERT_EQ(symbol_ack.region_styles_size(), 1) << symbol_ack.message();
+    auto symbol_style = symbol_ack.region_styles().begin()->second.annotation_style();
+    EXPECT_EQ(symbol_style.point_width(), 7);
+    EXPECT_EQ(symbol_style.point_shape(), CARTA::PointAnnotationShape::CIRCLE_LINED);
+}
+
+TEST_F(RegionImportExportTest, CrtfExcludedRegionsAreRefused) {
+    for (std::string region :
+        {"centerbox [[5pix, 5pix], [4pix, 2pix]]", "box [[2pix, 2pix], [6pix, 4pix]]", "circle [[5pix, 5pix], 2pix]"}) {
+        auto normal_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n" + region + "\n");
+        auto included_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n+" + region + "\n");
+        ASSERT_EQ(normal_ack.regions_size(), 1) << region;
+        ASSERT_EQ(included_ack.regions_size(), 1) << region << ": " << included_ack.message();
+        EXPECT_TRUE(RegionsEqual(GetRegionState(0, normal_ack.mutable_regions()->begin()->second),
+            GetRegionState(0, included_ack.mutable_regions()->begin()->second)))
+            << region;
+
+        auto excluded_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n-" + region + "\n" + region + "\n");
+        EXPECT_EQ(excluded_ack.regions_size(), 1) << region;
+        EXPECT_THAT(excluded_ack.message(), testing::HasSubstr("not supported")) << region;
+    }
+}
+
+TEST_F(RegionImportExportTest, TextKeepsLineWidthAndDashes) {
+    // The exporters write the line style on the text line, not on the textbox line
+    auto crtf_ack = ImportContents(
+        CARTA::CRTF, "#CRTFv0\n# textbox [[5pix, 5pix], [4pix, 2pix]]\ntext [[5pix, 5pix], \"hello\"], linewidth=4, linestyle=:\n");
+    ASSERT_EQ(crtf_ack.region_styles_size(), 1) << crtf_ack.message();
+    auto crtf_style = crtf_ack.region_styles().begin()->second;
+    EXPECT_EQ(crtf_style.line_width(), 4);
+    EXPECT_THAT(crtf_style.dash_list(), testing::ElementsAre(1));
+
+    std::string textbox = "image\n# textbox(5,5,4,2,0) width=3\n";
+    auto ds9_ack = ImportContents(CARTA::DS9_REG, textbox + "# text(5,5) width=4 dash=1 dashlist=8 3 text={hello}\n");
+    ASSERT_EQ(ds9_ack.region_styles_size(), 1) << ds9_ack.message();
+    auto ds9_style = ds9_ack.region_styles().begin()->second;
+    EXPECT_EQ(ds9_style.line_width(), 4);
+    EXPECT_THAT(ds9_style.dash_list(), testing::ElementsAre(8, 3));
+
+    // A text line that can't be read has no style to copy
+    auto bad_ack = ImportContents(CARTA::DS9_REG, textbox + "# text(5,abc) width=4 text={hello}\n");
+    ASSERT_EQ(bad_ack.region_styles_size(), 1) << bad_ack.message();
+    EXPECT_EQ(bad_ack.region_styles().begin()->second.line_width(), 3);
+}
+
+TEST_F(RegionImportExportTest, LineWithManySpaces) {
+    // Took minutes, or crashed on Linux
+    std::string spaces(100000, ' ');
+    auto start = std::chrono::steady_clock::now();
+    auto import_ack = ImportContents(CARTA::DS9_REG, "image\ncircle(5,5,2)" + spaces + "# color" + spaces + "=" + spaces + "red\n");
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(import_ack.region_styles_size(), 1) << import_ack.message();
+    EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
+}
+
+TEST_F(RegionImportExportTest, ExportReplacesLinkButNotItsTarget) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::POINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, GetRegionStyle(CARTA::POINT)}};
+
+    auto folder = fs::temp_directory_path() / fmt::format("carta-region-export-link-{}", getpid());
+    auto target_folder = folder / "target";
+    fs::create_directories(target_folder);
+    auto target = target_folder / "notes.txt";
+    std::ofstream(target) << "notes";
+    // The new file must have the target's group, so use another one than new files get, if there is one
+    std::vector<gid_t> groups(std::max(getgroups(0, nullptr), 0));
+    groups.resize(std::max(getgroups(groups.size(), groups.data()), 0));
+    auto group = [](const fs::path& path) {
+        struct stat info;
+        return stat(path.c_str(), &info) == 0 ? info.st_gid : gid_t(-1);
+    };
+    for (auto gid : groups) {
+        if (gid != group(target) && chown(target.c_str(), -1, gid) == 0) {
+            break;
+        }
+    }
+    fs::permissions(target, fs::perms(0660));
+    fs::create_symlink(target, folder / "symlink");
+    fs::create_hard_link(target, folder / "hard_link");
+    auto read = [](const fs::path& path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+    auto success = [&](const std::string& name) {
+        std::string filename = folder / name;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, true, export_ack);
+        return export_ack.success();
+    };
+
+    // A link that can't be replaced is an error, but root can always replace it
+    if (geteuid() != 0) {
+        fs::permissions(folder, fs::perms(0500));
+        EXPECT_FALSE(success("symlink"));
+        fs::permissions(folder, fs::perms(0700));
+        EXPECT_TRUE(fs::is_symlink(folder / "symlink"));
+        EXPECT_EQ(read(target), "notes");
+    }
+
+    for (auto name : {"symlink", "hard_link"}) {
+        EXPECT_TRUE(success(name)) << name;
+        EXPECT_FALSE(fs::is_symlink(folder / name)) << name;
+        EXPECT_EQ(read(folder / name).rfind("#CRTF", 0), 0) << name;
+        EXPECT_EQ(fs::status(folder / name).permissions(), fs::perms(0660)) << name;
+        EXPECT_EQ(group(folder / name), group(target)) << name;
+        EXPECT_EQ(read(target), "notes") << name;
+    }
+    EXPECT_EQ(std::distance(fs::directory_iterator(folder), {}), 3); // no temporary files
     fs::remove_all(folder);
 }
