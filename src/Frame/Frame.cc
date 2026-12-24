@@ -1230,8 +1230,9 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             profile.clear();
             bool have_profile(false);
             bool downsample(mip >= 2);
+            bool use_mipmap(downsample && _loader->HasMip(2) && !Stokes::IsComputed(stokes_index));
 
-            if (downsample && _loader->HasMip(2) && !Stokes::IsComputed(stokes_index)) { // Use a mipmap dataset to return downsampled data
+            if (use_mipmap) { // Use a mipmap dataset to return downsampled data
                 while (!_loader->HasMip(mip)) {
                     mip /= 2;
                 }
@@ -1356,7 +1357,11 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             }
 
             // decimate the profile in-place, attempting to preserve order
-            if (have_profile && downsample && !_loader->HasMip(2)) {
+            if (have_profile && downsample && !use_mipmap) {
+                if (profile.size() == 1) {
+                    profile.push_back(profile[0]); // the loop writes values in pairs
+                }
+
                 for (size_t i = 0; i < profile.size(); i += mip * 2) {
                     float min_pix = std::numeric_limits<float>::max();
                     float max_pix = std::numeric_limits<float>::lowest();
