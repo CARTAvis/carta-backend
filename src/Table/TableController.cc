@@ -211,17 +211,19 @@ void TableController::OnFileListRequest(
     file_list_response.set_parent(parent_path.string());
 
     try {
+        // a stop from here on is for this list, also while the files are still being counted
+        const int previous_stops = _file_list_stops;
+
         // get total number of files or directories under the directory, without failing on links that can't be followed
         auto total_files = std::count_if(fs::directory_iterator(file_path), fs::directory_iterator{},
             [&](const fs::path& path) { return fs::is_regular_file(path, error_code) || fs::is_directory(path, error_code); });
 
-        // initialize variables for the progress report and the interruption option
-        _stop_getting_file_list = false;
+        // initialize variables for the progress report
         _first_report_made = false;
         ListProgressReporter progress_reporter(total_files, _progress_callback);
 
         for (const auto& entry : fs::directory_iterator(file_path)) {
-            if (_stop_getting_file_list) {
+            if (_file_list_stops != previous_stops) {
                 file_list_response.set_cancel(true);
                 break;
             }
