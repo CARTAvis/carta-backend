@@ -1038,6 +1038,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
     int z(CurrentZ()); // Use current channel
 
+    bool success(true);
     for (auto stats_config : _image_required_stats) {
         // Get stokes index
         int stokes;
@@ -1109,10 +1110,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             _image_stats[cache_key] = std::move(stats_map);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
+        } else if (IsConnected()) {
+            success = false;
         }
     }
 
-    return true;
+    return success;
 }
 
 // ****************************************************
@@ -1233,7 +1236,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
             if (downsample && _loader->HasMip(2) && !Stokes::IsComputed(stokes_index)) { // Use a mipmap dataset to return downsampled data
                 while (!_loader->HasMip(mip)) {
-                    mip /= 2;
+                    mip = std::max(mip / 2, 2); // halving may skip 2, which is always available here
                 }
 
                 // Select the bounds of data to downsample so that it contains the requested row or column

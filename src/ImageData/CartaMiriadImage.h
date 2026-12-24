@@ -31,6 +31,7 @@ public:
     casacore::String imageType() const override;
     casacore::String name(bool stripPath = false) const override;
     casacore::ImageInterface<float>* cloneII() const override;
+    void tempClose() override;
 
     // implement functions in other casacore Image classes
     casacore::Bool isMasked() const override;
@@ -41,9 +42,10 @@ public:
 
 private:
     void SetUp();
+    bool CheckFile();
     void OpenImage();
     void CloseImage();
-    void SetMask();
+    void SetMaskName();
     void SetNativeType();
 
     // for doGetMaskSlice, read flag rows from mask file using mirlib
