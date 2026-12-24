@@ -20,6 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
+* Fixed old result when an image arithmetic expression is loaded again after one of its files has changed (B007).
+* Fixed blank pixels of MIRIAD images counting as data in image arithmetic (B026).
+* Fixed backend crash when clicking a CASA image with an unreadable subfolder while the file list shows all files (B031).
+* Fixed the unit of a CASA image being changed on disk, and the image locked, when it is opened or clicked in the file browser (B034).
+* Fixed the backend freezing when a CASA image is opened while another program has locked its history or mask (B321).
+* Fixed the access token being written to the log file (B324).
+* Fixed crash when loading a hypercube if one of its files is no longer an image (B329).
+* Fixed high memory use when listing region files in a folder with a large mask image; region files over 100 MB are no longer previewed or imported (B331).
+* Fixed backend exiting for all users when a request throws an unexpected error, such as for a number out of range in a file header (B319).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
