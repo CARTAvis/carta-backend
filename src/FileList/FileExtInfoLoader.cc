@@ -1143,10 +1143,16 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
             int stokes_size = shape[axes.stokes];
             casacore::Vector<casacore::Int> stokes_types(stokes_size);
             for (int i = 0; i < stokes_size; ++i) {
-                stokes_types[i] = stokes_crval + stokes_cdelt * i;
+                stokes_types[i] = casacore::Stokes::fromFITSValue(stokes_crval + stokes_cdelt * i);
             }
-            casacore::StokesCoordinate stokes_coord(stokes_types);
-            coordsys.addCoordinate(stokes_coord);
+
+            try {
+                casacore::StokesCoordinate stokes_coord(stokes_types);
+                coordsys.addCoordinate(stokes_coord);
+            } catch (const casacore::AipsError& err) {
+                // Thrown for repeated types, such as several planes with unknown codes
+                spdlog::debug("No Stokes coordinate for compressed FITS: {}", err.getMesg());
+            }
         }
 
         // Beams read from header, BEAMS table, or history
