@@ -301,7 +301,9 @@ int ImageFitter::SolveSystem(CARTA::FittingSolverType solver) {
 }
 
 void ImageFitter::CalculateErrors() {
-    if (_unit == "Jy/beam" || _unit == "Jy/pixel") {
+    // the flux of an image in Jy/beam is unknown without the beam area
+    const bool has_flux = _unit == "Jy/pixel" || (_unit == "Jy/beam" && _beam_size > 0);
+    if (has_flux) {
         _integrated_flux_values.resize(_num_components);
         _integrated_flux_errors.resize(_num_components);
     }
@@ -331,8 +333,8 @@ void ImageFitter::CalculateErrors() {
             const double tmp = fwhm_x * fwhm_y / (fwhm_x * fwhm_x - fwhm_y * fwhm_y);
             pa_err = sqrt(4.0 * tmp * tmp / rho_square_3) * 180.0 / M_PI;
 
-            if (_unit == "Jy/beam") {
-                const double beam = M_PI * _beam_size * _beam_size / 4.0 / log(2.0);
+            if (has_flux) {
+                const double beam = _unit == "Jy/beam" ? M_PI * _beam_size * _beam_size / 4.0 / log(2.0) : 1.0;
                 const double flux = 2 * M_PI * fwhm_x * fwhm_y * SQ_FWHM_TO_SIGMA * amp / beam;
                 _integrated_flux_values[i] = flux;
                 _integrated_flux_errors[i] =
@@ -354,7 +356,7 @@ void ImageFitter::CalculateErrors() {
             const double tmp = fwhm_x * fwhm_y / (fwhm_x * fwhm_x - fwhm_y * fwhm_y);
             pa_err = sqrt(4.0 * tmp * tmp / rho_square) * 180.0 / M_PI;
 
-            if (_unit == "Jy/pixel") {
+            if (has_flux) {
                 const double flux = 2 * M_PI * fwhm_x * fwhm_y * SQ_FWHM_TO_SIGMA * amp;
                 _integrated_flux_values[i] = flux;
                 _integrated_flux_errors[i] = sqrt(flux * flux * 2.0 / rho_square);

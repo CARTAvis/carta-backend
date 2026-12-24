@@ -86,6 +86,17 @@ public:
         }
     }
 
+    CARTA::FittingResponse FitImageWithBeam(fs::path file_path, double beam_size, std::string unit) {
+        auto loader = carta::FileLoader::GetLoader(file_path);
+        TestFrame frame(0, loader, "0");
+
+        CARTA::FittingResponse fitting_response;
+        carta::ImageFitter image_fitter;
+        EXPECT_TRUE(image_fitter.FitImage(frame.Width(), frame.Height(), frame.GetImageCacheData(), beam_size, unit, _initial_values,
+            _fixed_params, 0.0, CARTA::FittingSolverType::Cholesky, false, false, fitting_response, [](float) {}));
+        return fitting_response;
+    }
+
     void FitImageWithFov(fs::path file_path, int region_id, std::string failed_message = "") {
         auto loader = carta::FileLoader::GetLoader(file_path);
         std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
@@ -304,6 +315,29 @@ TEST_F(ImageFittingTest, FluxUsesBeamOfCurrentPlane) {
     check_flux(num_channels, num_stokes);
     check_flux(num_channels, 1);
     check_flux(1, num_stokes);
+}
+
+TEST_F(ImageFittingTest, IntegratedFluxFollowsUnitAndBeam) {
+    auto path = FitsImages() / "128_128_gaussian_model_one_component.fits";
+    SetInitialValues({1, 64, 64, 20, 20, 10, 135});
+    SetFixedParams({false, false, false, false, false, false, true});
+    const double volume = M_PI * 20 * 20 * 10 / 4 / log(2);
+    const double beam_size = 5;
+    const double beam_area = M_PI * beam_size * beam_size / 4 / log(2);
+
+    auto expect_flux = [&](double beam_size, std::string unit, double flux) {
+        auto response = FitImageWithBeam(path, beam_size, unit);
+        ASSERT_EQ(response.integrated_flux_values_size(), 1);
+        ASSERT_EQ(response.integrated_flux_errors_size(), 1);
+        EXPECT_NEAR(response.integrated_flux_values(0), flux, flux * 0.01);
+        EXPECT_GT(response.integrated_flux_errors(0), 0);
+    };
+    expect_flux(0, "Jy/pixel", volume);
+    expect_flux(beam_size, "Jy/pixel", volume);
+    expect_flux(beam_size, "Jy/beam", volume / beam_area);
+
+    // the flux is unknown without the beam area, so none is sent
+    EXPECT_EQ(FitImageWithBeam(path, 0, "Jy/beam").integrated_flux_values_size(), 0);
 }
 
 TEST_F(ImageFittingTest, FittingWithFov) {
