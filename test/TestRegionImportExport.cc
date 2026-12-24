@@ -467,3 +467,65 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+class Ds9ImportInvalidNumberTest : public ::testing::TestWithParam<std::tuple<std::string, std::string>> {};
+
+TEST_P(Ds9ImportInvalidNumberTest, RejectsTheRegionAndImportsTheRest) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    auto [line, error] = GetParam();
+    std::string contents = "image\n" + line + "\ncircle(5,5,2)\n";
+
+    CARTA::ImportRegionAck import_ack;
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack));
+    EXPECT_TRUE(import_ack.success());
+    ASSERT_EQ(import_ack.regions_size(), 1);
+    EXPECT_EQ(import_ack.regions().begin()->second.region_type(), CARTA::ELLIPSE); // a DS9 circle is imported as an ellipse
+    EXPECT_NE(import_ack.message().find(error), std::string::npos) << import_ack.message();
+    EXPECT_EQ(import_ack.message().find("syntax"), std::string::npos) << import_ack.message(); // one error for the number
+}
+
+INSTANTIATE_TEST_SUITE_P(RegionImportExportTest, Ds9ImportInvalidNumberTest,
+    ::testing::Values(std::make_tuple("circle(5,5,1e999)", "out of range"), std::make_tuple("circle(5,5,1e-999)", "out of range"),
+        std::make_tuple("circle(1e999,5,2)", "out of range"), std::make_tuple("ellipse(5,5,1e999,3)", "out of range"),
+        std::make_tuple("box(5,5,1e999,3,0)", "out of range"), std::make_tuple("polygon(1,1,1e999,1,3,3)", "out of range"),
+        std::make_tuple("# text(5,5) textangle=1e999 text={a}", "textangle"),
+        std::make_tuple("# text(5,5) textangle=abc text={a}", "textangle")));
+
+TEST_F(RegionImportExportTest, Ds9FileWithOnlyAnInvalidNumber) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    CARTA::ImportRegionAck import_ack;
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\ncircle(10,10,1e999)\n", false, import_ack));
+    EXPECT_FALSE(import_ack.success());
+    EXPECT_EQ(import_ack.regions_size(), 0);
+    EXPECT_NE(import_ack.message().find("out of range"), std::string::npos) << import_ack.message();
+}
+
+TEST_F(RegionImportExportTest, Ds9TextboxKeepsStyleWhenTextIsRejected) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "image\n# textbox(5,5,4,2,0) color=red\n# text(5,5) textangle=abc text={a} color=blue\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    EXPECT_TRUE(import_ack.success());
+    ASSERT_EQ(import_ack.region_styles_size(), 1);
+    EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
+    EXPECT_NE(import_ack.message().find("textangle"), std::string::npos) << import_ack.message();
+}
+
+TEST_F(RegionImportExportTest, ImporterExceptionIsAFailedImport) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    CARTA::ImportRegionAck import_ack;
+    // The importer throws std::out_of_range for a property without a value at the end of the line
+    ASSERT_NO_THROW(region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\ncircle(5,5,2) text=\n", false, import_ack));
+    EXPECT_FALSE(import_ack.success());
+    EXPECT_EQ(import_ack.regions_size(), 0);
+    EXPECT_FALSE(import_ack.message().empty());
+}

@@ -71,7 +71,10 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             if (is_combo_region) {
                 // region_properties is for textbox, now add style from text region
                 RegionProperties text_properties = SetRegion(line);
-                AddTextStyleToProperties(text_properties.style, region_properties);
+                if (text_properties.state.RegionDefined()) {
+                    // A rejected text region has no style to add
+                    AddTextStyleToProperties(text_properties.style, region_properties);
+                }
             } else {
                 region_properties = SetRegion(line);
             }
@@ -116,6 +119,7 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
 
 RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     bool is_annotation(file_line[0] == '#');
+    size_t errors_size(_errors.size());
 
     // Parse region definition into parameters and properties
     std::vector<std::string> parameters;
@@ -142,7 +146,12 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     if (region_name == "point" || region_name == "text") {
         region_state = ImportPointRegion(parameters, is_annotation);
         if (region_name == "text" && properties.find("textangle") != properties.end()) {
-            region_state.rotation = std::stod(properties["textangle"]);
+            try {
+                region_state.rotation = std::stod(properties["textangle"]);
+            } catch (const std::logic_error& err) { // std::invalid_argument or std::out_of_range
+                _errors.append("text invalid parameter textangle=" + properties["textangle"] + ".\n");
+                region_state = RegionState();
+            }
         }
     } else if (region_name == "ellipse") {
         region_state = ImportEllipseRegion(parameters, is_annotation);
@@ -176,8 +185,8 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
         } else {
-            bool is_annulus = (region_name == "ellipse" || region_name == "box") && parameters.size() > 6;
-            if (!is_annulus) { // error already appended
+            // Add a syntax error only if parsing the region did not add a more specific error, such as for an annulus
+            if (_errors.size() == errors_size) {
                 _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
             }
         }
@@ -779,6 +788,9 @@ bool Ds9Importer::Ds9ToCasacoreUnit(const std::string& region_name, std::string&
     } catch (std::invalid_argument& err) {
         std::string invalid_arg(error_prefix + parameter + ", not a numeric value.\n");
         _errors.append(invalid_arg);
+        return valid;
+    } catch (const std::out_of_range& err) {
+        _errors.append(error_prefix + parameter + ", out of range.\n");
         return valid;
     }
 
