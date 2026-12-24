@@ -15,6 +15,8 @@
 #include "TableView.h"
 
 #define MAX_HEADER_SIZE (64 * 1024)
+// 4 GB, because gzip files store their unpacked size in 32 bits
+#define MAX_UNPACKED_SIZE UINT32_MAX
 
 namespace carta {
 

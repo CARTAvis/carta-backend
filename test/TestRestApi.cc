@@ -59,6 +59,7 @@ public:
     FRIEND_TEST(RestApiTest, DeleteLayoutIgnoresInvalidKeys);
     FRIEND_TEST(RestApiTest, DeleteLayoutMissingName);
     FRIEND_TEST(RestApiTest, SetLayout);
+    FRIEND_TEST(RestApiTest, SetLayoutKeepsNameWithOtherCapitals);
     FRIEND_TEST(RestApiTest, SetLayoutNotJson);
     FRIEND_TEST(RestApiTest, SetLayoutInvalidResult);
     FRIEND_TEST(RestApiTest, SetLayoutReadOnly);
@@ -522,6 +523,22 @@ TEST_F(RestApiTest, SetLayout) {
     auto existing_layouts = _frontend_server->GetExistingObjects("layout");
     EXPECT_EQ(existing_layouts["created_layout"], example_layout);
     EXPECT_TRUE(existing_layouts["test_layout2"].is_null());
+}
+
+TEST_F(RestApiTest, SetLayoutKeepsNameWithOtherCapitals) {
+    json body = {{"layoutName", "cube"}, {"layout", example_layout}};
+    EXPECT_EQ(_frontend_server->SetObjectFromString("layout", body.dump()), HTTP_200);
+    // Saving again under exactly the same name still works
+    EXPECT_EQ(_frontend_server->SetObjectFromString("layout", body.dump()), HTTP_200);
+
+    bool ignores_case = fs::exists(layouts_path / "CUBE.json");
+    body["layoutName"] = "Cube";
+    body["layout"]["docked"]["content"][0]["height"] = 50;
+    EXPECT_EQ(_frontend_server->SetObjectFromString("layout", body.dump()), ignores_case ? HTTP_400 : HTTP_200);
+
+    auto existing_layouts = _frontend_server->GetExistingObjects("layout");
+    EXPECT_EQ(existing_layouts["cube"], example_layout);
+    EXPECT_EQ(existing_layouts.contains("Cube"), !ignores_case);
 }
 
 TEST_F(RestApiTest, SetLayoutNotJson) {

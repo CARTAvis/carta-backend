@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
+* Fixed the catalog browser not listing a folder that has a symbolic link which can't be followed (B040).
+* Fixed the loading of a catalog list not stopping when it is cancelled while the files are still being counted (B062).
+* Fixed columns of numbers with `arraysize="1"` in a VOTable being shown as unsupported and empty (B041).
+* Fixed `.fits.gz` tables being listed as catalogs but not opening, without a reason (B069).
+* Fixed images named at start-up from the top-level folder and a subfolder all being looked for in the subfolder (B048).
+* Fixed one wrong file name at start-up dropping the images named before it, without a message (B050).
+* Fixed settings, layouts, snippets and workspaces failing to load and save with `--http_url_prefix /` (B072).
+* Fixed layouts, snippets and workspaces being overwritten or deleted on a Mac when a name differs from an existing one only in capital letters (B058).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
