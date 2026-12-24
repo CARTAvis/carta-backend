@@ -214,6 +214,7 @@ void SessionManager::OnMessage(WSType* ws, std::string_view sv_message, uWS::OpC
             std::string error = fmt::format("Handler not found for event type: {}", CARTA::EventType_Name(event_type));
             spdlog::error(error);
             session->SendLogEvent(error, {"event"}, CARTA::ErrorSeverity::ERROR);
+            return;
         }
 
         try {
