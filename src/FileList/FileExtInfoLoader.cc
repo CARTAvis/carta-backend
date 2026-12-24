@@ -861,6 +861,16 @@ void FileExtInfoLoader::AddComputedEntries(CARTA::FileInfoExtended& extended_inf
     AddCoordRanges(extended_info, image->coordinates(), image->shape());
 }
 
+static casacore::String GetAxisUnit(casacore::String unit) {
+    NormalizeUnit(unit);
+    // An image with a unit that casacore doesn't know fails to open, so try the part before the slash
+    if (unit.contains("/") && !casacore::UnitVal::check(unit)) {
+        unit = unit.before("/");
+        NormalizeUnit(unit);
+    }
+    return unit;
+}
+
 void FileExtInfoLoader::AddComputedEntriesFromHeaders(
     CARTA::FileInfoExtended& extended_info, const AxesInfo& axes, CompressedFits* compressed_fits) {
     // Convert display axis1 and axis2 header_entries into computed_entries;
@@ -948,17 +958,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         } else if (entry_name.find("CUNIT") == 0) {
             // coordinate units
             if (entry_name.find("CUNIT" + disp1_suffix) == 0) {
-                disp1_cunit = entry.value();
-                if (disp1_cunit.contains("/")) {
-                    disp1_cunit = disp1_ctype.before("/");
-                }
-                NormalizeUnit(disp1_cunit);
+                disp1_cunit = GetAxisUnit(entry.value());
             } else if (entry_name.find("CUNIT" + disp2_suffix) == 0) {
-                disp2_cunit = entry.value();
-                if (disp2_cunit.contains("/")) {
-                    disp2_cunit = disp2_cunit.before("/");
-                }
-                NormalizeUnit(disp2_cunit);
+                disp2_cunit = GetAxisUnit(entry.value());
             } else if (entry_name.find("CUNIT" + spectral_suffix) == 0) {
                 spectral_cunit = entry.value();
                 NormalizeUnit(spectral_cunit);

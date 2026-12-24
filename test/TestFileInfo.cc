@@ -365,6 +365,32 @@ TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMinor("arcsec"), 2.0);
 }
 
+TEST_F(FileExtInfoLoaderTest, AxisUnitWithSlash) {
+    auto path = TestRoot() / "data" / "generated" / "axis_unit_test.fits.gz";
+    auto pixel_increment = [&](const std::string& unit1, const std::string& unit2) {
+        WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                Card("CTYPE1", "'VRAD'"), Card("CDELT1", "500.0"), Card("CUNIT1", "'" + unit1 + "'"),
+                                Card("CTYPE2", "'VRAD'"), Card("CDELT2", "500.0"), Card("CUNIT2", "'" + unit2 + "'")},
+                              std::string(16, '\0')}});
+        FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path.string()));
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        std::string message;
+        EXPECT_TRUE(ext_info_loader.FillFitsFileInfoMap(extended_info_map, path.string(), message)) << message;
+        for (const auto& [hdu, extended_info] : extended_info_map) {
+            for (const auto& entry : extended_info.computed_entries()) {
+                if (entry.name() == "Pixel increment") {
+                    return entry.value();
+                }
+            }
+        }
+        return std::string();
+    };
+
+    EXPECT_EQ(pixel_increment("m/s", "km/s"), "500 m/s, 500 km/s");
+    // casacore doesn't know this unit, but the image still has to open
+    EXPECT_EQ(pixel_increment("m/bogus", "km/bogus"), "500 m, 500 km");
+}
+
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {
     // cfitsio would read <tmp>/a.fits(<tmp>/out/<name>) as "copy <tmp>/a.fits to <tmp>/out/<name>"
     auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-cfitsio-syntax-test";
