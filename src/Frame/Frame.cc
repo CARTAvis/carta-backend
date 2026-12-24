@@ -2055,6 +2055,10 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
             cloned_image.reset(sub_image.cloneII());
             image = cloned_image.get();
             _loader->CloseImageIfUpdated();
+        } else if (change_rest_freq) {
+            // A clone of a PagedImage shares its table, so changing the coordinates of either one changes the file
+            cloned_image.reset(image->imageType() == "PagedImage" ? new casacore::SubImage<float>(*image) : image->cloneII());
+            image = cloned_image.get();
         }
     } else if (image_shape.size() > 2 && image_shape.size() < 5) {
         try {

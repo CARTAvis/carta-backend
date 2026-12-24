@@ -4,6 +4,9 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/LinearCoordinate.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
+#include <casacore/images/Images/PagedImage.h>
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -424,6 +427,52 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     EXPECT_TRUE(save("x.fits"));
     EXPECT_TRUE(fs::exists(tmp / "x.fits"));
     fs::remove_all(tmp);
+}
+
+class SaveRestFrequencyTest : public ::testing::Test {
+public:
+    static constexpr double REST_FREQ = 1.42e9;
+    fs::path folder = TestRoot() / "data" / "generated" / "rest_frequency";
+
+    void SetUp() override {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+
+        casacore::LinearCoordinate offset(1);
+        offset.setWorldAxisNames(casacore::Vector<casacore::String>(1, "Offset"));
+        casacore::CoordinateSystem csys;
+        csys.addCoordinate(offset);
+        csys.addCoordinate(casacore::SpectralCoordinate(casacore::MFrequency::LSRK, 1.42e9, 1e5, 0, REST_FREQ));
+        casacore::PagedImage<float> image(casacore::IPosition(2, 10, 10), csys, (folder / "pv.image").string());
+        image.set(1);
+    }
+
+    void TearDown() override {
+        fs::remove_all(folder);
+    }
+
+    void Save(const std::string& source, const std::string& copy, CARTA::FileType type, CARTA::SaveFile save_file = {}) {
+        save_file.set_output_file_name(copy);
+        save_file.set_output_file_type(type);
+        CARTA::SaveFileAck ack;
+        Frame frame(0, FileLoader::GetLoader((folder / source).string()), "");
+        frame.SaveFile(folder.string(), save_file, ack, nullptr);
+        ASSERT_TRUE(ack.success()) << ack.message();
+    }
+
+    double RestFrequency(const std::string& name) {
+        auto loader = FileLoader::GetLoader((folder / name).string());
+        loader->OpenFile("0");
+        return loader->GetImage()->coordinates().spectralCoordinate().restFrequency();
+    }
+};
+
+TEST_F(SaveRestFrequencyTest, NewRestFrequencyIsOnlyInTheCopy) {
+    CARTA::SaveFile save_file;
+    save_file.set_rest_freq(1.3e9);
+    Save("pv.image", "copy.fits", CARTA::FileType::FITS, save_file);
+    EXPECT_DOUBLE_EQ(RestFrequency("copy.fits"), 1.3e9);
+    EXPECT_DOUBLE_EQ(RestFrequency("pv.image"), REST_FREQ);
 }
 
 TEST_F(SessionFileInfoTest, FitsFile) {
