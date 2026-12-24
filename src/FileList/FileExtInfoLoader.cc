@@ -292,7 +292,7 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
                 slash_pos = remainder.find('/', 0);
 
                 // set value before comment
-                value = remainder.substr(0, slash_pos - 1);
+                value = remainder.substr(0, slash_pos);
                 value.trim();
             }
 

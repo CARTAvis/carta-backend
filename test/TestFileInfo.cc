@@ -442,6 +442,29 @@ TEST_F(FileExtInfoLoaderTest, GzFitsEmptyCards) {
     }
 }
 
+TEST_F(FileExtInfoLoaderTest, FitsCommentDirectlyAfterValue) {
+    auto path = TestRoot() / "data" / "generated" / "comment_after_value_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                            Card("NSCANS", "1024/ number of scans"), Card("NOVALUE", "/ no value")},
+                          std::string(16, '\0')}});
+    FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path.string()));
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    ASSERT_TRUE(ext_info_loader.FillFileExtInfo(extended_info, path.string(), "0", message)) << message;
+
+    int num_found(0);
+    for (const auto& entry : extended_info.header_entries()) {
+        if (entry.name() == "NSCANS") {
+            CheckHeaderEntry(entry, "1024", CARTA::EntryType::INT, 1024, "number of scans");
+            ++num_found;
+        } else if (entry.name() == "NOVALUE") {
+            CheckHeaderEntry(entry, "", CARTA::EntryType::STRING, 0, "no value");
+            ++num_found;
+        }
+    }
+    EXPECT_EQ(num_found, 2);
+}
+
 TEST_F(FileExtInfoLoaderTest, DecompressedFitsIsPrivate) {
     auto path = TestRoot() / "data" / "generated" / "decompress_test.fits.gz";
     WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")},
