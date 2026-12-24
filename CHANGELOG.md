@@ -30,6 +30,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed backend crash when a FITS file has an image that can't be opened, such as an empty one, after one that can (B326).
 * Fixed backend crash when selecting a compressed FITS image with AIPS beam support on, if its history mentions a beam in an unknown form (B328).
 * Fixed high memory use or crash when selecting a `.fits.gz` image with an invalid length of the Stokes axis in its header.
+* Fixed numbers in FITS headers losing their last digit when a slash follows them directly (B046).
+* Fixed crash when loading a hypercube with an incomplete `.fits.gz` file (B333).
+* Fixed the backend freezing when a `.fits.gz` image that is damaged near its start is opened (B334).
+* Fixed the backend freezing when a `.fits.gz` cube is cut off inside its table of beams (B342).
+* Fixed high memory use, and the backend not answering meanwhile, when loading HDF5 cubes as a hypercube (B339).
+* Fixed a buffer overflow when a FITS file can't be opened (B249).
+* Fixed the wrong message for `.fits.gz` images with more than four axes (B290).
+* Fixed crash when opening or clicking a FITS image with more than about a million header lines (B361).
+* Fixed images with the unit `DEGREES` not opening, or being shown with the unit `degS` (B170).
+* Fixed the backend freezing or crashing when an HDF5 or CASA image with a very long pixel unit is selected (B360).
+* Fixed the frequency and velocity ranges of `.fits.gz` cubes in the file browser being one channel off (B281).
+* Fixed `.fits.gz` velocity cubes without a rest frequency giving an error in the file browser (B162).
+* Fixed the first line of the file information of `.fits.gz` images being labelled `Has Name` (B285).
+* Fixed the wrong size in the file information of `.fits.gz` images with a keyword such as `NAXIS2B` (B293).
+* Fixed the reference position in degrees being rounded in the file information (B152).
+* Fixed header texts of `.fits.gz` images being cut at an equals sign in the file browser (B153).
+* Fixed header comments being shown as values in the file browser for `.fits.gz` images (B286).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
