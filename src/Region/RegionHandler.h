@@ -143,13 +143,13 @@ private:
 
     // PV generator
     bool CalculatePvImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse, bool keep,
-        std::shared_ptr<Frame>& frame, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
+        std::shared_ptr<Frame>& frame, int stokes_index, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
         GeneratedImage& pv_image);
     // PV preview
     int GetPvPreviewFrameId(int preview_id);
     bool CalculatePvPreviewImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse,
-        std::shared_ptr<Frame>& frame, const CARTA::PvPreviewSettings& preview_settings, GeneratorProgressCallback progress_callback,
-        CARTA::PvResponse& pv_response, GeneratedImage& pv_image);
+        std::shared_ptr<Frame>& frame, int stokes_index, const CARTA::PvPreviewSettings& preview_settings,
+        GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response, GeneratedImage& pv_image);
     bool CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
         std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
         GeneratedImage& pv_image);

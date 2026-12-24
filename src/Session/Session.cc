@@ -1441,8 +1441,11 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
             int z_min(moment_request.spectral_range().min());
             int z_max(moment_request.spectral_range().max());
 
-            if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), frame->CurrentStokes(), stokes_region)) {
+            if (frame->GetImageRegion(file_id, AxisRange(z_min, z_max), moment_request.stokes(), stokes_region)) {
                 frame->CalculateMoments(file_id, progress_callback, stokes_region, moment_request, moment_response, collapse_results);
+            } else {
+                moment_response.set_message(
+                    fmt::format("Channels {}-{} or Stokes {} are invalid in image", z_min, z_max, moment_request.stokes()));
             }
         }
 
