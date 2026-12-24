@@ -9,6 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/TempImage.h>
+
 #include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
 #include "ImageFitting/ImageFitter.h"
@@ -235,6 +238,72 @@ TEST_F(ImageFittingTest, BackgroundUnfixedFitting) {
     SetInitialValues(gaussian_model);
     SetFixedParams(fixed_params);
     FitImage(path);
+}
+
+TEST_F(ImageFittingTest, FluxUsesBeamOfCurrentPlane) {
+    // The same source of 1 Jy/beam in every plane, in axis order x, y, Stokes, channel
+    const int size(48), num_stokes(4), num_channels(3);
+    const double fwhm(8), pixel_arcsec(60);
+    casacore::Array<float> pixels(casacore::IPosition(4, size, size, num_stokes, num_channels));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size % size) - 24);
+        pixel = exp(-4 * log(2) * (dx * dx + dy * dy) / (fwhm * fwhm));
+        ++i;
+    }
+
+    // Every beam of a table has a different width, in pixels
+    auto beam_width = [](int channel, int stokes) { return 3.0 + channel + 0.25 * stokes; };
+
+    auto check_flux = [&](int beam_channels, int beam_stokes) {
+        casacore::ImageBeamSet beam_set(beam_channels, beam_stokes);
+        for (int channel = 0; channel < beam_channels; ++channel) {
+            for (int stokes = 0; stokes < beam_stokes; ++stokes) {
+                casacore::Quantity width(beam_width(channel, stokes) * pixel_arcsec, "arcsec");
+                beam_set.setBeam(channel, stokes, casacore::GaussianBeam(width, width, casacore::Quantity(0, "deg")));
+            }
+        }
+        // Stokes Q is not at its usual index
+        auto coords = casacore::CoordinateUtil::defaultCoords4D();
+        const casacore::Vector<int> stokes_order(
+            std::vector<int>{casacore::Stokes::V, casacore::Stokes::U, casacore::Stokes::Q, casacore::Stokes::I});
+        coords.replaceCoordinate(casacore::StokesCoordinate(stokes_order), coords.findCoordinate(casacore::Coordinate::STOKES));
+        auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), coords);
+        casacore::ImageInfo info;
+        info.setBeams(beam_set);
+        image->setImageInfo(info);
+        image->setUnits("Jy/beam");
+        image->put(pixels);
+        Frame frame(0, FileLoader::GetLoader(image, "beam-table-test"), "0");
+
+        CARTA::FittingRequest request;
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(23, 23), 1, Message::DoublePoint(7, 7), 0);
+        for (bool fixed : {false, false, false, false, false, false, true}) {
+            request.add_fixed_params(fixed);
+        }
+
+        // Plinear is sqrt(2) times brighter here, and has the beam of Stokes Q
+        const std::vector<std::tuple<int, int, double>> planes{{1, 1, 1.0}, {3, 3, 1.0}, {CARTA::PolarizationType::Plinear, 2, sqrt(2)}};
+        for (auto [stokes, table_stokes, amp] : planes) {
+            for (int channel = 0; channel < num_channels; ++channel) {
+                SCOPED_TRACE(fmt::format("{}x{} beams, channel {}, Stokes {}", beam_channels, beam_stokes, channel, stokes));
+                std::string message;
+                frame.SetImageChannels(channel, stokes, message);
+                ASSERT_EQ(message, "");
+
+                CARTA::FittingResponse response;
+                GeneratedImage model_image, residual_image;
+                ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+                ASSERT_EQ(response.integrated_flux_values_size(), 1);
+                const double width = beam_width(beam_channels > 1 ? channel : 0, beam_stokes > 1 ? table_stokes : 0);
+                EXPECT_NEAR(response.integrated_flux_values(0), amp * fwhm * fwhm / (width * width), 0.01);
+            }
+        }
+    };
+
+    check_flux(num_channels, num_stokes);
+    check_flux(num_channels, 1);
+    check_flux(1, num_stokes);
 }
 
 TEST_F(ImageFittingTest, FittingWithFov) {

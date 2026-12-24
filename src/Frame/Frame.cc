@@ -1864,8 +1864,19 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
         if (GetBeams(beams)) {
             CARTA::Beam currentBeam = beams[0];
             if (beams.size() > 1) {
+                int beam_stokes = CurrentStokes();
+                auto coord_sys = CoordinateSystem();
+                if (Stokes::IsComputed(beam_stokes) && coord_sys->hasPolarizationCoordinate()) {
+                    // Same component as the beams of the image from PolarizationCalculator
+                    bool fractional = beam_stokes == CARTA::PolarizationType::PFtotal || beam_stokes == CARTA::PolarizationType::PFlinear;
+                    coord_sys->stokesCoordinate().toPixel(beam_stokes, fractional ? casacore::Stokes::I : casacore::Stokes::Q);
+                }
+                // A beam table with a single channel or Stokes applies to all of them
+                int beam_z = std::min(CurrentZ(), int(beams.back().channel()));
+                beam_stokes = std::min(beam_stokes, int(beams.back().stokes()));
+
                 for (auto beam : beams) {
-                    if (beam.channel() == CurrentZ() && beam.stokes() == CurrentStokes()) {
+                    if (beam.channel() == beam_z && beam.stokes() == beam_stokes) {
                         currentBeam = beam;
                         break;
                     }
