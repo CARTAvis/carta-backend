@@ -4,6 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
+#include <casacore/lattices/Lattices/PagedArray.h>
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -228,4 +230,41 @@ TEST_F(ImageExprTest, ReopenedExprReadsChangedFile) {
         EXPECT_FLOAT_EQ(session.FirstPixel(folder, "'expr_input.fits' + 10"), FitsDataReader(input_path).ReadPointXY(0, 0) + 10) << name;
     }
     fs::remove(input_path);
+}
+
+TEST_F(ImageExprTest, MiriadImageExprKeepsMask) {
+    auto image_path = MixedImages() / "M17_SWex_unit.miriad";
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    loader->OpenFile("");
+    casacore::Array<bool> mask = loader->GetImage()->getMask();
+    ASSERT_TRUE(casacore::anyEQ(mask, false));
+
+    auto expr_loader = carta::FileLoader::GetLoader("\"M17_SWex_unit.miriad\" * 2", MixedImages());
+    expr_loader->OpenFile("");
+    EXPECT_TRUE(casacore::allEQ(expr_loader->GetImage()->getMask(), mask));
+
+    auto saved_path = (MixedImages() / "test_miriad_expr.im").string();
+    fs::remove_all(saved_path);
+    std::string message;
+    ASSERT_TRUE(expr_loader->SaveFile(CARTA::FileType::CASA, saved_path, message));
+    auto saved_loader = carta::FileLoader::GetLoader(saved_path);
+    saved_loader->OpenFile("");
+    EXPECT_TRUE(casacore::allEQ(saved_loader->GetImage()->getMask(), mask));
+    fs::remove_all(saved_path);
+}
+
+TEST_F(ImageExprTest, MiriadImageExprKeepsMaskAfterArray) {
+    // casacore doesn't recognise the array as an image
+    auto array_path = (MixedImages() / "test_array").string();
+    fs::remove_all(array_path);
+    {
+        casacore::PagedArray<float> array(casacore::TiledShape(casacore::IPosition(1, 3)), array_path);
+        array.set(1);
+    }
+
+    auto loader = carta::FileLoader::GetLoader("mean(\"test_array\") * \"M17_SWex_unit.miriad\"", MixedImages());
+    loader->OpenFile("");
+    EXPECT_TRUE(casacore::anyEQ(loader->GetImage()->getMask(), false));
+    loader.reset();
+    fs::remove_all(array_path);
 }
