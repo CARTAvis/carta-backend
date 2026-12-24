@@ -2558,6 +2558,16 @@ bool Frame::DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverl
     stokes_flag["Q"] = (calculate_pi || calculate_pa) && GetStokesTypeIndex("Q", stokes_indices["Q"]);
     stokes_flag["U"] = (calculate_pi || calculate_pa) && GetStokesTypeIndex("U", stokes_indices["U"]);
 
+    if ((calculate_pi || calculate_pa) && !(stokes_flag["Q"] && stokes_flag["U"])) {
+        spdlog::error("Vector overlay needs both Stokes Q and U.");
+        return false;
+    }
+
+    if (((fractional && calculate_pi) || (use_threshold_I && (calculate_pi || calculate_pa))) && !stokes_flag["I"]) {
+        spdlog::error("Vector overlay with fractional intensity or a Stokes I threshold needs Stokes I.");
+        return false;
+    }
+
     // Get image tiles data
     for (int i = 0; i < tiles.size(); ++i) {
         auto& tile = tiles[i];

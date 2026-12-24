@@ -48,6 +48,7 @@ private:
     CARTA::HeaderEntry* AddNumericHeaderEntry(
         CARTA::FileInfoExtended& extended_info, const casacore::String& name, casacore::String& value);
     void FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderInfo& fhi, CARTA::FileInfoExtended& extended_info);
+    void SetLoaderStokesAxis(const CARTA::FileInfoExtended& extended_info);
 
     // Computed entries
     void AddDataTypeEntry(CARTA::FileInfoExtended& extended_info, casacore::DataType data_type, casacore::DataType equivalent_type);

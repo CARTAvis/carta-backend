@@ -84,6 +84,8 @@ FileLoader::FileLoader(const std::string& filename, const std::string& directory
       _is_history_beam(false),
       _num_dims(0),
       _has_pixel_mask(false),
+      _stokes_crval(0),
+      _stokes_crpix(0),
       _stokes_cdelt(0) {
     // Set initial modify time
     ImageUpdated();
@@ -204,6 +206,10 @@ std::shared_ptr<casacore::CoordinateSystem> FileLoader::GetCoordinateSystem(cons
 
 bool FileLoader::FindCoordinateAxes(std::string& message) {
     // Set image shape, axes and dimensions. Spectral axis may or may not be z axis.
+
+    // Forget the stokes types of another hdu
+    _stokes_indices.clear();
+    _stokes_types.clear();
 
     if (!HasData(FileInfo::Data::Image)) {
         message = "Image has no data.";
