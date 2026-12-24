@@ -95,6 +95,15 @@ protected:
     virtual bool ExportRegions(std::vector<std::string>& contents, std::string& error) = 0;
 
     /**
+     * @brief Write complete contents to region file, or report an error. An existing file is left alone if there isn't enough space.
+     * @param[in] filename Name of region file
+     * @param[in] contents Contents of region file
+     * @param[out] error Message describing error if writing fails
+     * @return Whether the complete file was written
+     */
+    static bool WriteFile(const std::string& filename, const std::string& contents, std::string& error);
+
+    /**
      * @brief Add file line for region in world coordinates or for matched image.
      * @param region_state Region definition parameters
      * @param region_style Region style parameters

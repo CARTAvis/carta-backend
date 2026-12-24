@@ -6,6 +6,9 @@
 
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+#include <sys/resource.h>
+
+#include <csignal>
 
 #include <carta-protobuf/enums.pb.h>
 
@@ -13,6 +16,7 @@
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
+#include "Region/RegionImportExport/CrtfImporter.h"
 #include "src/Frame/Frame.h"
 
 using namespace carta;
@@ -238,6 +242,37 @@ TEST_F(RegionImportExportTest, TestCrtfPixExportImport) {
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
 }
 
+TEST_F(RegionImportExportTest, IncompleteLineKeepsOtherRegions) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    struct Line {
+        CARTA::FileType file_type;
+        std::string text;
+        int num_regions; // with the circle after the line
+        bool has_error;
+    };
+    std::vector<Line> lines = {{CARTA::CRTF, " ", 1, false}, {CARTA::CRTF, "color=red", 1, true}, {CARTA::CRTF, "ann", 1, true},
+        {CARTA::CRTF, "ann symbol [5pix]", 1, true}, {CARTA::CRTF, "ann circle [[5pix, 5pix]]", 1, true},
+        {CARTA::CRTF, "ellipse [[5pix, 5pix], [2pix, 3pix]]", 1, true}, {CARTA::CRTF, "ann box [[1pix, 1pix], [3pix]]", 1, true},
+        {CARTA::CRTF, "rotbox [[5pix, 5pix], [2pix, 2pix]]", 1, true}, {CARTA::CRTF, "line [[1pix, 2pix], [3pix, 4pix], [5pix]]", 1, true},
+        {CARTA::CRTF, "ann line [[1pix, 2pix], [3pix]]", 1, true}, {CARTA::CRTF, "circle [[5pix, 5pix], 2pix] color=", 2, false},
+        {CARTA::DS9_REG, "circle", 1, true}, {CARTA::DS9_REG, "circle(5,5,2) # =", 2, false},
+        {CARTA::DS9_REG, "circle(5,5,2) # color=", 2, false}, {CARTA::DS9_REG, "circle(5,5,2) # color =", 2, false},
+        {CARTA::DS9_REG, "global color=", 1, false}, {CARTA::DS9_REG, "# text(5,5) textangle=", 2, false}};
+
+    for (auto& line : lines) {
+        bool is_crtf(line.file_type == CARTA::CRTF);
+        std::string contents =
+            (is_crtf ? "#CRTFv0\n" : "image\n") + line.text + (is_crtf ? "\ncircle [[5pix, 5pix], 2pix]" : "\ncircle(5,5,2)");
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, line.file_type, contents, false, import_ack);
+        EXPECT_EQ(import_ack.regions_size(), line.num_regions) << line.text;
+        EXPECT_EQ(!import_ack.message().empty(), line.has_error) << line.text << ": " << import_ack.message();
+    }
+}
+
 TEST_F(RegionImportExportTest, TestCrtfWorldExportImport) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";
@@ -362,8 +397,14 @@ TEST_F(RegionImportExportTest, TestDs9PixExportImport) {
     contents_string = ConcatContents(export_contents);
     CARTA::ImportRegionAck import_ack1;
     region_handler.ImportRegion(file_id, frame1, CARTA::DS9_REG, contents_string, file_is_filename, import_ack1);
-    // Check that all regions were imported
+    // Check that all regions were imported correctly and equal original regions
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
+    imported_regions = {import_ack1.regions().begin(), import_ack1.regions().end()};
+    for (auto imported_region : imported_regions) {
+        auto original_region_state = region_handler.GetRegion(imported_region.first - 2 * num_regions)->GetRegionState();
+        auto imported_region_state = GetRegionState(original_region_state.reference_file_id, imported_region.second);
+        EXPECT_TRUE(RegionsEqual(imported_region_state, original_region_state, CARTA::DS9_REG)) << "type " << original_region_state.type;
+    }
 }
 
 TEST_F(RegionImportExportTest, TestDs9WorldExportImport) {
@@ -430,6 +471,45 @@ TEST_F(RegionImportExportTest, TestDs9WorldExportImport) {
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
 }
 
+TEST_F(RegionImportExportTest, CrtfBoxIsGivenByAnyTwoOppositeCorners) {
+    // 1 arcsec pixels with the reference pixel (200, 200) at RA 0h, Dec 60 deg, where 1 arcsec of RA is half a pixel
+    casacore::Matrix<casacore::Double> xform(2, 2, 0.0);
+    xform.diagonal() = 1.0;
+    double pixel(casacore::C::arcsec);
+    casacore::DirectionCoordinate direction(casacore::MDirection::ICRS, casacore::Projection(casacore::Projection::TAN), 0.0,
+        60.0 * casacore::C::degree, -pixel, pixel, xform, 200.0, 200.0);
+    auto csys = std::make_shared<casacore::CoordinateSystem>();
+    csys->addCoordinate(direction);
+
+    struct Box {
+        std::string corners;
+        std::vector<float> points; // center x, center y, width, height
+    };
+    std::vector<Box> boxes = {{"[0.10deg, 59.99deg], [0.05deg, 60.01deg]", {65, 200, 90, 72}},
+        {"[0.02deg, 59.99deg], [359.98deg, 60.01deg]", {200, 200, 72, 72}},
+        {"[359.98deg, 60.01deg], [0.02deg, 59.99deg]", {200, 200, 72, 72}}, {"[100pix, 100pix], [120pix, 140pix]", {110, 120, 20, 40}},
+        {"[120pix, 100pix], [100pix, 140pix]", {110, 120, 20, 40}}};
+
+    for (auto& box : boxes) {
+        carta::CrtfImporter importer(csys, 0, "#CRTFv0\nbox [" + box.corners + "] coord=ICRS", false);
+        std::string error;
+        auto regions = importer.GetRegions(error);
+        ASSERT_EQ(regions.size(), 1) << box.corners << ": " << error;
+        auto& points = regions[0].state.control_points;
+        ASSERT_EQ(points.size(), 2) << box.corners;
+        std::vector<float> found = {points[0].x(), points[0].y(), points[1].x(), points[1].y()};
+        EXPECT_THAT(found, testing::Pointwise(testing::FloatNear(0.1), box.points)) << box.corners;
+    }
+
+    // Boxes with a corner outside the projection, or with corners 360 deg apart, are left out, but not silently
+    for (std::string corners : {"[0deg, 60deg], [180deg, -60deg]", "[0deg, 59.99deg], [360deg, 60.01deg]"}) {
+        carta::CrtfImporter importer(csys, 0, "#CRTFv0\nbox [" + corners + "] coord=ICRS", false);
+        std::string error;
+        EXPECT_TRUE(importer.GetRegions(error).empty()) << corners;
+        EXPECT_NE(error.find("box import failed"), std::string::npos) << corners << ": " << error;
+    }
+}
+
 TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
     std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
@@ -466,4 +546,76 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         region_handler.ImportRegion(file_id, frame, file_type, contents, false, import_ack);
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
+}
+
+TEST_F(RegionImportExportTest, Ds9BoxWithSexagesimalPosition) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+
+    // The image has RA 0, Dec 30 at pixel (5, 5), and 10 arcsec pixels
+    std::string contents = "icrs\nbox(00:00:00.0,+30:00:00.0,40\",20\",30)\n";
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 1);
+
+    auto region_info = import_ack.regions().begin()->second;
+    auto imported = GetRegionState(0, region_info);
+    EXPECT_NEAR(imported.control_points[0].x(), 5.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[0].y(), 5.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[1].x(), 4.0, 1e-3);
+    EXPECT_NEAR(imported.control_points[1].y(), 2.0, 1e-3);
+    EXPECT_FLOAT_EQ(imported.rotation, 30.0);
+}
+
+TEST_F(RegionImportExportTest, IncompleteExportIsAnError) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, 0, region_id, CARTA::POINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+    std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, GetRegionStyle(CARTA::POINT)}};
+
+    auto folder = fs::temp_directory_path() / fmt::format("carta-region-export-{}", getpid());
+    fs::create_directory(folder);
+    std::string old_file = folder / "old", new_file = folder / "new";
+    std::ofstream(old_file) << "old regions";
+    fs::permissions(old_file, fs::perms(0640));
+    auto read = [](const std::string& path) {
+        std::ifstream file(path);
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    };
+
+    for (auto file_type : {CARTA::CRTF, CARTA::DS9_REG}) {
+        auto success = [&](std::string filename) {
+            CARTA::ExportRegionAck export_ack;
+            region_handler.ExportRegion(0, frame, file_type, CARTA::PIXEL, region_style_map, filename, true, export_ack);
+            EXPECT_EQ(export_ack.message().empty(), export_ack.success());
+            return export_ack.success();
+        };
+
+        // A file size limit stands in for a full disk
+        rlimit old_limit;
+        getrlimit(RLIMIT_FSIZE, &old_limit);
+        rlimit small_limit = {16, old_limit.rlim_max};
+        auto old_handler = std::signal(SIGXFSZ, SIG_IGN);
+        setrlimit(RLIMIT_FSIZE, &small_limit);
+        bool old_exported = success(old_file), new_exported = success(new_file);
+        setrlimit(RLIMIT_FSIZE, &old_limit);
+        std::signal(SIGXFSZ, old_handler);
+
+        EXPECT_FALSE(old_exported);
+        EXPECT_FALSE(new_exported);
+        EXPECT_EQ(read(old_file), "old regions");
+        EXPECT_EQ(std::distance(fs::directory_iterator(folder), {}), 1); // no partial or temporary files
+    }
+
+    // A complete export replaces the contents, but keeps the permissions, also in a read-only folder
+    fs::permissions(folder, fs::perms(0500));
+    CARTA::ExportRegionAck export_ack;
+    region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, old_file, true, export_ack);
+    fs::permissions(folder, fs::perms(0700));
+    EXPECT_TRUE(export_ack.success());
+    EXPECT_EQ(read(old_file).rfind("#CRTF", 0), 0);
+    EXPECT_EQ(fs::status(old_file).permissions(), fs::perms(0640));
+    fs::remove_all(folder);
 }

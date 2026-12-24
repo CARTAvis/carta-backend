@@ -190,14 +190,11 @@ bool CrtfExporter::ExportRegions(const std::string& filename, std::string& error
         return false;
     }
 
-    // Print header and regions to output filestream
-    std::ofstream export_file(filename);
-    export_file << GetFileHeader();
+    std::string contents = GetFileHeader();
     for (auto& region : _file_lines) {
-        export_file << region << "\n";
+        contents += region + "\n";
     }
-    export_file.close();
-    return true;
+    return WriteFile(filename, contents, error);
 }
 
 bool CrtfExporter::ExportRegions(std::vector<std::string>& contents, std::string& error) {

@@ -47,10 +47,19 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
         std::unordered_map<std::string, std::string> properties;
         ParseRegionParameters(line, parameters, properties);
 
+        // Skip line without region name, which follows "ann" for annotation regions
+        size_t name_index = (!parameters.empty() && parameters[0] == "ann") ? 1 : 0;
+        if (parameters.size() <= name_index) {
+            if (line.find_first_not_of(' ') != std::string::npos) {
+                _errors.append("No region defined in line: " + line + "\n");
+            }
+            continue;
+        }
+
         // Coordinate frame for world coordinates conversion
         RegionState region_state;
         CARTA::RegionStyle region_style;
-        auto region = parameters[0] == "ann" ? parameters[1] : parameters[0];
+        auto region = parameters[name_index];
         auto coord_frame = GetRegionDirectionFrame(properties);
 
         if (region == "symbol") {
@@ -157,7 +166,7 @@ RegionState CrtfImporter::ImportAnnSymbolText(std::vector<std::string>& paramete
     // (ann) symbol x y
     // text x y
     // optional symbol shape or text string
-    if (parameters.size() >= 3) {
+    if (parameters.size() >= param_index + 2) {
         // Convert string to Quantities
         casacore::Quantity x, y;
         try {
@@ -216,8 +225,10 @@ RegionState CrtfImporter::ImportAnnBox(std::vector<std::string>& parameters, std
     // box blcx blcy trcx trcy
     // centerbox cx cy width height
     // rotbox cx cy width height angle
-    // textbox cx cy width height angle
-    if (parameters.size() >= 5) {
+    // textbox cx cy width height [angle]
+    size_t name_index = parameters[0] == "ann" ? 1 : 0;
+    size_t num_values = parameters[name_index] == "rotbox" ? 5 : 4;
+    if (parameters.size() > name_index + num_values) {
         CARTA::RegionType type;
         auto first_param = parameters[0];
         if (first_param == "ann") {
@@ -232,6 +243,7 @@ RegionState CrtfImporter::ImportAnnBox(std::vector<std::string>& parameters, std
         std::vector<CARTA::Point> control_points;
         float rotation(0.0);
         if (!GetBoxControlPoints(parameters, coord_frame, control_points, rotation)) {
+            _errors.append(parameters[name_index] + " import failed.\n");
             return region_state;
         }
 
@@ -252,7 +264,8 @@ RegionState CrtfImporter::ImportAnnEllipse(std::vector<std::string>& parameters,
 
     // ellipse cx cy bmaj bmin angle
     // circle cx cy r
-    if (parameters.size() >= 4) {
+    size_t num_values = region == "ellipse" ? 5 : 3;
+    if (parameters.size() >= param_index + num_values) {
         casacore::Quantity cx, cy, p3, p4, p5;
         float rotation(0.0);
         try {
@@ -325,18 +338,10 @@ RegionState CrtfImporter::ImportAnnPoly(std::vector<std::string>& parameters, st
     // (ann) line x1 y1 x2 y2
     // vector x1 y1 x2 y2
     // ruler x1 y1 x2 y2
-    if (parameters.size() >= 5) {
-        // Check: poly at least 3 points, line etc two points
-        if (region.find("poly") == 0) {
-            if (parameters.size() < 7) {
-                _errors.append(region + " syntax invalid.\n");
-                return region_state;
-            }
-        } else if (parameters.size() < 5) {
-            _errors.append(region + " syntax invalid.\n");
-            return region_state;
-        }
-
+    // Check: x,y pairs, poly at least 3 points, line etc two points
+    size_t num_values = parameters.size() - param_index;
+    size_t min_values = region.find("poly") == 0 ? 6 : 4;
+    if (num_values >= min_values && num_values % 2 == 0) {
         try {
             std::vector<CARTA::Point> control_points;
 
@@ -517,7 +522,7 @@ bool CrtfImporter::GetBoxControlPoints(
         casacore::readQuantity(p3, parameters[param_index++]);
         casacore::readQuantity(p4, parameters[param_index++]);
 
-        if ((region == "rotbox") || (region == "textbox" && parameters.size() > 5)) {
+        if ((region == "rotbox") || (region == "textbox" && param_index < parameters.size())) {
             casacore::Quantity angle;
             casacore::readQuantity(angle, parameters[param_index++]);
             rotation = angle.get("deg").getValue();
@@ -567,17 +572,23 @@ bool CrtfImporter::GetCenterBoxPoints(const std::string& region, casacore::Quant
 
 bool CrtfImporter::GetRectBoxPoints(casacore::Quantity& blcx, casacore::Quantity& blcy, casacore::Quantity& trcx, casacore::Quantity& trcy,
     std::string& coord_frame, std::vector<CARTA::Point>& control_points) {
-    bool converted(false);
-    try {
-        // Quantity math will fail if non-compatible units
-        casacore::Quantity cx = (blcx + trcx) / 2.0;
-        casacore::Quantity cy = (blcy + trcy) / 2.0;
-        casacore::Quantity width = (trcx - blcx);
-        casacore::Quantity height = (trcy - blcy);
-        converted = GetCenterBoxPoints("box", cx, cy, width, height, coord_frame, control_points);
-    } catch (const casacore::AipsError& err) {
-        spdlog::error("box import Quantity error: {}", err.getMesg());
+    // Convert all four corners as CASA does: RA is cyclic and its scale depends on Dec, so blc and trc alone do not give the size
+    std::vector<std::vector<casacore::Quantity>> corners = {{blcx, blcy}, {trcx, blcy}, {trcx, trcy}, {blcx, trcy}};
+    double x[4], y[4];
+    for (int i = 0; i < 4; ++i) {
+        casacore::Vector<casacore::Double> pixel_coords;
+        if (!ConvertPointToPixels(_coord_sys, coord_frame, corners[i], pixel_coords)) {
+            spdlog::error("box import conversion to pixels failed");
+            return false;
+        }
+        x[i] = pixel_coords(0);
+        y[i] = pixel_coords(1);
     }
 
-    return converted;
+    // Width and height are the distances between the midpoints of opposite sides
+    double width = std::hypot(x[1] + x[2] - x[0] - x[3], y[1] + y[2] - y[0] - y[3]) / 2.0;
+    double height = std::hypot(x[2] + x[3] - x[0] - x[1], y[2] + y[3] - y[0] - y[1]) / 2.0;
+    control_points.push_back(Message::Point((x[0] + x[1] + x[2] + x[3]) / 4.0, (y[0] + y[1] + y[2] + y[3]) / 4.0));
+    control_points.push_back(Message::Point(width, height));
+    return std::min(width, height) > 1e-6; // corners 360 deg apart give no size, apart from rounding
 }
