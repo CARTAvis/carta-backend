@@ -865,10 +865,8 @@ void HttpServer::HandleScriptingAction(Res* res, Req* req) {
             return;
         }
 
-        res->onAborted([this, session_id, res]() {
-            OnScriptingAbort(session_id, _scripting_request_id);
-            res->writeStatus(HTTP_500)->end();
-        });
+        res->onAborted(
+            [this, session_id, scripting_request_id = _scripting_request_id]() { OnScriptingAbort(session_id, scripting_request_id); });
     });
 }
 
