@@ -47,9 +47,17 @@ std::vector<int> RegionStatistics::GetConfigFileIds(int file_id) {
     return file_ids;
 }
 
-std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source) {
+std::shared_ptr<StatsCache> RegionStatistics::GetCacheEntry(int file_id, const StokesSource& stokes_source, int region_version) {
     CacheId cache_id(file_id, _region_id, stokes_source.stokes, stokes_source.z_range.from);
     std::lock_guard<std::mutex> cache_lock(_cache_mutex);
+    // UpdateRegion makes the new geometry visible before RegionHandler clears the analysis caches.
+    if (region_version < _cache_version) {
+        return std::make_shared<StatsCache>(); // a delayed reader must not replace the newer cache
+    }
+    if (region_version != _cache_version) {
+        _cache.clear();
+        _cache_version = region_version;
+    }
     auto& cache_entry = _cache[cache_id];
     if (!cache_entry) {
         cache_entry = std::make_shared<StatsCache>();
@@ -69,6 +77,9 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     std::vector<CARTA::StatsType> required_stats;
     for (int i = 0; i < config.stats_types_size(); ++i) {
         required_stats.push_back(config.stats_types(i));
+    }
+    if (required_stats.empty()) {
+        return true;
     }
 
     // Get the cached stats; an entry may have only some of the required ones
@@ -133,6 +144,10 @@ bool RegionStatistics::GetRegionStatsData(int file_id, std::shared_ptr<Frame> fr
     }
 
     return false;
+}
+
+std::mutex& RegionStatistics::GetSendMutex() {
+    return _send_mutex;
 }
 
 void RegionStatistics::ClearCache() {

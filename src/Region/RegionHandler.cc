@@ -2122,8 +2122,10 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
                 AxisRange z_range(z);
                 StokesSource stokes_source(stokes_index, z_range);
 
+                int region_version = region->GetRegionVersion();
+
                 // Get cache entry before the region, so results for an old region are not cached for a changed region
-                auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source);
+                auto cache = region_statistics->GetCacheEntry(stats_file_id, stokes_source, region_version);
                 if (!frame->IsConnected() || !region->IsConnected()) {
                     success = true; // cancelled between two configurations, as below
                     break;
@@ -2139,7 +2141,13 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
 
                 if (region_statistics->GetRegionStatsData(
                         stats_file_id, frame, stats_config, stokes_region, cache, stats_data_message, is_cancelled)) {
-                    cb(stats_data_message);
+                    // Send only if the region is unchanged. Check and send under one lock: a thread with a result for the old
+                    // state either sends it before the new result, or finds the state changed and drops it. Dropping is not a
+                    // failure: the change starts a new request.
+                    std::lock_guard<std::mutex> send_guard(region_statistics->GetSendMutex());
+                    if (region->IsConnected() && (region->GetRegionVersion() == region_version)) {
+                        cb(stats_data_message);
+                    }
                     success = true;
                 } else if (!frame->IsConnected() || !region->IsConnected()) {
                     success = true; // cancelled: there is nothing to send, but it did not fail

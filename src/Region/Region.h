@@ -34,6 +34,7 @@ public:
     };
 
     inline bool RegionChanged() {
+        std::lock_guard<std::mutex> guard(_region_state_mutex);
         return _region_changed;
     }
 
@@ -45,6 +46,11 @@ public:
         std::lock_guard<std::mutex> guard(_region_state_mutex);
         RegionState region_state = _region_state;
         return region_state;
+    }
+
+    int GetRegionVersion() {
+        std::lock_guard<std::mutex> guard(_lcregion_mutex);
+        return _lcregion_version;
     }
 
     inline bool IsPoint() {

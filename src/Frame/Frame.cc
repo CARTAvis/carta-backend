@@ -1023,6 +1023,7 @@ bool Frame::SetStatsRequirements(int region_id, const std::vector<CARTA::SetStat
         return false;
     }
 
+    std::lock_guard<std::mutex> guard(_image_stats_mutex);
     _image_required_stats = configs;
     return true;
 }
@@ -1032,13 +1033,17 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         return false;
     }
 
-    if (_image_required_stats.empty()) {
+    // Callbacks can replace requirements. Finish this request with a consistent snapshot.
+    std::unique_lock<std::mutex> stats_lock(_image_stats_mutex);
+    auto configs = _image_required_stats;
+    stats_lock.unlock();
+    if (configs.empty()) {
         return false; // not requested
     }
 
     int z(CurrentZ()); // Use current channel
 
-    for (auto stats_config : _image_required_stats) {
+    for (const auto& stats_config : configs) {
         // Get stokes index
         int stokes;
         if (!GetStokesTypeIndex(stats_config.coordinate(), stokes)) {
@@ -1052,6 +1057,9 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
         std::vector<CARTA::StatsType> required_stats;
         for (int i = 0; i < stats_config.stats_types_size(); ++i) {
             required_stats.push_back(stats_config.stats_types(i));
+        }
+        if (required_stats.empty()) {
+            continue;
         }
 
         auto has_required_stats = [&required_stats](const std::map<CARTA::StatsType, double>& stats_map) {
@@ -1067,28 +1075,27 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             continue;
         }
 
-        // Use cached stats
-        ChannelKey cache_key(stokes, z);
-        auto cached = _image_stats.find(cache_key);
-        if (cached != _image_stats.end() && has_required_stats(cached->second)) {
-            FillStatistics(stats_data, required_stats, cached->second);
-            stats_data_callback(stats_data);
-            continue;
-        }
-
         // Start from the cached and loader statistics, and calculate only the missing ones.
+        ChannelKey cache_key(stokes, z);
         std::map<CARTA::StatsType, double> stats_map;
-        if (cached != _image_stats.end()) {
+        stats_lock.lock();
+        if (auto cached = _image_stats.find(cache_key); cached != _image_stats.end()) {
             stats_map = cached->second;
         }
+        stats_lock.unlock();
         if (image_stats.full) {
             for (const auto& [type, value] : image_stats.basic_stats) {
                 stats_map.try_emplace(type, value);
             }
         }
+        if (has_required_stats(stats_map)) {
+            FillStatistics(stats_data, required_stats, stats_map);
+            stats_data_callback(stats_data);
+            continue;
+        }
 
         Timer t;
-        // Calculate stats map using slicer
+        // Calculate missing stats map using slicer
         StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
         bool per_z(false);
         std::map<CARTA::StatsType, std::vector<double>> stats_vector_map;
@@ -1097,16 +1104,18 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             [&stats_map](CARTA::StatsType type) { return !stats_map.count(type); });
         if (GetSlicerStats(stokes_slicer, missing_stats, per_z, stats_vector_map)) {
             // convert vector to single value in map
-            for (auto& value : stats_vector_map) {
-                stats_map[value.first] = value.second[0];
+            for (const auto& [type, statistic] : stats_vector_map) {
+                stats_map[type] = statistic[0];
             }
+
+            // cache results, only after a successful calculation; merge with any added while the slicer ran
+            stats_lock.lock();
+            _image_stats[cache_key].insert(stats_map.begin(), stats_map.end());
+            stats_lock.unlock();
 
             // complete message
             FillStatistics(stats_data, required_stats, stats_map);
             stats_data_callback(stats_data);
-
-            // cache results, only after a successful calculation
-            _image_stats[cache_key] = std::move(stats_map);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
         }

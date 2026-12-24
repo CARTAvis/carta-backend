@@ -28,17 +28,15 @@ bool Region::UpdateRegion(const RegionState& new_state) {
     bool valid = CheckPoints(new_state.control_points, new_state.type);
 
     if (valid) {
-        // discern changes
-        auto state = GetRegionState();
-        _region_changed = (state.RegionChanged(new_state));
-
         // Set new region state and reset the caches at once, so no thread gets the new state and then an old LCRegion
         std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
+        _region_changed = (_region_state != new_state);
         _region_state = new_state;
         if (_region_changed) {
             ResetRegionCache();
         }
     } else { // keep existing state
+        std::lock_guard<std::mutex> guard(_region_state_mutex);
         _region_changed = false;
     }
 
