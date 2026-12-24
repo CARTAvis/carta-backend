@@ -997,7 +997,7 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
                 // Apply preview LCRegion to source image to get SubImage
                 StokesSource stokes_source(stokes_index, spectral_range);
                 auto lc_region = preview_region->GetLCRegion(
-                    preview_frame_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+                    file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
 
                 if (!lc_region) {
                     pv_response.set_message("Failed to set preview region for preview cube.");

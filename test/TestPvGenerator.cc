@@ -636,3 +636,40 @@ TEST_F(PvGeneratorTest, PvPreview) {
     EXPECT_TRUE(preview_data.has_histogram_bounds());
     EXPECT_TRUE(preview_data.has_histogram());
 }
+
+TEST_F(PvGeneratorTest, PvPreviewRegionSwitchedToMatchedImage) {
+    // Same field, but the second image has a stokes axis
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (auto name : {"noise_3d.fits", "noise_4d.fits"}) {
+        frames.push_back(std::make_shared<Frame>(0, FileLoader::GetLoader(FitsImages() / name), "0"));
+    }
+
+    // Preview each image in turn with the same preview ID, and return the last response
+    auto get_preview = [&](const std::vector<int>& file_ids) {
+        carta::RegionHandler region_handler;
+        int cut_id(-1), box_id(-1);
+        auto csys = frames[0]->CoordinateSystem();
+        std::vector<float> endpoints = {3.0, 5.0, 7.0, 5.0};
+        SetPvCut(region_handler, 0, cut_id, endpoints, csys);
+        RegionState box_state(0, CARTA::RegionType::RECTANGLE, {Message::Point(5.0, 5.0), Message::Point(6.0, 4.0)}, 0.0);
+        region_handler.SetRegion(box_id, box_state, csys);
+
+        CARTA::PvResponse pv_response;
+        for (auto file_id : file_ids) {
+            auto pv_request = PvGeneratorTest::PvRequest(file_id, cut_id, 1, 0, 4);
+            auto preview_settings = pv_request.mutable_preview_settings();
+            preview_settings->set_preview_id(1);
+            preview_settings->set_region_id(box_id);
+            preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+            carta::GeneratedImage pv_image;
+            region_handler.CalculatePvImage(pv_request, frames[file_id], [](float) {}, pv_response, pv_image);
+            EXPECT_TRUE(pv_response.success()) << pv_response.message();
+        }
+        return pv_response;
+    };
+
+    auto expected = get_preview({1});
+    auto switched = get_preview({0, 1});
+    EXPECT_FALSE(expected.preview_data().image_data().empty());
+    EXPECT_EQ(switched.preview_data().image_data(), expected.preview_data().image_data());
+}
