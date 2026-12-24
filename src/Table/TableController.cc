@@ -206,7 +206,7 @@ void TableController::OnFileListRequest(
     if (directory.find("./") == 0) {
         directory.replace(0, 2, ""); // remove leading "./"
     }
-    file_list_response.set_directory(file_list_request.directory());
+    file_list_response.set_directory(ResolveStartingFolder(file_list_request.directory()));
 
     auto parent_path = fs::relative(file_path.parent_path(), root_path);
     file_list_response.set_parent(parent_path.string());
@@ -401,26 +401,36 @@ bool TableController::FilterParamsChanged(const std::vector<CARTA::FilterConfig>
 
     return false;
 }
+
+std::string TableController::ResolveStartingFolder(const std::string& directory) const {
+    const std::string base("$BASE");
+    if (directory != base && directory.rfind(base + "/", 0) != 0) {
+        return directory;
+    }
+
+    // Replace $BASE macro with the starting folder, relative to the top level folder
+    auto starting_folder = fs::path(_starting_folder).lexically_relative(_top_level_folder).string();
+    auto resolved = fs::path(starting_folder + directory.substr(base.size())).lexically_normal().string();
+    return resolved == "." ? "" : resolved;
+}
+
 fs::path TableController::GetPath(std::string directory, std::string name) {
     fs::path file_path(_top_level_folder);
-    if (directory == "$BASE") {
-        // Replace $BASE macro with the starting folder
-        file_path /= _starting_folder;
-    } else {
-        // Strip meaningless directory paths
-        if (directory == "." || directory == "./") {
-            directory = "";
-        }
+    directory = ResolveStartingFolder(directory);
 
-        // Remove leading /
-        auto start_index = directory.find_first_not_of('/');
-        if (start_index != 0 && start_index != std::string::npos) {
-            directory = directory.substr(start_index);
-        }
+    // Strip meaningless directory paths
+    if (directory == "." || directory == "./") {
+        directory = "";
+    }
 
-        if (!directory.empty()) {
-            file_path /= directory;
-        }
+    // Remove leading /
+    auto start_index = directory.find_first_not_of('/');
+    if (start_index != 0 && start_index != std::string::npos) {
+        directory = directory.substr(start_index);
+    }
+
+    if (!directory.empty()) {
+        file_path /= directory;
     }
 
     if (!name.empty()) {
