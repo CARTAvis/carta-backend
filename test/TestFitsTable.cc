@@ -540,3 +540,76 @@ TEST_F(FitsTableTest, AsciiTableIsRefused) {
         EXPECT_NE(table.ParseError().find("ASCII"), std::string::npos);
     }
 }
+
+TEST_F(FitsTableTest, ScaledColumnsShowPhysicalValues) {
+    struct ScaledColumn {
+        const char* name;
+        const char* format;
+        double scale;
+        double zero;
+    };
+    // The last column is wider in memory than in the file, and must not count as outside the row
+    std::vector<ScaledColumn> columns = {{"int8", "1B", 1, -128}, {"uint16", "1I", 1, 32768}, {"uint32", "1J", 1, 2147483648.0},
+        {"uint64", "1K", 1, 9223372036854775808.0}, {"shifted", "1K", 1, 100}, {"byte", "1B", 2, 0}, {"int", "1J", 0.5, 5},
+        {"float", "1E", 2, 1}, {"double", "1D", 2, 1}, {"logical", "1L", 2, 1}, {"null", "1J", 0.5, 5}, {"unscaled", "1J", 1, 0},
+        {"uint16_null", "1I", 1, 32768}, {"short", "1I", 0.5, 5}};
+    std::vector<int> stored = {0, 1, 3};
+
+    auto path = TestRoot() / "data" / "generated" / "table_scaled.fits";
+    std::vector<char*> names;
+    std::vector<char*> formats;
+    for (auto& column : columns) {
+        names.push_back(const_cast<char*>(column.name));
+        formats.push_back(const_cast<char*>(column.format));
+    }
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, stored.size(), columns.size(), names.data(), formats.data(), nullptr, "TABLE", &status);
+    for (int i = 0; i < columns.size(); i++) {
+        if (columns[i].name == std::string("logical")) {
+            char logical[] = {0, 1, 1};
+            fits_write_col(fptr, TLOGICAL, i + 1, 1, 1, stored.size(), logical, &status);
+        } else {
+            fits_write_col(fptr, TINT, i + 1, 1, 1, stored.size(), stored.data(), &status);
+        }
+    }
+    // Set the scales last, so that the integers above are stored as they are
+    for (int i = 0; i < columns.size(); i++) {
+        fits_write_key_fixdbl(fptr, fmt::format("TSCAL{}", i + 1).c_str(), columns[i].scale, 1, nullptr, &status);
+        fits_write_key_fixdbl(fptr, fmt::format("TZERO{}", i + 1).c_str(), columns[i].zero, 0, nullptr, &status);
+    }
+    int null_value(3);
+    fits_write_key(fptr, TINT, "TNULL11", &null_value, nullptr, &status);
+    fits_write_key(fptr, TINT, "TNULL13", &null_value, nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto expect_values = [&](const std::string& name, auto expected) {
+        SCOPED_TRACE(name);
+        auto column = DataColumn<typename decltype(expected)::value_type>::TryCast(table[name]);
+        ASSERT_NE(column, nullptr);
+        EXPECT_EQ(column->entries, expected);
+    };
+    expect_values("int8", std::vector<int8_t>{-128, -127, -125});
+    expect_values("uint16", std::vector<uint16_t>{32768, 32769, 32771});
+    expect_values("uint32", std::vector<uint32_t>{2147483648, 2147483649, 2147483651});
+    expect_values("uint64", std::vector<uint64_t>{9223372036854775808ULL, 9223372036854775809ULL, 9223372036854775811ULL});
+    expect_values("shifted", std::vector<double>{100, 101, 103});
+    expect_values("byte", std::vector<double>{0, 2, 6});
+    expect_values("int", std::vector<double>{5, 5.5, 6.5});
+    expect_values("float", std::vector<double>{1, 3, 7});
+    expect_values("double", std::vector<double>{1, 3, 7});
+    expect_values("logical", std::vector<uint8_t>{0, 1, 1});
+    expect_values("unscaled", std::vector<int32_t>{0, 1, 3});
+    expect_values("short", std::vector<double>{5, 5.5, 6.5});
+
+    for (auto [name, value] : {std::pair("null", 5.5), std::pair("uint16_null", 32769.0)}) {
+        auto null_column = DataColumn<double>::TryCast(table[name]);
+        ASSERT_NE(null_column, nullptr);
+        EXPECT_EQ(null_column->entries[1], value);
+        EXPECT_TRUE(std::isnan(null_column->entries[2]));
+    }
+}
