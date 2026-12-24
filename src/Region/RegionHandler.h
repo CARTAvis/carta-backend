@@ -171,6 +171,7 @@ private:
 
     // Spectral profile requirements, cache, and list of supported stats
     std::unordered_map<ConfigId, RegionSpectralConfig> _spectral_req;
+    size_t _spectral_task_id = 0; // protected by _spectral_mutex
     std::unordered_map<CacheId, std::shared_ptr<SpectralCache>> _spectral_cache;
     std::mutex _spectral_mutex;       // protects _spectral_req
     std::mutex _spectral_cache_mutex; // protects _spectral_cache map only; entries have their own mutex
