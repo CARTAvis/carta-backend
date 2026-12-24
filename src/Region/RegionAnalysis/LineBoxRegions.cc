@@ -110,12 +110,12 @@ bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, 
         // Overlap regions if not vertical or horizontal line
         float height = (fmod(rotation, 90.0) == 0.0 ? 1.0 : 3.0);
 
-        // Set box regions from centers, line width, height
+        // Set box regions from centers, height along line, width across line
         for (size_t iregion = 0; iregion < num_regions; ++iregion) {
             // Set temporary region state
             std::vector<CARTA::Point> control_points;
             control_points.push_back(Message::Point(box_centers[iregion]));
-            control_points.push_back(Message::Point(line_width, height));
+            control_points.push_back(Message::Point(height, line_width));
             RegionState box_region_state(line_region_state.reference_file_id, CARTA::RegionType::RECTANGLE, control_points, rotation);
             region_states.push_back(box_region_state);
         }
@@ -168,10 +168,10 @@ bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, 
             float height = (fmod(rotation, 90.0) == 0.0 ? 1.0 : 3.0);
 
             for (int iregion = 0; iregion < num_regions; ++iregion) {
-                // Set box region
+                // Set box region, height along line, width across line
                 std::vector<CARTA::Point> control_points;
                 control_points.push_back(Message::Point(box_centers[iregion]));
-                control_points.push_back(Message::Point(line_width, height));
+                control_points.push_back(Message::Point(height, line_width));
                 RegionState box_region_state(line_region_state.reference_file_id, CARTA::RegionType::RECTANGLE, control_points, rotation);
                 region_states.push_back(box_region_state);
             }

@@ -592,6 +592,43 @@ TEST_F(PvGeneratorTest, FitsPvPolyLine) {
     EXPECT_EQ(pv_image2.image.get(), nullptr);
 }
 
+TEST_F(PvGeneratorTest, PreviewWidthIsInSourcePixels) {
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10 image
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    std::vector<float> endpoints = {8.0, 4.0, 0.0, 4.0}; // from [4, 2] to [0, 2] in the rebinned image
+    SetPvCut(region_handler, 0, region_id, endpoints, frame->CoordinateSystem());
+
+    // The nearest odd width in an image rebinned by 2 is 1 pixel
+    auto pv_request = PvGeneratorTest::PvRequest(0, region_id, 3);
+    auto preview_settings = pv_request.mutable_preview_settings();
+    preview_settings->set_preview_id(0);
+    preview_settings->set_region_id(IMAGE_REGION_ID);
+    preview_settings->set_rebin_xy(2);
+    preview_settings->set_rebin_z(1);
+    preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+
+    auto progress_callback = [&](float progress) {};
+    CARTA::PvResponse pv_response;
+    carta::GeneratedImage pv_image;
+    ASSERT_TRUE(region_handler.CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image));
+    auto& bytes = pv_response.preview_data().image_data();
+    std::vector<float> values(bytes.size() / sizeof(float));
+    memcpy(values.data(), bytes.data(), bytes.size());
+
+    values.resize(5); // first channel
+
+    // Means of 2 x 2 pixels in y = 4 and 5
+    FitsDataReader reader(image_path);
+    auto rows = reader.ReadRegion({0, 4, 0}, {10, 6, 1});
+    std::vector<float> expected;
+    for (size_t i = 0; i < 10; i += 2) {
+        expected.push_back((rows[i] + rows[i + 1] + rows[i + 10] + rows[i + 11]) / 4.0f);
+    }
+    CmpVectors<float>(values, expected, 1e-5);
+}
+
 TEST_F(PvGeneratorTest, PvPreview) {
     auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10 image
     auto loader = carta::FileLoader::GetLoader(image_path);

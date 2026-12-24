@@ -239,6 +239,39 @@ TEST_F(RegionSpatialProfileTest, FitsVerticalCutProfile) {
     CmpVectors<float>(profile_data, image_data);
 }
 
+TEST_F(RegionSpatialProfileTest, WidthAveragesAcrossLine) {
+    // Line and polyline at y=5
+    auto image_path = FitsImages() / "noise_3d.fits";
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> spatial_reqs = {SpatialConfig("x", 0, 0, 0, 3)};
+    FitsDataReader reader(image_path);
+    auto rows = reader.ReadRegion({1, 4, 0}, {10, 7, 1});
+    std::vector<float> expected;
+    for (size_t i = 0; i < 9; ++i) {
+        expected.push_back((rows[i] + rows[i + 9] + rows[i + 18]) / 3.0f);
+    }
+
+    for (const std::vector<float>& points : {std::vector<float>{9.0, 5.0, 1.0, 5.0}, std::vector<float>{1.0, 5.0, 5.0, 5.0, 9.0, 5.0}}) {
+        CARTA::SpatialProfileData spatial_profile_message;
+        ASSERT_TRUE(RegionSpatialProfile(image_path, points, spatial_reqs, spatial_profile_message));
+        auto profile = spatial_profile_message.profiles(0);
+        CmpVectors<float>(ProfileValues(profile), expected, 1e-5);
+    }
+}
+
+TEST_F(RegionSpatialProfileTest, DiagonalLineWithWidthOneUsesOnlyPixelsOnLine) {
+    auto image_path = FitsImages() / "noise_3d.fits";
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> spatial_reqs = {SpatialConfig("x", 0, 0, 0, 1)};
+    CARTA::SpatialProfileData spatial_profile_message;
+    ASSERT_TRUE(RegionSpatialProfile(image_path, {0.0, 0.0, 8.0, 8.0}, spatial_reqs, spatial_profile_message));
+
+    // The box at the center of the line is 3 pixels long: (3, 3), (4, 4) and (5, 5)
+    auto profile = spatial_profile_message.profiles(0);
+    auto values = ProfileValues(profile);
+    FitsDataReader reader(image_path);
+    auto image = reader.ReadRegion({0, 0, 0}, {10, 10, 1});
+    EXPECT_NEAR(values[values.size() / 2], (image[33] + image[44] + image[55]) / 3.0f, 1e-5);
+}
+
 TEST_F(RegionSpatialProfileTest, FitsPolylineProfile) {
     auto image_path = FitsImages() / "noise_3d.fits";
     std::vector<float> endpoints = {1.0, 1.0, 9.0, 1.0, 9.0, 5.0};

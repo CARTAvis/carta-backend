@@ -1089,6 +1089,10 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 
     LineBoxRegions line_box_regions;
     auto line_width = preview_cut->GetWidth();
+    if (line_width > 0 && cube_parameters.rebin_xy > 1) {
+        // Nearest odd width in rebinned pixels: an even one takes in one more row if the line is on pixel centers
+        line_width = 2 * (line_width / (2 * cube_parameters.rebin_xy)) + 1;
+    }
     casacore::Quantity increment;
     std::vector<RegionState> box_regions;
     std::string error;
