@@ -2163,8 +2163,8 @@ bool Frame::ExportCASAImage(casacore::ImageInterface<casacore::Float>& image, fs
         out_image->setUnits(image.units());
         out_image->putSlice(temp_array, start);
 
-        // Create the mask for region
-        if (image.hasPixelMask()) {
+        // Create the mask, which can come from the region alone
+        if (image.isMasked()) {
             casacore::Array<casacore::Bool> image_mask;
             image.getMaskSlice(image_mask, slice);
             out_image->makeMask("mask0", true, true);

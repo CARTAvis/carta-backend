@@ -15,6 +15,8 @@
 #include <set>
 #include <thread>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/PagedImage.h>
 #include <hdf5.h>
 
 #include "CommonTestUtilities.h"
@@ -624,6 +626,39 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
         frame.reset();
         EXPECT_EQ(H5Fget_obj_count(H5F_OBJ_ALL, H5F_OBJ_FILE), num_open_files) << name;
     }
+    fs::remove_all(folder);
+}
+
+TEST_F(RegionTest, SaveRegionOfUnmaskedImageAsCasaKeepsRegionMask) {
+    auto folder = TestRoot() / "data" / "generated" / "save_casa_region";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+
+    auto image_path = folder / "unmasked.im";
+    casacore::PagedImage<float>(casacore::IPosition(2, 10, 10), casacore::CoordinateUtil::defaultCoords2D(), image_path.string()).set(1);
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), ""));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ELLIPSE, {5, 5, 3, 4}, 0, frame->CoordinateSystem()));
+    auto region = region_handler.GetRegion(region_id);
+
+    CARTA::SaveFile save_file;
+    save_file.set_output_file_directory(folder.string());
+    save_file.set_output_file_name("ellipse.im");
+    save_file.set_output_file_type(CARTA::FileType::CASA);
+    save_file.set_rest_freq(NAN);
+    save_file.set_keep_degenerate(true);
+    CARTA::SaveFileAck ack;
+    frame->SaveFile("/", save_file, ack, region);
+    ASSERT_TRUE(ack.success()) << ack.message();
+
+    auto region_mask = region->GetLCRegion(file_id, frame->CoordinateSystem(), frame->ImageShape())->get();
+    ASSERT_FALSE(casacore::allTrue(region_mask));
+    {
+        casacore::PagedImage<float> saved_image((folder / "ellipse.im").string());
+        EXPECT_EQ(saved_image.getMask().tovector(), region_mask.tovector());
+    }
+    frame.reset();
     fs::remove_all(folder);
 }
 
