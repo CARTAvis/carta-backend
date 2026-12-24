@@ -353,6 +353,18 @@ TEST_F(FileExtInfoLoaderTest, GzFitsStokesCodes) {
     t_session.TestGzFitsEntry(cards("8.0", "1.0"), "Shape", "[2, 2, 2] (RA, DEC, STOKES)");
 }
 
+static std::vector<std::string> SpectralCubeCards(const std::string& ctype, const std::string& crval, const std::string& cdelt) {
+    return {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"), Card("NAXIS2", "2"), Card("NAXIS3", "2"),
+        Card("CTYPE1", "'RA---SIN'"), Card("CRPIX1", "1.0"), Card("CRVAL1", "150.0"), Card("CDELT1", "-0.001"),
+        Card("CTYPE2", "'DEC--SIN'"), Card("CRPIX2", "1.0"), Card("CRVAL2", "2.0"), Card("CDELT2", "0.001"), Card("RADESYS", "'ICRS'"),
+        Card("CTYPE3", ctype), Card("CRPIX3", "1.0"), Card("CRVAL3", crval), Card("CDELT3", cdelt), Card("SPECSYS", "'LSRK'")};
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsFrequencyRange) {
+    TestSession t_session;
+    t_session.TestGzFitsEntry(SpectralCubeCards("'FREQ'", "1400000000.0", "1000000.0"), "Frequency range", "[1.4000, 1.4010] (GHz)");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
     auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
     std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");

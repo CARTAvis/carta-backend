@@ -1135,7 +1135,7 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
                     }
 
                     spectral_coordinate =
-                        casacore::SpectralCoordinate(frequency_type, spectral_crval, spectral_cdelt, spectral_crpix, rest_freq);
+                        casacore::SpectralCoordinate(frequency_type, spectral_crval, spectral_cdelt, spectral_crpix - 1, rest_freq);
                 }
                 coordsys.addCoordinate(spectral_coordinate);
             }
