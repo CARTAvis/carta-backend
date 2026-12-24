@@ -115,18 +115,18 @@ bool CompressedFits::GetFitsHeaderInfo(std::map<std::string, CARTA::FileInfoExte
 
                 if (in_beam_headers) {
                     if (keyword == "NCHAN") {
-                        beam_table_info.nchan = std::stoi(value);
+                        StringToInt(value, beam_table_info.nchan);
                     } else if (keyword == "NPOL") {
-                        beam_table_info.npol = std::stoi(value);
+                        StringToInt(value, beam_table_info.npol);
                     }
                 }
 
                 // Determine data size and store beam info in image headers
                 if (keyword.startsWith("NAXIS") && !in_beam_headers) {
-                    try {
-                        auto naxis = std::stoi(value);
+                    int naxis;
+                    if (StringToInt(value, naxis)) {
                         data_size *= naxis;
-                    } catch (std::invalid_argument) {
+                    } else {
                         spdlog::debug("Invalid {} value: {}, skipping hdu {}", keyword, value, hdu);
                         file_info_ext.clear_header_entries();
                         in_image_headers = false;
@@ -298,32 +298,29 @@ bool CompressedFits::IsImageHdu(const std::string& fits_block, CARTA::FileInfoEx
             auto found = std::find(std::begin(valid_bitpix), std::end(valid_bitpix), value);
             bitpix_ok = (found != std::end(valid_bitpix));
 
-            try {
-                auto bitpix = std::stoi(value);
-                data_size *= abs(bitpix / 8);
-            } catch (std::invalid_argument) {
+            int bitpix;
+            if (!StringToInt(value, bitpix)) {
                 data_size = 0;
                 return false;
             }
+            data_size *= abs(bitpix / 8);
         } else if (keyword == "NAXIS") {
-            try {
-                auto naxis = std::stoi(value);
-                naxis_ok = naxis >= 2;
-
-                if (naxis == 0) {
-                    data_size = 0;
-                }
-            } catch (std::invalid_argument) {
+            int naxis;
+            if (!StringToInt(value, naxis)) {
                 data_size = 0;
                 return false;
+            }
+            naxis_ok = naxis >= 2;
+
+            if (naxis == 0) {
+                data_size = 0;
             }
         } else if (keyword.startsWith("NAXIS")) {
-            try {
-                auto naxis = std::stoi(value);
-                data_size *= naxis;
-            } catch (std::invalid_argument) {
+            int naxis;
+            if (!StringToInt(value, naxis)) {
                 return false;
             }
+            data_size *= naxis;
         }
 
         if (is_image) {
@@ -403,18 +400,17 @@ void CompressedFits::AddHeaderEntry(
                 entry = Message::AddHeaderEntry(file_info_ext, keyword, value, CARTA::EntryType::FLOAT, dvalue);
                 value_set = true;
             } catch (std::invalid_argument) {
+            } catch (std::out_of_range) {
+                // Text such as 1E0657-56
             }
         } else {
             try {
                 // Set int value
-                int ivalue = std::stoi(value);
-                entry = Message::AddHeaderEntry(file_info_ext, keyword, value, CARTA::EntryType::INT, ivalue);
-                value_set = true;
-            } catch (std::invalid_argument) {
-            } catch (std::out_of_range) {
                 long lvalue = std::stol(value);
                 entry = Message::AddHeaderEntry(file_info_ext, keyword, value, CARTA::EntryType::INT, lvalue);
                 value_set = true;
+            } catch (std::invalid_argument) {
+            } catch (std::out_of_range) {
             }
         }
     }
@@ -467,15 +463,15 @@ bool CompressedFits::IsBeamTable(const std::string& fits_block, BeamTableInfo& b
         ParseFitsCard(fits_card, keyword, value, comment);
 
         if (keyword == "NAXIS1") {
-            beam_table_info.nbytes_per_row = std::stoi(value);
+            StringToInt(value, beam_table_info.nbytes_per_row);
         } else if (keyword == "NAXIS2") {
-            beam_table_info.nrow = std::stoi(value);
+            StringToInt(value, beam_table_info.nrow);
         } else if (keyword == "TFIELDS") {
-            beam_table_info.ncol = std::stoi(value);
+            StringToInt(value, beam_table_info.ncol);
         } else if (keyword == "NCHAN") {
-            beam_table_info.nchan = std::stoi(value);
+            StringToInt(value, beam_table_info.nchan);
         } else if (keyword == "NPOL") {
-            beam_table_info.npol = std::stoi(value);
+            StringToInt(value, beam_table_info.npol);
         } else if (keyword.startsWith("TTYPE") || keyword.startsWith("TUNIT")) {
             // Store column info, for columns 1 to TFIELDS
             int index(0);
@@ -536,6 +532,10 @@ void CompressedFits::SetBeam(const BeamInfo& beam_info) {
 
 void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_info) {
     // Read Beams table into ImageBeamSet.  Location of zip_file offset must be beginning of table.
+    if (beam_table_info.nbytes_per_row <= 0) {
+        return;
+    }
+
     int nchan(beam_table_info.nchan), npol(beam_table_info.npol), nrow(beam_table_info.nrow);
 
     _beam_set.resize(nchan, npol);
@@ -655,16 +655,20 @@ unsigned long long CompressedFits::GetDecompressSize() {
 
                 if (keyword.startsWith("NAXIS") || (keyword == "BITPIX")) {
                     if (keyword == "BITPIX") {
-                        auto bitpix = std::stoi(value);
-                        data_size *= abs(bitpix / 8);
+                        int bitpix;
+                        if (StringToInt(value, bitpix)) {
+                            data_size *= abs(bitpix / 8);
+                        }
                     } else if (keyword == "NAXIS") {
-                        auto naxis = std::stoi(value);
-                        if (naxis == 0) {
+                        int naxis;
+                        if (StringToInt(value, naxis) && naxis == 0) {
                             data_size = 0;
                         }
                     } else if (keyword.startsWith("NAXIS")) {
-                        auto naxis = std::stoi(value);
-                        data_size *= naxis;
+                        int naxis;
+                        if (StringToInt(value, naxis)) {
+                            data_size *= naxis;
+                        }
                     }
                 } else if (keyword == "END") {
                     // Skip data blocks

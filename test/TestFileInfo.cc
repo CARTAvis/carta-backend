@@ -365,6 +365,20 @@ TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMinor("arcsec"), 2.0);
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsTextLikeHugeNumber) {
+    auto path = TestRoot() / "data" / "generated" / "huge_number_test.fits.gz";
+    std::vector<std::string> values = {"1E0657-56", "7e4581ab2c9d", "12345678901234567890"};
+    for (const auto& value : values) {
+        WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                Card("OBJECT", "'" + value + "'")},
+                              std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+        CompressedFits fits(path.string());
+        ASSERT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+        CheckHeaderEntry(*hdu_info_map["0"].header_entries().rbegin(), value, CARTA::EntryType::STRING);
+    }
+}
+
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {
     // cfitsio would read <tmp>/a.fits(<tmp>/out/<name>) as "copy <tmp>/a.fits to <tmp>/out/<name>"
     auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-cfitsio-syntax-test";
