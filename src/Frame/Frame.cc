@@ -2012,10 +2012,12 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     }
 
     double rest_freq(save_file_msg.rest_freq());
-    bool change_rest_freq = !std::isnan(rest_freq);
+    // The frontend leaves the rest frequency out when it knows none, which reads as 0
+    bool change_rest_freq = std::isfinite(rest_freq) && rest_freq > 0;
 
-    // Try to save file from loader (for entire LEL image in CASA format only)
-    if (!region && !change_rest_freq) {
+    // Try to save file from loader (for entire LEL image in CASA format only). Not when the rest frequency was left out: the names in
+    // the expression are relative, so the saved image could not be opened from another folder.
+    if (!region && std::isnan(rest_freq)) {
         std::lock_guard<std::mutex> image_lock(_image_mutex);
         if (_loader->SaveFile(output_file_type, output_filename.string(), message)) {
             save_file_ack.set_success(true);

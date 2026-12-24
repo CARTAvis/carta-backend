@@ -475,6 +475,21 @@ TEST_F(SaveRestFrequencyTest, NewRestFrequencyIsOnlyInTheCopy) {
     EXPECT_DOUBLE_EQ(RestFrequency("pv.image"), REST_FREQ);
 }
 
+TEST_F(SaveRestFrequencyTest, LeftOutRestFrequencyIsNotChanged) {
+    Save("pv.image", "copy.fits", CARTA::FileType::FITS);
+    EXPECT_DOUBLE_EQ(RestFrequency("copy.fits"), REST_FREQ);
+}
+
+TEST_F(SaveRestFrequencyTest, ExpressionImageSavedInAnotherFolderCanBeOpened) {
+    std::string message;
+    auto expression = FileLoader::GetLoader("'pv.image' * 2", folder.string());
+    ASSERT_TRUE(expression->SaveFile(CARTA::FileType::CASA, (folder / "expression.image").string(), message)) << message;
+    fs::create_directory(folder / "other");
+
+    Save("expression.image", "other/copy.image", CARTA::FileType::CASA);
+    EXPECT_DOUBLE_EQ(RestFrequency("other/copy.image"), REST_FREQ);
+}
+
 TEST_F(SessionFileInfoTest, FitsFile) {
     TestSession t_session;
     t_session.TestFileInfo("M17_SWex_unit.fits", CARTA::FileType::FITS, "0");
