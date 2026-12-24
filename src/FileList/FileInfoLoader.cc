@@ -15,6 +15,7 @@
 
 #include "Util/Casacore.h"
 #include "Util/File.h"
+#include "Util/Hdf5Lock.h"
 
 using namespace carta;
 
@@ -93,6 +94,7 @@ CARTA::FileType FileInfoLoader::GetCartaFileType(const string& filename) {
 
 bool FileInfoLoader::GetHdf5HduList(CARTA::FileInfo& file_info, const std::string& filename) {
     // fill FileInfo hdu list for Hdf5
+    Hdf5Lock hdf5_lock; // declared first, so that the file is closed under it
     casacore::HDF5File hdf_file(filename);
     std::vector<casacore::String> hdus(casacore::HDF5Group::linkNames(hdf_file));
     if (hdus.empty()) {

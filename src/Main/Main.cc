@@ -11,6 +11,7 @@
 
 #include "FileList/FileListHandler.h"
 #include "HttpServer/HttpServer.h"
+#include "ImageData/CartaHdf5Image.h"
 #include "Logger/CartaLogSink.h"
 #include "Logger/Logger.h"
 #include "ProgramSettings.h"
@@ -54,6 +55,7 @@ int main(int argc, char* argv[]) {
         }
 
         carta::logger::InitLogger();
+        carta::CartaHdf5Image::RegisterOpenFunction();
         settings.FlushMessages(); // flush log messages produced during Program Settings setup
 
         // Send casacore log messages (global and local) to sink.

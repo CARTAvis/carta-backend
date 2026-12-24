@@ -7,12 +7,17 @@
 #ifndef CARTA_SRC_UTIL_CASACORE_H_
 #define CARTA_SRC_UTIL_CASACORE_H_
 
+#include <optional>
+
 #include <carta-protobuf/enums.pb.h>
 
+#include <casacore/casa/OS/File.h>
 #include <casacore/images/Images/ImageInterface.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/LEL/LatticeExprNode.h>
 #include <casacore/scimath/Mathematics/GaussianBeam.h>
+
+#include "Hdf5Lock.h"
 
 /**
  * @brief Resolves a file path based on a given root directory and relative subdirectory.
@@ -82,6 +87,12 @@ casacore::LatticeExprNode ParseImageExpression(const std::string& expression, co
  * @return The image type as a `casacore::ImageOpener::ImageTypes` value.
  */
 inline casacore::ImageOpener::ImageTypes CasacoreImageType(const std::string& filename) {
+    // casacore asks the HDF5 library only whether a file is an HDF5 file, so a folder does not wait for the lock. Any other path takes
+    // the lock, because a file may appear there before casacore checks it.
+    std::optional<carta::Hdf5Lock> hdf5_lock;
+    if (!casacore::File(filename).isDirectory()) {
+        hdf5_lock.emplace();
+    }
     return casacore::ImageOpener::imageType(filename);
 }
 

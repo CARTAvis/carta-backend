@@ -14,9 +14,12 @@
 #include <casacore/casa/HDF5/HDF5DataType.h>
 #include <casacore/casa/HDF5/HDF5Error.h>
 
+#include "Util/Hdf5Lock.h"
+
 using namespace carta;
 
 void Hdf5Attributes::ReadAttributes(hid_t group_hid, casacore::Vector<casacore::String>& headers) {
+    Hdf5Lock hdf5_lock;
     // Reads attributes into FITS-format "name = value" strings
     int num_attrs = H5Aget_num_attrs(group_hid);
     headers.resize(num_attrs + 1);

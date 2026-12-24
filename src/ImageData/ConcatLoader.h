@@ -11,7 +11,9 @@
 #include <casacore/casa/Json/JsonParser.h>
 #include <casacore/images/Images/ImageConcat.h>
 
+#include "CartaHdf5Image.h"
 #include "FileLoader.h"
+#include "Util/Hdf5Lock.h"
 
 namespace carta {
 
@@ -27,6 +29,9 @@ ConcatLoader::ConcatLoader(const std::string& filename) : FileLoader(filename) {
 
 void ConcatLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
+        // casacore opens the images of the concatenation, and checks whether each one is an HDF5 file
+        Hdf5Lock hdf5_lock;
+        CartaHdf5Image::RegisterOpenFunction();
         casacore::JsonKVMap _jmap = casacore::JsonParser::parseFile(this->GetFileName() + "/imageconcat.json");
         _image.reset(new casacore::ImageConcat<float>(_jmap, this->GetFileName()));
 
