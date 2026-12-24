@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed backend crash or wrong image when the temporary folder already has a file or folder with the name of a large compressed FITS image (B323).
 * Fixed backend crash when a FITS file has an image that can't be opened, such as an empty one, after one that can (B326).
 * Fixed backend crash when selecting a compressed FITS image with AIPS beam support on, if its history mentions a beam in an unknown form (B328).
+* Fixed high memory use or crash when selecting a `.fits.gz` image with an invalid length of the Stokes axis in its header.
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
