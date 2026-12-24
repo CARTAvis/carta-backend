@@ -1650,6 +1650,11 @@ bool Frame::GetSlicerSubImage(const StokesSlicer& stokes_slicer, casacore::SubIm
     return _loader->GetSubImage(stokes_slicer, sub_image);
 }
 
+void Frame::CloseImage() {
+    std::lock_guard<std::mutex> ulock(_image_mutex);
+    _loader->CloseImage();
+}
+
 bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance) {
     // Get image data with a region applied
     Timer t;

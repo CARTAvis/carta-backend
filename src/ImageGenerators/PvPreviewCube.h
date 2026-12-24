@@ -87,8 +87,9 @@ private:
     // Rebin cube parameters > 1
     bool DoRebin();
 
-    // Cache cube data for preview image
-    void LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel);
+    // Cache cube data for preview image. Sets message if cancelled or failed, and removes preview image if failed.
+    void LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
+    void ReadCubeData(GeneratorProgressCallback progress_callback, bool& cancel);
 
     // Cube parameters
     PreviewCubeParameters _cube_parameters;

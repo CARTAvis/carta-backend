@@ -60,6 +60,17 @@ public:
         region_handler.SetRegion(region_id, region_state, csys);
     }
 
+    static CARTA::PvRequest PvPreviewRequest(int file_id, int cut_id, int width, int z_max, int rebin_z) {
+        auto message = PvRequest(file_id, cut_id, width, 0, z_max);
+        auto preview_settings = message.mutable_preview_settings();
+        preview_settings->set_preview_id(1);
+        preview_settings->set_region_id(IMAGE_REGION_ID);
+        preview_settings->set_rebin_xy(1);
+        preview_settings->set_rebin_z(rebin_z);
+        preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+        return message;
+    }
+
     void SetUp() {
         setenv("HDF5_USE_FILE_LOCKING", "FALSE", 0);
     }
@@ -749,4 +760,31 @@ TEST_F(PvGeneratorTest, PvPreviewRegionOnePixelWideOrHigh) {
     auto expected_horizontal = get_preview(horizontal_cut, 9, 3);
     EXPECT_FALSE(expected_horizontal.empty());
     EXPECT_TRUE(get_preview(horizontal_cut, 9, 1) == expected_horizontal);
+}
+
+TEST_F(PvGeneratorTest, PvPreviewOfCutOffFileFails) {
+    auto path = TestRoot() / "data" / "generated" / "cut_off_preview.fits";
+
+    for (int rebin_z : {1, 2}) {
+        fs::copy_file(FitsImages() / "noise_3d.fits", path, fs::copy_options::overwrite_existing); // 10x10x10 image
+        std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
+        carta::RegionHandler region_handler;
+        int cut_id(-1);
+        std::vector<float> endpoints = {2.0, 5.0, 7.0, 5.0};
+        SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+        // Cut off the file while it is open
+        fs::resize_file(path, fs::file_size(path) - 2880);
+        frame->CloseImage();
+
+        auto pv_request = PvPreviewRequest(0, cut_id, 1, 9, rebin_z);
+        for (int i = 0; i < 2; ++i) { // the second request must not find a blank preview
+            CARTA::PvResponse pv_response;
+            carta::GeneratedImage pv_image;
+            region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+            EXPECT_FALSE(pv_response.success());
+            EXPECT_FALSE(pv_response.cancel());
+            EXPECT_FALSE(pv_response.message().empty());
+        }
+    }
 }

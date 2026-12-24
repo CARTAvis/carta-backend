@@ -59,10 +59,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
     GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
     // Returns cached preview image; nullptr if not set
     if (_preview_image && !CubeLoaded()) {
-        LoadCubeData(progress_callback, cancel);
-        if (cancel) {
-            message = _cancel_message;
-        }
+        LoadCubeData(progress_callback, cancel, message);
     }
     return _preview_image;
 }
@@ -77,10 +74,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
     if (_preview_image) {
         // Image already created, load data if cancelled
         if (!CubeLoaded()) {
-            LoadCubeData(progress_callback, cancel);
-        }
-        if (cancel) {
-            message = _cancel_message;
+            LoadCubeData(progress_callback, cancel, message);
         }
         return _preview_image;
     }
@@ -127,11 +121,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
         _preview_image.reset(new casacore::SubImage<float>(sub_image));
     }
 
-    LoadCubeData(progress_callback, cancel);
-    if (cancel) {
-        message = _cancel_message;
-    }
-
+    LoadCubeData(progress_callback, cancel, message);
     return _preview_image;
 }
 
@@ -207,7 +197,21 @@ bool PvPreviewCube::DoRebin() {
     return _cube_parameters.rebin_xy > 1 || _cube_parameters.rebin_z > 1;
 }
 
-void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel) {
+void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+    try {
+        ReadCubeData(progress_callback, cancel);
+        if (cancel) {
+            message = _cancel_message;
+        }
+    } catch (const casacore::AipsError& err) {
+        spdlog::error("Loading PV preview cube failed: {}", err.getMesg());
+        message = "PV preview failed: the image file may be incomplete or have changed.";
+        // Without a preview image, the next request reads the image again
+        _preview_image.reset();
+    }
+}
+
+void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bool& cancel) {
     // Cache preview image data in memory
     // First check if user cancelled.
     if (_stop_cube) {
@@ -218,7 +222,6 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
 
     Timer t;
     if (DoRebin()) {
-        casacore::Array<float> carta_cube_data;
         int spectral_axis(_preview_subimage.coordinates().spectralAxisNumber());
         auto subimage_shape = _preview_subimage.shape();
 
@@ -239,8 +242,8 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
         size_t rebin_width = std::ceil((float)width / (float)rebin_xy);
         size_t rebin_height = std::ceil((float)height / (float)rebin_xy);
         size_t rebin_nchan = std::ceil((float)nchan / (float)rebin_z);
-        _cube_data.resize(casacore::IPosition(3, rebin_width, rebin_height, rebin_nchan));
-        _cube_data = FLOAT_NAN;
+        // Set _cube_data when complete: a moved cut uses it as soon as it isn't empty
+        casacore::Array<float> cube_data(casacore::IPosition(3, rebin_width, rebin_height, rebin_nchan), FLOAT_NAN);
 
         casacore::IPosition rebin_channel_shape(2, rebin_width, rebin_height);
         size_t rebin_channel_size = rebin_width * rebin_height;
@@ -252,7 +255,6 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             // Check for cancel
             if (_stop_cube) {
                 cancel = true;
-                _cube_data.resize();
                 _stop_cube = false; // reset for next preview
                 return;
             }
@@ -292,7 +294,7 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             // Reshape vector to 2D and set cube data for this output channel
             casacore::Vector<float> channel_sumv(channel_sum);
             auto channel_cube_data = channel_sumv.reform(rebin_channel_shape);
-            _cube_data[new_chan++] = channel_cube_data;
+            cube_data[new_chan++] = channel_cube_data;
 
             // Update progress at interval
             float progress = (float)ichan / (float)nchan;
@@ -304,6 +306,7 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             }
         }
 
+        _cube_data.reference(cube_data);
         spdlog::performance("PV preview cube data (rebin) loaded in {:.3f} ms", t.Elapsed().ms());
     } else {
         // No progress updates for each channel, but should be quick

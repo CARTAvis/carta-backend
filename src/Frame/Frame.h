@@ -171,6 +171,8 @@ public:
     bool GetImageRegion(int file_id, const AxisRange& z_range, int stokes, StokesRegion& stokes_region);
     bool GetRegionSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
     bool GetSlicerSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
+    // Call after reading a SubImage failed: casacore keeps the part it could not read in its cache for the open file
+    void CloseImage();
     casacore::IPosition GetRegionShape(const StokesRegion& stokes_region);
 
     // Returns data vector
