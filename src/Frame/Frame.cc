@@ -422,11 +422,15 @@ void Frame::InvalidateImageCache() {
     _image_cache_valid = false;
 }
 
-void Frame::GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes) {
+bool Frame::GetZSlice(std::vector<float>& z_slice, size_t z, size_t stokes) {
     // fill slice for given z and stokes
     StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(z), stokes);
     z_slice.resize(stokes_slicer.slicer.length().product());
-    GetSlicerData(stokes_slicer, z_slice.data());
+    if (!GetSlicerData(stokes_slicer, z_slice.data())) {
+        spdlog::error("Session {}: loading data of channel {} and Stokes {} failed.", _session_id, z, stokes);
+        return false;
+    }
+    return true;
 }
 
 // ****************************************************
@@ -473,7 +477,9 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
         z_data = _image_cache.get();
     } else {
         // Load data for requested z
-        GetZSlice(z_slice, z, _stokes_index);
+        if (!GetZSlice(z_slice, z, _stokes_index)) {
+            return false;
+        }
         z_data = z_slice.data();
     }
 
@@ -676,7 +682,9 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         } else {
             // Get channel data
             std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
+            if (!GetZSlice(channel_data, channel, CurrentStokes())) {
+                return false;
+            }
             TraceContours(channel_data.data(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
                 _contour_settings.chunk_size, partial_contour_callback);
         }
@@ -700,7 +708,9 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
         } else {
             // Get channel data
             std::vector<float> channel_data;
-            GetZSlice(channel_data, channel, CurrentStokes());
+            if (!GetZSlice(channel_data, channel, CurrentStokes())) {
+                return false;
+            }
             smooth_successful = GaussianSmooth(channel_data.data(), dest_array.get(), source_width, source_height, dest_width, dest_height,
                 _contour_settings.smoothing_factor);
         }
@@ -920,7 +930,9 @@ bool Frame::GetBasicStats(int z, int stokes, BasicStats<float>& stats) {
 
         // calculate histogram from given z/stokes data
         std::vector<float> data;
-        GetZSlice(data, z, stokes);
+        if (!GetZSlice(data, z, stokes)) {
+            return false;
+        }
         CalcBasicStats(stats, data.data(), data.size());
 
         // cache results
@@ -986,7 +998,9 @@ bool Frame::CalculateHistogram(int region_id, int z, int stokes, int num_bins, c
     } else {
         // calculate histogram for z/stokes data
         std::vector<float> data;
-        GetZSlice(data, z, stokes);
+        if (!GetZSlice(data, z, stokes)) {
+            return false;
+        }
         hist = CalcHistogram(num_bins, bounds, data.data(), data.size());
     }
 
