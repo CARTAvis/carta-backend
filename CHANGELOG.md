@@ -20,15 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
-* Fixed backend crash on `.fits.gz` headers with text that looks like a very large number, such as `1E0657-56`.
-* Fixed backend crash on `.fits.gz` images with an empty header card.
-* Fixed backend crash when selecting a compressed FITS image with RR, LL, XX or YY planes.
-* Fixed wrong Stokes values and a backend crash with vector overlays for images whose Stokes axis `CTYPE` comes after its other header cards, such as those written by astropy.
-* Fixed fractional and Stokes I thresholded vector overlays showing wrong values for images without Stokes I. They are now refused.
-* Fixed memory growth and slow region spectral profiles and statistics for compressed integer FITS images with a `BLANK` value.
-* Fixed backend crash or wrong image when the temporary folder already has a file or folder with the name of a large compressed FITS image.
-* Fixed backend crash when a FITS file has an image that can't be opened, such as an empty one, after one that can.
-* Fixed backend crash when selecting a compressed FITS image with AIPS beam support on, if its history mentions a beam in an unknown form.
+* Fixed backend crash on `.fits.gz` headers with text that looks like a very large number, such as `1E0657-56` (B002).
+* Fixed backend crash on `.fits.gz` images with an empty header card (B012).
+* Fixed backend crash when selecting a compressed FITS image with RR, LL, XX or YY planes (B013).
+* Fixed wrong Stokes values and a backend crash with vector overlays for images whose Stokes axis `CTYPE` comes after its other header cards, such as those written by astropy (B020).
+* Fixed fractional and Stokes I thresholded vector overlays showing wrong values for images without Stokes I. They are now refused (B020).
+* Fixed memory growth and slow region spectral profiles and statistics for compressed integer FITS images with a `BLANK` value (B320).
+* Fixed backend crash or wrong image when the temporary folder already has a file or folder with the name of a large compressed FITS image (B323).
+* Fixed backend crash when a FITS file has an image that can't be opened, such as an empty one, after one that can (B326).
+* Fixed backend crash when selecting a compressed FITS image with AIPS beam support on, if its history mentions a beam in an unknown form (B328).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
