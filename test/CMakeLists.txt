@@ -39,6 +39,7 @@ set(TEST_SOURCES
         TestBlockSmooth.cc
         TestContour.cc
         TestCursorSpatialProfiles.cc
+        TestExit.cc
         TestExprImage.cc
         TestFileInfo.cc
         TestFileList.cc
@@ -84,3 +85,7 @@ add_test(NAME ${BINARY} COMMAND ${BINARY})
 target_link_libraries(${BINARY}
         ${TEST_COMMON_LIBS}
         ${LINK_LIBS})
+
+# The exit tests start the backend executable
+target_compile_definitions(${BINARY} PRIVATE CARTA_BACKEND_EXECUTABLE="$<TARGET_FILE:${CMAKE_PROJECT_NAME}>")
+add_dependencies(${BINARY} ${CMAKE_PROJECT_NAME})
