@@ -297,6 +297,37 @@ TEST_F(RegionMatchedTest, TestMatchedImagePolygonLCRegion) {
     ASSERT_TRUE(lc_region); // shared_ptr<casacore::LCRegion>
 }
 
+TEST_F(RegionMatchedTest, TestMatchedImagePolygonWithManyEvenSides) {
+    auto image_path = FitsImages() / "noise_10px_10px.fits";
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+    auto image_shape = frame->ImageShape();
+
+    // Sides of 0.2 pixels, which the approximation for matched images divides into two
+    int num_corners(125);
+    std::vector<float> points;
+    for (int i = 0; i < num_corners; ++i) {
+        double angle = 2.0 * M_PI * i / num_corners;
+        points.push_back(4.7 + (3.9 * cos(angle)));
+        points.push_back(4.6 + (3.9 * sin(angle)));
+    }
+
+    int file_id(0), region_id(-1);
+    carta::RegionHandler region_handler;
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RegionType::POLYGON, points, 0.0, csys));
+    auto region = region_handler.GetRegion(region_id);
+    ASSERT_TRUE(region);
+
+    // The matched image is the same image, so the region has the same pixels
+    auto lc_region = region->GetLCRegion(file_id, csys, image_shape);
+    auto matched_lc_region = region->GetLCRegion(file_id + 1, csys, image_shape);
+    ASSERT_TRUE(lc_region);
+    ASSERT_TRUE(matched_lc_region);
+    ASSERT_EQ(matched_lc_region->boundingBox().start(), lc_region->boundingBox().start());
+    ASSERT_EQ(matched_lc_region->shape(), lc_region->shape());
+    EXPECT_EQ(matched_lc_region->get().tovector(), lc_region->get().tovector());
+}
+
 TEST_F(RegionMatchedTest, TestMatchedImagePointRecord) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";

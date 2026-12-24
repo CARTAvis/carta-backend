@@ -669,17 +669,12 @@ double RegionConverter::GetTotalSegmentLength(std::vector<CARTA::Point>& points)
 void RegionConverter::RemoveHorizontalPolygonPoints(casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y) {
     // When polygon points have close y-points (horizontal segment), the x-range is masked only to the next point.
     // Remove points not near integral pixel.
-    std::vector<casacore::Double> keep_x, keep_y;
     size_t npoints(x.size());
 
-    for (int i = 0; i < npoints - 2; ++i) {
-        if (i == 0) {
-            // always include first point of segment
-            keep_x.push_back(x[i]);
-            keep_y.push_back(y[i]);
-            continue;
-        }
+    // always include first point of segment
+    std::vector<casacore::Double> keep_x{x[0]}, keep_y{y[0]};
 
+    for (size_t i = 1; i + 2 < npoints; ++i) {
         float this_y = y[i];
         float next_y = y[i + 1];
         if (!ValuesNear(this_y, next_y)) {
