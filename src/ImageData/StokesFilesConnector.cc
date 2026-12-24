@@ -202,8 +202,13 @@ bool StokesFilesConnector::OpenStokesFiles(const CARTA::ConcatStokesFiles& messa
             if (hdu.empty()) { // use first when required
                 hdu = "0";
             }
-            _loaders[stokes_type] = FileLoader::GetLoader(full_name);
-            _loaders[stokes_type]->OpenFile(hdu);
+            auto loader = FileLoader::GetLoader(full_name);
+            if (!loader) {
+                err = "Unsupported format.";
+                return false;
+            }
+            loader->OpenFile(hdu);
+            _loaders[stokes_type] = loader;
         } catch (casacore::AipsError& ex) {
             err = fmt::format("Failed to open the file: {}", ex.getMesg());
             return false;

@@ -101,7 +101,8 @@ void FileLoader::OpenFile(const std::string& hdu) {
         casacore::String bunit = _image->units().getName();
         NormalizeUnit(bunit);
         if (bunit != _image->units().getName() && casacore::UnitVal::check(bunit)) {
-            _image->setUnits(casacore::Unit(bunit));
+            // Base class only, because PagedImage::setUnits writes to the image on disk and locks it
+            _image->casacore::ImageInterface<float>::setUnits(casacore::Unit(bunit));
         }
     }
 }

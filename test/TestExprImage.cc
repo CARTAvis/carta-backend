@@ -4,15 +4,49 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
+#include <casacore/lattices/Lattices/PagedArray.h>
 #include <gtest/gtest.h>
+
+#include <chrono>
+#include <thread>
 
 #include "CommonTestUtilities.h"
 #include "ImageData/CartaHdf5Image.h"
 #include "ImageData/FileLoader.h"
 #include "Logger/Logger.h"
 #include "Main/ProgramSettings.h"
+#include "Session/Session.h"
 
 using namespace carta;
+
+class ExprSession : public Session {
+public:
+    ExprSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+    ~ExprSession() {
+        // Opening an image queues a statistics task, which uses the session until it is deleted
+        while (GetRefCount() > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
+    // Opens the expression, returns its first pixel, and closes it again
+    float FirstPixel(const std::string& directory, const std::string& expr) {
+        CARTA::OpenFile open_message;
+        open_message.set_directory(directory);
+        open_message.set_file(expr);
+        open_message.set_lel_expr(true);
+        if (!OnOpenFile(open_message, 0, true)) {
+            ADD_FAILURE() << expr << " did not open";
+            return NAN;
+        }
+        auto image = _frames.at(0)->GetImage();
+        float value = image->getAt(casacore::IPosition(image->ndim(), 0));
+        image.reset();
+        DeleteFrame(0);
+        return value;
+    }
+};
 
 class ImageExprTest : public ::testing::Test {
 public:
@@ -192,4 +226,54 @@ TEST_F(ImageExprTest, ImageExprInLinkedFolder) {
     EXPECT_NO_THROW(loader->OpenFile(""));
 
     fs::remove_all(link_dir);
+}
+
+TEST_F(ImageExprTest, ReopenedExprReadsChangedFile) {
+    auto folder = TestRoot() / "data" / "generated";
+    auto input_path = folder / "expr_input.fits";
+    ExprSession session;
+
+    for (const auto& name : {"10x10.fits", "noise_10px_10px.fits"}) {
+        fs::remove(input_path);
+        fs::copy_file(FitsImages() / name, input_path);
+        EXPECT_FLOAT_EQ(session.FirstPixel(folder, "'expr_input.fits' + 10"), FitsDataReader(input_path).ReadPointXY(0, 0) + 10) << name;
+    }
+    fs::remove(input_path);
+}
+
+TEST_F(ImageExprTest, MiriadImageExprKeepsMask) {
+    auto image_path = MixedImages() / "M17_SWex_unit.miriad";
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    loader->OpenFile("");
+    casacore::Array<bool> mask = loader->GetImage()->getMask();
+    ASSERT_TRUE(casacore::anyEQ(mask, false));
+
+    auto expr_loader = carta::FileLoader::GetLoader("\"M17_SWex_unit.miriad\" * 2", MixedImages());
+    expr_loader->OpenFile("");
+    EXPECT_TRUE(casacore::allEQ(expr_loader->GetImage()->getMask(), mask));
+
+    auto saved_path = (MixedImages() / "test_miriad_expr.im").string();
+    fs::remove_all(saved_path);
+    std::string message;
+    ASSERT_TRUE(expr_loader->SaveFile(CARTA::FileType::CASA, saved_path, message));
+    auto saved_loader = carta::FileLoader::GetLoader(saved_path);
+    saved_loader->OpenFile("");
+    EXPECT_TRUE(casacore::allEQ(saved_loader->GetImage()->getMask(), mask));
+    fs::remove_all(saved_path);
+}
+
+TEST_F(ImageExprTest, MiriadImageExprKeepsMaskAfterArray) {
+    // casacore doesn't recognise the array as an image
+    auto array_path = (MixedImages() / "test_array").string();
+    fs::remove_all(array_path);
+    {
+        casacore::PagedArray<float> array(casacore::TiledShape(casacore::IPosition(1, 3)), array_path);
+        array.set(1);
+    }
+
+    auto loader = carta::FileLoader::GetLoader("mean(\"test_array\") * \"M17_SWex_unit.miriad\"", MixedImages());
+    loader->OpenFile("");
+    EXPECT_TRUE(casacore::anyEQ(loader->GetImage()->getMask(), false));
+    loader.reset();
+    fs::remove_all(array_path);
 }

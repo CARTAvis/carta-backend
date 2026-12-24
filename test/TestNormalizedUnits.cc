@@ -4,9 +4,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/PagedImage.h>
 #include <gtest/gtest.h>
 
+#include "ImageData/FileLoader.h"
 #include "Util/Casacore.h"
+#include "Util/FileSystem.h"
 
 std::vector<casacore::String> TEST_BUNITS = {"Jy/beam", "Jy/Beam", "JY/Beam", "JY/BEAM", "jypb", "Jypb", "JYpb", "jy beam-1", "jy beam^-1",
     "Jy beam-1", "Jy beam^-1", "JY beam-1", "JY beam^-1", "jy Beam-1", "jy Beam^-1", "Jy Beam-1", "Jy Beam^-1", "JY Beam-1", "JY Beam^-1",
@@ -49,4 +53,23 @@ TEST(NormalizedUnitsTest, BunitPrefixLowerM) {
         NormalizeUnit(bunit);
         EXPECT_EQ(bunit, norm_bunit);
     }
+}
+
+TEST(NormalizedUnitsTest, OpeningCasaImageKeepsUnitOnDisk) {
+    auto path = (fs::temp_directory_path() / "carta_unit_on_disk_test.im").string();
+    fs::remove_all(path);
+    casacore::UnitMap::addFITS(); // casacore refuses JY/BEAM without the FITS units
+    {
+        casacore::PagedImage<float> image(casacore::IPosition(2, 4, 4), casacore::CoordinateUtil::defaultCoords2D(), path);
+        image.set(1.0);
+        image.setUnits(casacore::Unit("JY/BEAM"));
+    }
+
+    auto loader = carta::FileLoader::GetLoader(path);
+    loader->OpenFile("");
+    EXPECT_EQ(loader->GetImage()->units().getName(), "Jy/beam");
+    loader.reset();
+
+    EXPECT_EQ(casacore::PagedImage<float>(path).units().getName(), "JY/BEAM");
+    fs::remove_all(path);
 }

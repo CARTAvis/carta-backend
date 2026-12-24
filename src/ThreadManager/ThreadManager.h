@@ -10,6 +10,7 @@
 #include <omp.h>
 #include <condition_variable>
 #include <list>
+#include <string>
 #include <thread>
 
 #define MAX_TILING_TASKS 8
@@ -20,6 +21,7 @@ class Task {
 public:
     virtual ~Task() = default;
     virtual void execute() = 0;
+    virtual void OnError(const std::string& message) {}
 };
 
 class ThreadManager {

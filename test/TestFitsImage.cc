@@ -4,9 +4,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <fstream>
+
 #include <gtest/gtest.h>
 
 #include "ImageData/FileLoader.h"
+#include "ImageData/StokesFilesConnector.h"
 #include "src/Frame/Frame.h"
 
 #include "CommonTestUtilities.h"
@@ -135,4 +138,25 @@ TEST_F(FitsImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->Depth(), 5);
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
+}
+
+TEST_F(FitsImageTest, HypercubeWithEmptyFileIsRefused) {
+    std::ofstream(TestRoot() / "data" / "generated" / "empty.fits");
+
+    CARTA::ConcatStokesFiles message;
+    auto add_file = [&](const std::string& directory, const std::string& file, CARTA::PolarizationType type) {
+        auto* stokes_file = message.add_stokes_files();
+        stokes_file->set_directory(directory);
+        stokes_file->set_file(file);
+        stokes_file->set_polarization_type(type);
+    };
+    add_file("images/fits", "10x10.fits", CARTA::PolarizationType::I);
+    add_file("generated", "empty.fits", CARTA::PolarizationType::Q);
+
+    CARTA::ConcatStokesFilesAck response;
+    std::shared_ptr<casacore::ImageConcat<float>> image;
+    std::string name;
+    StokesFilesConnector connector((TestRoot() / "data").string());
+    EXPECT_FALSE(connector.DoConcat(message, response, image, name));
+    EXPECT_EQ(response.message(), "Unsupported format.");
 }

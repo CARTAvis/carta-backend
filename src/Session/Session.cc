@@ -231,8 +231,8 @@ bool Session::FillExtendedFileInfo(std::map<std::string, CARTA::FileInfoExtended
                 SendLogEvent(log_message, {"file info"}, CARTA::ErrorSeverity::INFO);
             }
         }
-    } catch (casacore::AipsError& err) {
-        message = err.getMesg();
+    } catch (const std::exception& err) {
+        message = err.what();
     }
 
     return file_info_ok;
@@ -300,8 +300,8 @@ bool Session::FillExtendedFileInfo(CARTA::FileInfoExtended& extended_info, CARTA
                 SendLogEvent(log_message, {"file info"}, CARTA::ErrorSeverity::INFO);
             }
         }
-    } catch (casacore::AipsError& err) {
-        message = err.getMesg();
+    } catch (const std::exception& err) {
+        message = err.what();
     }
 
     return file_info_ok;
@@ -316,8 +316,8 @@ bool Session::FillExtendedFileInfo(CARTA::FileInfoExtended& extended_info, std::
         image_loader = FileLoader::GetLoader(image, filename);
         FileExtInfoLoader ext_info_loader(image_loader);
         file_info_ok = ext_info_loader.FillFileExtInfo(extended_info, filename, "", message);
-    } catch (casacore::AipsError& err) {
-        message = err.getMesg();
+    } catch (const std::exception& err) {
+        message = err.what();
     }
 
     return file_info_ok;
@@ -491,13 +491,13 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
         // Names in the expression are checked from the directory as the client gave it, not from where its symlinks lead
         std::string dir_path;
         if (!GetResolvedFilename(_top_level_folder, directory, "", err_message, &dir_path).empty()) {
-            auto loader = _loaders.Get(filename, dir_path);
+            // Not cached, because the loader cache cannot tell when a file in the expression has changed
+            auto loader = FileLoader::GetLoader(filename, dir_path);
             try {
                 loader->OpenFile(hdu);
                 auto image = loader->GetImage();
                 success = OnOpenFile(file_id, filename, image, &ack);
             } catch (const casacore::AipsError& err) {
-                _loaders.Remove(filename, dir_path);
                 err_message = err.getMesg();
             }
         }
@@ -1192,33 +1192,40 @@ void Session::ExecuteStatsTasks() {
             stats_data.swap(_queued_stats_data);
         }
 
-        // Apply the requirements in arrival order. Rapid changes for a region cost one calculation, for its latest requirements.
-        std::vector<std::pair<int, int>> to_send;
-        std::map<std::pair<int, int>, bool> has_requirements; // whether the latest requirements of a region ask for statistics
-        for (const auto& message : requirements) {
-            std::pair<int, int> ids(message.file_id(), message.region_id());
-            if (SetStatsRequirements(message)) {
-                has_requirements[ids] = message.stats_configs_size() > 0;
+        try {
+            // Apply the requirements in arrival order. Rapid changes for a region cost one calculation, for its latest requirements.
+            std::vector<std::pair<int, int>> to_send;
+            std::map<std::pair<int, int>, bool> has_requirements; // whether the latest requirements of a region ask for statistics
+            for (const auto& message : requirements) {
+                std::pair<int, int> ids(message.file_id(), message.region_id());
+                if (SetStatsRequirements(message)) {
+                    has_requirements[ids] = message.stats_configs_size() > 0;
+                    if (std::find(to_send.begin(), to_send.end(), ids) == to_send.end()) {
+                        to_send.push_back(ids);
+                    }
+                }
+            }
+            for (const auto& ids : stats_data) {
                 if (std::find(to_send.begin(), to_send.end(), ids) == to_send.end()) {
                     to_send.push_back(ids);
                 }
             }
-        }
-        for (const auto& ids : stats_data) {
-            if (std::find(to_send.begin(), to_send.end(), ids) == to_send.end()) {
-                to_send.push_back(ids);
-            }
-        }
 
-        for (const auto& [file_id, region_id] : to_send) {
-            auto requirement = has_requirements.find({file_id, region_id});
-            if (requirement != has_requirements.end() && !requirement->second) {
-                continue; // statistics no longer required
+            for (const auto& [file_id, region_id] : to_send) {
+                auto requirement = has_requirements.find({file_id, region_id});
+                if (requirement != has_requirements.end() && !requirement->second) {
+                    continue; // statistics no longer required
+                }
+                if (!SendRegionStatsData(file_id, region_id) && requirement != has_requirements.end()) {
+                    std::string error = fmt::format("Statistics calculation for region {} failed", region_id);
+                    SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
+                }
             }
-            if (!SendRegionStatsData(file_id, region_id) && requirement != has_requirements.end()) {
-                std::string error = fmt::format("Statistics calculation for region {} failed", region_id);
-                SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
-            }
+        } catch (const std::exception& err) {
+            // Keep going, because _is_stats_task_queued stays set until the queues are empty
+            std::string error = fmt::format("Statistics calculation failed: {}", err.what());
+            spdlog::error(error);
+            SendLogEvent(error, {"stats"}, CARTA::ErrorSeverity::ERROR);
         }
     }
 }
