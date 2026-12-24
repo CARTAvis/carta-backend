@@ -47,10 +47,19 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
         std::unordered_map<std::string, std::string> properties;
         ParseRegionParameters(line, parameters, properties);
 
+        // Skip line without region name, which follows "ann" for annotation regions
+        size_t name_index = (!parameters.empty() && parameters[0] == "ann") ? 1 : 0;
+        if (parameters.size() <= name_index) {
+            if (line.find_first_not_of(' ') != std::string::npos) {
+                _errors.append("No region defined in line: " + line + "\n");
+            }
+            continue;
+        }
+
         // Coordinate frame for world coordinates conversion
         RegionState region_state;
         CARTA::RegionStyle region_style;
-        auto region = parameters[0] == "ann" ? parameters[1] : parameters[0];
+        auto region = parameters[name_index];
         auto coord_frame = GetRegionDirectionFrame(properties);
 
         if (region == "symbol") {
@@ -157,7 +166,7 @@ RegionState CrtfImporter::ImportAnnSymbolText(std::vector<std::string>& paramete
     // (ann) symbol x y
     // text x y
     // optional symbol shape or text string
-    if (parameters.size() >= 3) {
+    if (parameters.size() >= param_index + 2) {
         // Convert string to Quantities
         casacore::Quantity x, y;
         try {
@@ -216,8 +225,10 @@ RegionState CrtfImporter::ImportAnnBox(std::vector<std::string>& parameters, std
     // box blcx blcy trcx trcy
     // centerbox cx cy width height
     // rotbox cx cy width height angle
-    // textbox cx cy width height angle
-    if (parameters.size() >= 5) {
+    // textbox cx cy width height [angle]
+    size_t name_index = parameters[0] == "ann" ? 1 : 0;
+    size_t num_values = parameters[name_index] == "rotbox" ? 5 : 4;
+    if (parameters.size() > name_index + num_values) {
         CARTA::RegionType type;
         auto first_param = parameters[0];
         if (first_param == "ann") {
@@ -253,7 +264,8 @@ RegionState CrtfImporter::ImportAnnEllipse(std::vector<std::string>& parameters,
 
     // ellipse cx cy bmaj bmin angle
     // circle cx cy r
-    if (parameters.size() >= 4) {
+    size_t num_values = region == "ellipse" ? 5 : 3;
+    if (parameters.size() >= param_index + num_values) {
         casacore::Quantity cx, cy, p3, p4, p5;
         float rotation(0.0);
         try {
@@ -326,18 +338,10 @@ RegionState CrtfImporter::ImportAnnPoly(std::vector<std::string>& parameters, st
     // (ann) line x1 y1 x2 y2
     // vector x1 y1 x2 y2
     // ruler x1 y1 x2 y2
-    if (parameters.size() >= 5) {
-        // Check: poly at least 3 points, line etc two points
-        if (region.find("poly") == 0) {
-            if (parameters.size() < 7) {
-                _errors.append(region + " syntax invalid.\n");
-                return region_state;
-            }
-        } else if (parameters.size() < 5) {
-            _errors.append(region + " syntax invalid.\n");
-            return region_state;
-        }
-
+    // Check: x,y pairs, poly at least 3 points, line etc two points
+    size_t num_values = parameters.size() - param_index;
+    size_t min_values = region.find("poly") == 0 ? 6 : 4;
+    if (num_values >= min_values && num_values % 2 == 0) {
         try {
             std::vector<CARTA::Point> control_points;
 
@@ -518,7 +522,7 @@ bool CrtfImporter::GetBoxControlPoints(
         casacore::readQuantity(p3, parameters[param_index++]);
         casacore::readQuantity(p4, parameters[param_index++]);
 
-        if ((region == "rotbox") || (region == "textbox" && parameters.size() > 5)) {
+        if ((region == "rotbox") || (region == "textbox" && param_index < parameters.size())) {
             casacore::Quantity angle;
             casacore::readQuantity(angle, parameters[param_index++]);
             rotation = angle.get("deg").getValue();

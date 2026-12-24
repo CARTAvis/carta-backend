@@ -239,6 +239,37 @@ TEST_F(RegionImportExportTest, TestCrtfPixExportImport) {
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
 }
 
+TEST_F(RegionImportExportTest, IncompleteLineKeepsOtherRegions) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    struct Line {
+        CARTA::FileType file_type;
+        std::string text;
+        int num_regions; // with the circle after the line
+        bool has_error;
+    };
+    std::vector<Line> lines = {{CARTA::CRTF, " ", 1, false}, {CARTA::CRTF, "color=red", 1, true}, {CARTA::CRTF, "ann", 1, true},
+        {CARTA::CRTF, "ann symbol [5pix]", 1, true}, {CARTA::CRTF, "ann circle [[5pix, 5pix]]", 1, true},
+        {CARTA::CRTF, "ellipse [[5pix, 5pix], [2pix, 3pix]]", 1, true}, {CARTA::CRTF, "ann box [[1pix, 1pix], [3pix]]", 1, true},
+        {CARTA::CRTF, "rotbox [[5pix, 5pix], [2pix, 2pix]]", 1, true}, {CARTA::CRTF, "line [[1pix, 2pix], [3pix, 4pix], [5pix]]", 1, true},
+        {CARTA::CRTF, "ann line [[1pix, 2pix], [3pix]]", 1, true}, {CARTA::CRTF, "circle [[5pix, 5pix], 2pix] color=", 2, false},
+        {CARTA::DS9_REG, "circle", 1, true}, {CARTA::DS9_REG, "circle(5,5,2) # =", 2, false},
+        {CARTA::DS9_REG, "circle(5,5,2) # color=", 2, false}, {CARTA::DS9_REG, "circle(5,5,2) # color =", 2, false},
+        {CARTA::DS9_REG, "global color=", 1, false}, {CARTA::DS9_REG, "# text(5,5) textangle=", 2, false}};
+
+    for (auto& line : lines) {
+        bool is_crtf(line.file_type == CARTA::CRTF);
+        std::string contents =
+            (is_crtf ? "#CRTFv0\n" : "image\n") + line.text + (is_crtf ? "\ncircle [[5pix, 5pix], 2pix]" : "\ncircle(5,5,2)");
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, line.file_type, contents, false, import_ack);
+        EXPECT_EQ(import_ack.regions_size(), line.num_regions) << line.text;
+        EXPECT_EQ(!import_ack.message().empty(), line.has_error) << line.text << ": " << import_ack.message();
+    }
+}
+
 TEST_F(RegionImportExportTest, TestCrtfWorldExportImport) {
     // frame 0
     auto image_path0 = FitsImages() / "noise_10px_10px.fits";
