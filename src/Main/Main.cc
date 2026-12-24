@@ -18,6 +18,7 @@
 #include "Session/SessionManager.h"
 #include "ThreadManager/ThreadManager.h"
 #include "Util/App.h"
+#include "Util/Casacore.h"
 #include "Util/FileSystem.h"
 #include "Util/Token.h"
 #include "WebBrowser.h"
@@ -99,6 +100,8 @@ int main(int argc, char* argv[]) {
             carta::logger::FlushLogFile();
             return 1;
         }
+
+        UsePrivateWorkDirectory();
 
         std::string auth_token = "";
 

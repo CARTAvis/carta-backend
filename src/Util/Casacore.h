@@ -29,6 +29,13 @@ casacore::String GetResolvedFilename(const std::string& root_dir, const std::str
     std::string& message, std::string* checked_dir = nullptr);
 
 /**
+ * @brief Makes casacore put large temporary images in a new folder that only the user can enter, instead of /tmp itself.
+ *
+ * Does nothing if the user has set casacore's option user.directories.work. The folder is removed when the program exits normally.
+ */
+void UsePrivateWorkDirectory();
+
+/**
  * @brief Checks that a path is the given folder or inside it.
  *
  * The check works on the text of the path, so symlinks inside the folder can still point anywhere. Open the returned path,

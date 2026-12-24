@@ -6,11 +6,16 @@
 
 #include "Casacore.h"
 
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/file.h>
 #include <algorithm>
 #include <regex>
 
 #include <casacore/casa/OS/File.h>
 #include <casacore/casa/Quanta/UnitMap.h>
+#include <casacore/casa/System/AipsrcVector.h>
+#include <casacore/casa/System/AppInfo.h>
 #include <casacore/images/Images/ImageExprParse.h>
 
 #include "ImageData/CartaMiriadImage.h"
@@ -18,6 +23,34 @@
 #include "Util/FileSystem.h"
 
 const std::regex GILDAS_REGEX(" *[a-zA-Z]+[ .]+\\(T[a-zA-Z_]+[*.]*\\) *");
+
+void UsePrivateWorkDirectory() {
+    using WorkOption = casacore::AipsrcVector<casacore::String>;
+    static std::string folder;
+    try {
+        casacore::AppInfo::workDirectories(); // reads the option on its first call, which would undo the change below
+        auto option = WorkOption::registerRC("user.directories.work", casacore::Vector<casacore::String>());
+        if (!WorkOption::get(option).empty()) {
+            return;
+        }
+
+        // absolute, because main() changes the working directory later
+        folder = (fs::absolute(fs::temp_directory_path()) / "carta-XXXXXX").string();
+        if (mkdtemp(folder.data())) {
+            // systemd-tmpfiles doesn't remove a locked folder, however old it is
+            flock(open(folder.c_str(), O_RDONLY | O_CLOEXEC), LOCK_SH);
+            WorkOption::set(option, casacore::Vector<casacore::String>(1, folder));
+            std::atexit([]() {
+                std::error_code error_code;
+                fs::remove_all(folder, error_code);
+            });
+            return;
+        }
+    } catch (const std::exception& e) {
+        spdlog::debug("{}", e.what());
+    }
+    spdlog::warn("Could not make a private folder for temporary images. Other users may be able to read them.");
+}
 
 /**
  * @details This function constructs an absolute file path using a specified root directory,
