@@ -131,7 +131,7 @@ public:
     bool BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id);
     bool ExecuteAnimationFrame();
     void ExecuteAnimationFrameInner(int animation_id);
-    void StopAnimation(int file_id, const ::CARTA::AnimationFrame& frame);
+    void StopAnimation();
     void HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message);
     int CurrentFlowWindowSize() {
         return _animation_object->CurrentFlowWindowSize();

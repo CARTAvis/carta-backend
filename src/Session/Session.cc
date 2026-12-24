@@ -2497,18 +2497,10 @@ bool Session::ExecuteAnimationFrame() {
     return recycle_task;
 }
 
-void Session::StopAnimation(int file_id, const CARTA::AnimationFrame& frame) {
-    if (!_animation_object) {
-        return;
+void Session::StopAnimation() {
+    if (_animation_object) {
+        _animation_object->_stop_called = true;
     }
-
-    if (_animation_object->_file_id != file_id) {
-        spdlog::error(
-            "{} Session::StopAnimation called with file id {}. Expected file id {}", fmt::ptr(this), file_id, _animation_object->_file_id);
-        return;
-    }
-
-    _animation_object->_stop_called = true;
 }
 
 int Session::CalculateAnimationFlowWindow() {
@@ -2552,6 +2544,7 @@ void Session::CheckCancelAnimationOnFileClose(int file_id) {
         return;
     }
     _animation_object->_file_open = false;
+    _animation_object->_stop_called = true;
     _animation_object->CancelExecution();
 }
 
