@@ -28,6 +28,12 @@ bool ImageFitter::FitImage(size_t width, size_t height, float* image, double bea
     std::vector<CARTA::GaussianComponent>& initial_values, const std::vector<bool>& fixed_params, double background_offset,
     CARTA::FittingSolverType solver, bool create_model_image, bool create_residual_image, CARTA::FittingResponse& fitting_response,
     GeneratorProgressCallback progress_callback, size_t offset_x, size_t offset_y) {
+    if (initial_values.empty()) {
+        fitting_response.set_message("no components to fit");
+        fitting_response.set_success(false);
+        return false;
+    }
+
     bool success = false;
     _fit_data.stop_fitting = false;
     _integrated_flux_values.clear();
