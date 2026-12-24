@@ -40,3 +40,15 @@ TEST(AnimationTest, TestTileConfirmedBeforeAnimationStarts) {
     session.HandleAnimationFlowControlEvt(confirmation);
     EXPECT_FALSE(session.AnimationRunning());
 }
+
+TEST(AnimationTest, TestNewAnimationEndsOldOne) {
+    // Play, Stop and Play in quick succession start two animations, and the stop reaches neither. Only the last one may go on.
+    AnimationSession session;
+    CARTA::StartAnimation start;
+    start.set_frame_rate(5);
+    start.set_looping(true);
+    auto old_animation = session.BuildAnimationObject(start, 0);
+    auto new_animation = session.BuildAnimationObject(start, 0);
+    EXPECT_FALSE(session.ExecuteAnimationFrame(old_animation));
+    EXPECT_TRUE(session.ExecuteAnimationFrame(new_animation));
+}

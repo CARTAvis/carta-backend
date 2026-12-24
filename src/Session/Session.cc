@@ -2244,7 +2244,7 @@ void Session::SendLogEvent(const std::string& message, std::vector<std::string> 
 // *********************************************************************************
 // ANIMATION
 
-bool Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id) {
+std::shared_ptr<AnimationObject> Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id) {
     CARTA::AnimationFrame start_frame, first_frame, last_frame, delta_frame;
     int file_id;
     uint32_t frame_rate;
@@ -2267,16 +2267,18 @@ bool Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_
 
     if (_frames.count(file_id)) {
         _frames.at(file_id)->SetAnimationViewSettings(msg.required_tiles());
-        std::atomic_store(&_animation_object, std::make_shared<AnimationObject>(file_id, start_frame, first_frame, last_frame, delta_frame,
-                                                  msg.matched_frames(), stokes_indices, frame_rate, looping, reverse_at_end, always_wait));
+        auto animation = std::make_shared<AnimationObject>(file_id, start_frame, first_frame, last_frame, delta_frame, msg.matched_frames(),
+            stokes_indices, frame_rate, looping, reverse_at_end, always_wait);
+        if (auto old_animation = std::atomic_exchange(&_animation_object, animation)) {
+            old_animation->_stop_called = true; // it may have been built only after the stop that was meant for it
+        }
         auto ack_message = Message::StartAnimationAck(true, _animation_id, "Starting animation");
         SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
-    } else {
-        auto ack_message = Message::StartAnimationAck(false, _animation_id, "Incorrect file ID");
-        SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
-        return false;
+        return animation;
     }
-    return true;
+    auto ack_message = Message::StartAnimationAck(false, _animation_id, "Incorrect file ID");
+    SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
+    return nullptr;
 }
 
 void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animation_id) {
@@ -2451,8 +2453,7 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
     }
 }
 
-bool Session::ExecuteAnimationFrame() {
-    auto animation = std::atomic_load(&_animation_object);
+bool Session::ExecuteAnimationFrame(const std::shared_ptr<AnimationObject>& animation) {
     CARTA::AnimationFrame curr_frame;
     bool recycle_task = true;
 
@@ -2529,8 +2530,7 @@ void Session::StopAnimation() {
     }
 }
 
-int Session::CalculateAnimationFlowWindow() {
-    auto animation = std::atomic_load(&_animation_object);
+int Session::CalculateAnimationFlowWindow(const std::shared_ptr<AnimationObject>& animation) {
     int gap;
 
     if (animation->_going_forward) {
@@ -2561,12 +2561,12 @@ void Session::HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message
 
     animation->_last_flow_frame = message.received_frame();
 
-    gap = CalculateAnimationFlowWindow();
+    gap = CalculateAnimationFlowWindow(animation);
 
     if (animation->_waiting_flow_event) {
-        if (gap <= CurrentFlowWindowSize()) {
+        if (gap <= animation->CurrentFlowWindowSize()) {
             animation->_waiting_flow_event = false;
-            OnMessageTask* tsk = new AnimationTask(this);
+            OnMessageTask* tsk = new AnimationTask(this, animation);
             ThreadManager::QueueTask(tsk);
         }
     }
