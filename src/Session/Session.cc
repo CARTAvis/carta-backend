@@ -1483,17 +1483,25 @@ void Session::OnSaveFile(const CARTA::SaveFile& save_file, uint32_t request_id) 
             SendLogEvent(error, {"Saving a file"}, CARTA::ErrorSeverity::ERROR);
             save_file_ack.set_success(false);
             save_file_ack.set_message(error);
-        } else if (region_id) {
-            std::shared_ptr<Region> _region = _region_handler->GetRegion(region_id);
-            if (_region) {
-                active_frame->SaveFile(_top_level_folder, save_file, save_file_ack, _region);
-            } else {
-                save_file_ack.set_success(false);
-                save_file_ack.set_message("No region with id {} found.", region_id);
-            }
         } else {
-            // Save full image
-            _frames.at(file_id)->SaveFile(_top_level_folder, save_file, save_file_ack, nullptr);
+            try {
+                if (region_id) {
+                    std::shared_ptr<Region> _region = _region_handler->GetRegion(region_id);
+                    if (_region) {
+                        active_frame->SaveFile(_top_level_folder, save_file, save_file_ack, _region);
+                    } else {
+                        save_file_ack.set_success(false);
+                        save_file_ack.set_message("No region with id {} found.", region_id);
+                    }
+                } else {
+                    // Save full image
+                    _frames.at(file_id)->SaveFile(_top_level_folder, save_file, save_file_ack, nullptr);
+                }
+            } catch (const fs::filesystem_error& error) {
+                // The text of what() has the full path in it
+                save_file_ack.set_success(false);
+                save_file_ack.set_message(fmt::format("Cannot save image: {}.", error.code().message()));
+            }
         }
 
         // Send response message
