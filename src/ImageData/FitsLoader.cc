@@ -112,6 +112,7 @@ void FitsLoader::AllocateImage(const std::string& hdu) {
                     _image.reset(new CartaFitsImage(_filename, hdu_num));
                 } catch (const casacore::AipsError& err) {
                     spdlog::error(err.getMesg());
+                    throw;
                 }
             } else {
                 auto error = err.getMesg();

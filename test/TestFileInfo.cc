@@ -428,6 +428,25 @@ TEST_F(FileExtInfoLoaderTest, DecompressedFitsIsPrivate) {
     fs::remove(foreign);
 }
 
+TEST_F(FileExtInfoLoaderTest, FitsHduWithoutRowsAfterImage) {
+    auto path = (TestRoot() / "data" / "generated" / "empty_extension.fits").string();
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long shape[] = {4, 4}, no_rows[] = {4, 0};
+    fits_create_file(&fptr, ("!" + path).c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 2, shape, &status);
+    fits_create_img(fptr, FLOAT_IMG, 2, no_rows, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path));
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    std::string message;
+    EXPECT_TRUE(ext_info_loader.FillFitsFileInfoMap(hdu_info_map, path, message));
+    EXPECT_EQ(hdu_info_map.size(), 1);
+    EXPECT_EQ(hdu_info_map.count("0"), 1);
+}
+
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {
     // cfitsio would read <tmp>/a.fits(<tmp>/out/<name>) as "copy <tmp>/a.fits to <tmp>/out/<name>"
     auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-cfitsio-syntax-test";
