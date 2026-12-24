@@ -174,6 +174,14 @@ public:
         }
         return true;
     }
+
+    static CARTA::ImportRegionAck ImportContents(CARTA::FileType file_type, const std::string& contents) {
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"), "0"));
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, file_type, contents, false, import_ack);
+        return import_ack;
+    }
 };
 
 TEST_F(RegionImportExportTest, TestCrtfPixExportImport) {
@@ -618,4 +626,22 @@ TEST_F(RegionImportExportTest, IncompleteExportIsAnError) {
     EXPECT_EQ(read(old_file).rfind("#CRTF", 0), 0);
     EXPECT_EQ(fs::status(old_file).permissions(), fs::perms(0640));
     fs::remove_all(folder);
+}
+
+TEST_F(RegionImportExportTest, Ds9CompositeKeepsAllShapes) {
+    // DS9 writes || after every shape of a composite region except the last one
+    auto pixel_ack = ImportContents(CARTA::DS9_REG,
+        "image\n# composite(5,5,0) || composite=1\ncircle(5,5,2) || # color=red\nbox(5,5,4,2,0)|| # color=red\n"
+        "point(3,3) || # point=circle\npolygon(2,2,4,2,3,4) ||\nellipse(5,5,3,2,0)\n");
+    EXPECT_EQ(pixel_ack.regions_size(), 5);
+    EXPECT_EQ(pixel_ack.message(), "");
+
+    auto world_ack = ImportContents(
+        CARTA::DS9_REG, "icrs\n# composite(0,30,0) || composite=1\ncircle(0,30,20\") || # color=red\nbox(0,30,40\",20\",0)\n");
+    EXPECT_EQ(world_ack.regions_size(), 2);
+    EXPECT_EQ(world_ack.message(), "");
+
+    auto text_ack = ImportContents(CARTA::DS9_REG, "image\n# text(5,5) text={a || b}\n");
+    ASSERT_EQ(text_ack.region_styles_size(), 1);
+    EXPECT_EQ(text_ack.region_styles().begin()->second.annotation_style().text_label0(), "a || b");
 }

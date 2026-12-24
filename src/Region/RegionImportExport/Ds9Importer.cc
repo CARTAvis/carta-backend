@@ -122,6 +122,9 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     std::unordered_map<std::string, std::string> properties;
     ParseRegionParameters(file_line, parameters, properties);
 
+    // Each shape of a composite region except the last one is followed by ||
+    parameters.erase(std::remove(parameters.begin(), parameters.end(), "||"), parameters.end());
+
     RegionProperties region_properties;
     if (parameters.empty()) {
         return region_properties;
