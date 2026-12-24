@@ -742,7 +742,8 @@ void Ds9Importer::ImportFontStyle(std::unordered_map<std::string, std::string>& 
 bool Ds9Importer::ParameterToQuantity(
     std::string& parameter, bool is_angle, bool is_xy, std::string& region_name, casacore::Quantity& param_quantity) {
     if (Ds9ToCasacoreUnit(region_name, parameter)) {
-        if (is_angle) {
+        // Only RA is given in hours; like DS9, read galactic and ecliptic longitude in degrees
+        if (is_angle || _file_coord_frame == "GALACTIC" || _file_coord_frame == "ECLIPTIC") {
             ConvertTimeFormatToAngle(parameter);
         }
 

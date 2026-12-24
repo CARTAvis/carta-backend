@@ -495,3 +495,18 @@ TEST_F(RegionImportExportTest, CrtfOutlinedPointHasPositiveThickness) {
         EXPECT_EQ(import_ack.region_styles().begin()->second.annotation_style().point_shape(), shape);
     }
 }
+
+TEST_F(RegionImportExportTest, Ds9GalacticSexagesimalLongitudeIsInDegrees) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "galactic\npoint(109.858109,-31.562546)\npoint(109:51:29.19,-31:33:45.16)\n"; // the reference pixel
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 2);
+    for (const auto& [region_id, region_info] : import_ack.regions()) {
+        EXPECT_NEAR(region_info.control_points(0).x(), 5.0, 0.1);
+        EXPECT_NEAR(region_info.control_points(0).y(), 5.0, 0.1);
+    }
+}
