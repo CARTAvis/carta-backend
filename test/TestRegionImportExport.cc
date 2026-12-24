@@ -665,3 +665,19 @@ TEST_F(RegionImportExportTest, SecondGlobalLineAddsToTheFirst) {
         EXPECT_EQ(style.color(), "yellow");
     }
 }
+
+TEST_F(RegionImportExportTest, CrtfGlobalFontAndSymbol) {
+    std::string global = "#CRTFv0\nglobal font=Courier, fontsize=14, fontstyle=bold, symsize=7, symthick=0\n";
+    auto text_ack = ImportContents(CARTA::CRTF, global + "text [[5pix, 5pix], 'hello'], fontsize=20\n");
+    ASSERT_EQ(text_ack.region_styles_size(), 1) << text_ack.message();
+    auto text_style = text_ack.region_styles().begin()->second.annotation_style();
+    EXPECT_EQ(text_style.font(), "Courier");
+    EXPECT_EQ(text_style.font_style(), "bold");
+    EXPECT_EQ(text_style.font_size(), 20); // the setting on the region's own line wins
+
+    auto symbol_ack = ImportContents(CARTA::CRTF, global + "ann symbol [[5pix, 5pix], o]\n");
+    ASSERT_EQ(symbol_ack.region_styles_size(), 1) << symbol_ack.message();
+    auto symbol_style = symbol_ack.region_styles().begin()->second.annotation_style();
+    EXPECT_EQ(symbol_style.point_width(), 7);
+    EXPECT_EQ(symbol_style.point_shape(), CARTA::PointAnnotationShape::CIRCLE_LINED);
+}
