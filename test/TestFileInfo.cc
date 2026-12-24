@@ -387,6 +387,14 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAxisKeywordWithLetter) {
         "Shape", "[2, 2] (NA, NA)");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsReferenceCoordsInDegrees) {
+    TestSession t_session;
+    t_session.TestGzFitsEntry(
+        {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+            Card("CTYPE1", "'RA---TAN'"), Card("CRVAL1", "275.0875"), Card("CTYPE2", "'DEC--TAN'"), Card("CRVAL2", "-16.2022")},
+        "Image ref coords (deg)", "[275.0875 deg, -16.2022 deg]");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
     auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
     std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");

@@ -1337,7 +1337,7 @@ std::string FileExtInfoLoader::ConvertCoordsToDeg(const std::string& type, const
     if (coord.isConform("deg")) {
         coord_deg = (type == "Longitude" && coord.get("deg").getValue() < 0) ? (coord + pi2).get("deg") : coord.get("deg");
     }
-    return fmt::format("{}", coord_deg);
+    return fmt::format("{:.10g} {}", coord_deg.getValue(), coord_deg.getUnit());
 }
 
 std::string FileExtInfoLoader::ConvertIncrementToArcsec(const casacore::Quantity& inc0, const casacore::Quantity& inc1) {
