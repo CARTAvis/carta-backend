@@ -8,6 +8,7 @@
 
 #include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageMoments.h"
+#include "ImageGenerators/MomentGenerator.h"
 #include "Logger/Logger.h"
 #include "Region/RegionHandler.h"
 
@@ -134,6 +135,14 @@ public:
             CompareImageData(casa_moment_image, carta_moment_image);
         }
     }
+
+    static std::string GetHistory(const GeneratedImage& image) {
+        std::string history;
+        for (const auto& entry : image.image->logger()) {
+            history += entry.message();
+        }
+        return history;
+    }
 };
 
 TEST_F(MomentTest, CheckConsistency) {
@@ -170,4 +179,47 @@ TEST_F(MomentTest, RegionMomentsAsFirstRegionRequest) {
     EXPECT_TRUE(region_handler.CalculateMoments(0, region_id, frame, [](float) {}, request, response, images));
     EXPECT_TRUE(response.success()) << response.message();
     EXPECT_EQ(images.size(), 1);
+}
+
+TEST_F(MomentTest, OtherRestFrequencyLeavesImageUnchanged) {
+    const double image_rest_freq(1.42), moment_rest_freq(1.5); // GHz
+
+    for (const casacore::String unit : {"Hz", "GHz"}) {
+        SCOPED_TRACE(unit);
+        auto path = (TestRoot() / "data" / "generated" / ("moment_rest_freq_" + unit + ".image")).string();
+        double scale = casacore::Quantity(1, "GHz").getValue(unit);
+        {
+            casacore::SpectralCoordinate spectral_coord(casacore::MFrequency::LSRK, image_rest_freq * 1e9, 1e5, 0, image_rest_freq * 1e9);
+            spectral_coord.setWorldAxisUnits(casacore::Vector<casacore::String>(1, unit));
+            auto csys = casacore::CoordinateUtil::defaultCoords2D();
+            csys.addCoordinate(spectral_coord);
+            casacore::PagedImage<float> image(casacore::IPosition(3, 8, 8, 10), csys, path);
+            image.set(1.0);
+        }
+
+        auto image = std::make_shared<casacore::PagedImage<float>>(path);
+        ASSERT_EQ(image->coordinates().spectralCoordinate().worldAxisUnits()(0), unit);
+        ASSERT_DOUBLE_EQ(image->coordinates().spectralCoordinate().restFrequency(), image_rest_freq * scale);
+
+        CARTA::MomentRequest request;
+        request.add_moments(CARTA::Moment::INTENSITY_WEIGHTED_COORD);
+        request.mutable_spectral_range()->set_max(9);
+        request.set_rest_freq(moment_rest_freq * 1e9);
+        CARTA::MomentResponse response;
+        std::vector<GeneratedImage> images;
+        casacore::ImageRegion region(casacore::LCBox(image->shape()));
+        MomentGenerator(path, image).CalculateMoments(0, region, 2, -1, 0, [](float) {}, request, response, images, RegionState(), "I");
+        ASSERT_TRUE(response.success()) << response.message();
+        ASSERT_EQ(images.size(), 1);
+
+        // Another program can still write to the image, and its rest frequency is the same
+        EXPECT_FALSE(image->table().hasLock(casacore::FileLocker::Write));
+        EXPECT_DOUBLE_EQ(image->coordinates().spectralCoordinate().restFrequency(), image_rest_freq * scale);
+
+        // The moment image and its history have the velocities for the requested rest frequency
+        auto velocity = [&](int channel) { return casacore::C::c / 1e3 * (1.0 - (image_rest_freq + channel * 1e-4) / moment_rest_freq); };
+        EXPECT_NEAR(images[0].image->getAt(casacore::IPosition(3, 0)), (velocity(0) + velocity(9)) / 2.0, 0.01);
+        EXPECT_NE(GetHistory(images[0]).find(fmt::format("[{:.4f}, {:.4f}](km/s)", velocity(0), velocity(9))), std::string::npos)
+            << GetHistory(images[0]);
+    }
 }
