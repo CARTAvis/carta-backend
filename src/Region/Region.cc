@@ -8,6 +8,8 @@
 
 #include "Region.h"
 
+#include <cmath>
+
 #include <casacore/lattices/LRegions/LCExtension.h>
 #include <casacore/lattices/LRegions/RegionType.h>
 
@@ -16,24 +18,32 @@
 using namespace carta;
 
 Region::Region(const RegionState& state, std::shared_ptr<casacore::CoordinateSystem> csys)
-    : _coord_sys(csys), _region_state(state), _valid(CheckPoints(state.control_points, state.type)), _lcregion_set(false) {}
+    : _coord_sys(csys), _region_state(state), _valid(CheckRegionState(state)), _lcregion_set(false) {}
 
 // *************************************************************************
 // Region settings
 
-bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
+bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed, std::shared_ptr<casacore::CoordinateSystem> csys) {
     // Update region from region state
-    bool valid = CheckPoints(new_state.control_points, new_state.type);
+    bool valid = CheckRegionState(new_state);
     bool changed(false);
 
     if (valid) {
         // Discern changes, set new region state and reset the caches at once, so no thread gets the new state and then an old
         // LCRegion, and so two threads updating the region compare their new state with the state the other one set.
         std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
-        changed = _region_state.RegionChanged(new_state);
-        _region_state = new_state;
-        if (changed) {
-            ResetRegionCache();
+        bool ref_file_changed = (_region_state.reference_file_id != new_state.reference_file_id);
+        if (ref_file_changed && !csys) {
+            valid = false;
+        } else {
+            changed = (_region_state != new_state);
+            _region_state = new_state;
+            if (ref_file_changed) {
+                _coord_sys = std::move(csys);
+            }
+            if (changed) {
+                ResetRegionCache();
+            }
         }
     }
 
@@ -46,6 +56,7 @@ bool Region::UpdateRegion(const RegionState& new_state, bool* region_changed) {
 void Region::ResetRegionCache() {
     _lcregion.reset();
     _lcregion_set = false;
+    _lcregion_file_id = -1;
     ++_lcregion_version;
     _region_converter.reset();
 }
@@ -54,13 +65,25 @@ std::shared_ptr<RegionConverter> Region::GetRegionConverter() {
     // Create converter if needed, and return a copy of the pointer so the caller can use it after the lock is released
     std::lock_guard<std::mutex> guard(_region_converter_mutex);
     if (!_region_converter) {
-        _region_converter = std::make_shared<RegionConverter>(GetRegionState(), _coord_sys);
+        RegionState region_state;
+        std::shared_ptr<casacore::CoordinateSystem> coord_sys;
+        {
+            std::lock_guard<std::mutex> state_guard(_region_state_mutex);
+            region_state = _region_state;
+            coord_sys = _coord_sys;
+        }
+        _region_converter = std::make_shared<RegionConverter>(region_state, coord_sys);
     }
     return _region_converter;
 }
 
 // *************************************************************************
 // Parameter checking
+
+bool Region::CheckRegionState(const RegionState& state) {
+    // Check the points, and that the rotation is finite: a NaN rotation gives a mask with no pixels
+    return CheckPoints(state.control_points, state.type) && std::isfinite(state.rotation);
+}
 
 bool Region::CheckPoints(const std::vector<CARTA::Point>& points, CARTA::RegionType type) {
     // check number of points and that values are finite
@@ -152,12 +175,12 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
     }
 
-    // Check cache: LCRegion and flag must be read together
+    // Check cache: LCRegion, flag and file id must be read together
     bool use_cache = stokes_source.IsOriginalImage();
     int lcregion_version(0);
     if (use_cache) {
         std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        if (_lcregion_set) {
+        if (_lcregion_set && _lcregion_file_id == file_id) {
             return _lcregion; // nullptr if outside image
         }
         lcregion_version = _lcregion_version;
@@ -166,6 +189,12 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
     // Create LCRegion from TableRecord
     casacore::TableRecord region_record;
     auto region_state = GetRegionState();
+    if (region_state.IsAnnotation() || region_state.IsLineType()) {
+        return lcregion;
+    }
+    if (region_state.reference_file_id != file_id) {
+        return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
+    }
     if (region_state.IsRotbox()) {
         // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
         region_record = GetRotboxRecordForLCRegion(region_state, image_shape);
@@ -185,6 +214,7 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         if (lcregion_version == _lcregion_version) {
             _lcregion = lcregion;
             _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
+            _lcregion_file_id = file_id;
         }
     }
 
@@ -199,9 +229,11 @@ std::shared_ptr<casacore::LCRegion> Region::GetCachedLCRegion(int file_id, const
     }
 
     if (IsInReferenceImage(file_id)) {
-        // Return _lcregion even if unassigned
         std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        return _lcregion;
+        if (_lcregion_set && _lcregion_file_id == file_id) {
+            return _lcregion;
+        }
+        return lcregion;
     } else {
         return GetRegionConverter()->GetCachedLCRegion(file_id);
     }
