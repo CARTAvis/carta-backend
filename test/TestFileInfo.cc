@@ -468,6 +468,24 @@ TEST_F(SaveRequestTest, RangeWithoutEndGoesToTheLastChannel) {
     EXPECT_EQ(loader->GetImage()->shape(), casacore::IPosition(3, 4, 4, 2));
 }
 
+TEST_F(SaveRequestTest, ErrorDoesNotShowTheTopLevelFolder) {
+    std::ofstream(folder / "file.txt") << "not a folder";
+    CARTA::SaveFile save_file;
+    save_file.set_output_file_directory("file.txt");
+    auto ack = Save(save_file);
+    EXPECT_FALSE(ack.success());
+    EXPECT_NE(ack.message().find("/file.txt"), std::string::npos) << ack.message();
+    EXPECT_EQ(ack.message().find(folder.string()), std::string::npos) << ack.message();
+
+    // A folder of the same name inside it is still shown
+    auto same_name = folder / folder.relative_path();
+    fs::create_directories(same_name);
+    std::ofstream(same_name / "file.txt") << "not a folder";
+    save_file.set_output_file_directory((folder.relative_path() / "file.txt").string());
+    ack = Save(save_file);
+    EXPECT_NE(ack.message().find(" " + (folder / "file.txt").string()), std::string::npos) << ack.message();
+}
+
 class SaveRestFrequencyTest : public ::testing::Test {
 public:
     static constexpr double REST_FREQ = 1.42e9;

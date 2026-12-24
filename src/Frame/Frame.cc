@@ -1975,6 +1975,18 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     int file_id(save_file_msg.file_id());
     save_file_ack.set_file_id(file_id);
     std::string message;
+    auto without_root_folder = [&root_folder](std::string text) {
+        // A top-level folder of / hides nothing, and would match every separator
+        if (root_folder.size() > 1) {
+            auto found = text.find(root_folder);
+            while (found != std::string::npos) {
+                text.erase(found, root_folder.size());
+                // Go on after this path, which can have a folder of the same name in it
+                found = text.find(root_folder, text.find_first_of(" \t\n'\"),:", found));
+            }
+        }
+        return text;
+    };
 
     if (output_filename.empty()) {
         message = "Cannot save image with no filename.";
@@ -2093,9 +2105,8 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
             }
             image = cloned_image.get();
         } catch (const casacore::AipsError& error) {
-            message = error.getMesg();
             save_file_ack.set_success(false);
-            save_file_ack.set_message(message);
+            save_file_ack.set_message(without_root_folder(error.getMesg()));
             return;
         }
     } else {
@@ -2132,21 +2143,10 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
         }
     } catch (const casacore::AipsError& error) {
         message += error.getMesg();
-        save_file_ack.set_success(false);
-        save_file_ack.set_message(message);
-        return;
-    }
-
-    // Remove the root folder from the ack message
-    if (!root_folder.empty()) {
-        std::size_t found = message.find(root_folder);
-        if (found != std::string::npos) {
-            message.replace(found, root_folder.size(), "");
-        }
     }
 
     save_file_ack.set_success(success);
-    save_file_ack.set_message(message);
+    save_file_ack.set_message(without_root_folder(message));
 }
 
 // Export FileLoader::ImageRef image to CASA file
