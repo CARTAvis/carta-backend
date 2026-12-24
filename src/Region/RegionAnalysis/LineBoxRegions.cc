@@ -22,7 +22,7 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
     // Returns whether regions were set successfully.
 
     // Check input parameters
-    if (line_width < 1 || line_width > 20) {
+    if (line_width < 1) {
         message = fmt::format("Invalid averaging width: {}.", line_width);
         spdlog::error(message);
         return false;

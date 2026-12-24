@@ -1100,6 +1100,47 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
         return false;
     }
 
+    // Convert pv cut to the previewed image if it was drawn on another one
+    double width_scale(1.0);
+    if (source_region_state.reference_file_id != cube_parameters.file_id) {
+        // Do not collide with line spatial profile (coord sys copy crash)
+        std::lock_guard<std::mutex> profile_lock(_line_profile_mutex);
+        auto cut_region = GetRegion(preview_cut->GetRegionId());
+        auto source_frame = GetFrame(cube_parameters.file_id);
+        if (!cut_region || !source_frame) {
+            pv_response.set_message("PV cut region or previewed image was closed.");
+            return false;
+        }
+
+        RegionConverter converter(source_region_state, cut_region->CoordinateSystem());
+        auto source_csys = source_frame->CoordinateSystem();
+        auto points = source_region_state.control_points;
+        casacore::Vector<casacore::Double> x, y;
+        if (!converter.PointsToImagePixels(points, source_csys, x, y, true)) {
+            pv_response.set_message("Failed to convert PV cut region to the previewed image.");
+            return false;
+        }
+        source_region_state.control_points = {Message::Point(x(0), y(0)), Message::Point(x(1), y(1))};
+
+        // Convert the width with a point next to the middle of the cut, on the other side if there is no sky on the first
+        auto distance_to_line = [](double line_x, double line_y, double point_x, double point_y) {
+            return std::abs(line_x * point_y - line_y * point_x) / std::hypot(line_x, line_y);
+        };
+        double dx(points[1].x() - points[0].x()), dy(points[1].y() - points[0].y());
+        double cut_length = std::hypot(dx, dy);
+        auto middle = Message::Point((points[0].x() + points[1].x()) / 2, (points[0].y() + points[1].y()) / 2);
+        for (double side : {1.0, -1.0}) {
+            auto next = Message::Point(middle.x() - side * dy / cut_length, middle.y() + side * dx / cut_length);
+            casacore::Vector<casacore::Double> width_x, width_y;
+            if (cut_length > 0 && converter.PointsToImagePixels({middle, next}, source_csys, width_x, width_y, true)) {
+                width_scale = distance_to_line(x(1) - x(0), y(1) - y(0), width_x(1) - width_x(0), width_y(1) - width_y(0)) /
+                              distance_to_line(dx, dy, next.x() - middle.x(), next.y() - middle.y());
+                break;
+            }
+        }
+    }
+    width_scale /= cube_parameters.rebin_xy;
+
     // Set new pv cut region in preview image.
     int preview_cut_id(TEMP_REGION_ID);
     auto preview_cut_state = preview_cube->GetPvCutRegion(source_region_state, frame_id);
@@ -1116,9 +1157,10 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 
     LineBoxRegions line_box_regions;
     auto line_width = preview_cut->GetWidth();
-    if (line_width > 0 && cube_parameters.rebin_xy > 1) {
-        // Nearest odd width in rebinned pixels: an even one takes in one more row if the line is on pixel centers
-        line_width = 2 * (line_width / (2 * cube_parameters.rebin_xy)) + 1;
+    if (line_width > 0 && std::abs(width_scale - 1.0) > 1e-3) {
+        // Nearest odd width in preview pixels: an even one takes in one more row if the line is on pixel centers
+        double max_width = 2.0 * (preview_frame->Width() + preview_frame->Height()); // for very different pixel sizes
+        line_width = 2 * int(std::min(max_width, line_width * width_scale) / 2 + 1e-3) + 1;
     }
     casacore::Quantity increment;
     std::vector<RegionState> box_regions;

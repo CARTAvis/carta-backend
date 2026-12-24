@@ -803,6 +803,63 @@ TEST_F(PvGeneratorTest, PvPreviewOfCutOffFileFails) {
     }
 }
 
+TEST_F(PvGeneratorTest, PvPreviewOfCutOnMatchedImage) {
+    // Two images of the same sky with the square of the row number in every pixel. Pixel (4, 3) of the first is at (20, 24) in the second,
+    // which has pixels of a quarter of the width and half the height.
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (int i = 0; i < 2; ++i) {
+        std::shared_ptr<casacore::ImageInterface<float>> source;
+        ASSERT_TRUE(OpenImage(source, FitsImages() / "noise_3d.fits")); // 10x10x10 image
+        auto csys = source->coordinates();
+        casacore::Vector<casacore::Double> pixel(3, 0.0), increment(csys.increment().copy());
+        pixel(0) = i ? 20 : 4;
+        pixel(1) = i ? 24 : 3;
+        increment(0) /= i ? 4 : 1;
+        increment(1) /= i ? 2 : 1;
+        csys.setReferencePixel(pixel);
+        csys.setIncrement(increment);
+
+        auto path = TestRoot() / "data" / "generated" / fmt::format("matched_preview_{}.image", i);
+        {
+            int size = i ? 40 : 10;
+            casacore::PagedImage<float> image(casacore::IPosition(3, size, size, 10), csys, path.string());
+            for (int y = 0; y < size; ++y) {
+                image.putSlice(casacore::Array<float>(casacore::IPosition(3, size, 1, 10), float(y * y)), casacore::IPosition(3, 0, y, 0));
+            }
+        }
+        frames.push_back(std::make_shared<Frame>(0, FileLoader::GetLoader(path), "0"));
+    }
+
+    // Preview of the second image, cut along row 3 of the first. The width of 3 pixels is 6 there, so it averages 7 rows.
+    carta::RegionHandler region_handler;
+    int cut_id(-1);
+    std::vector<float> endpoints = {6.0, 3.0, 2.0, 3.0};
+    SetPvCut(region_handler, 0, cut_id, endpoints, frames[0]->CoordinateSystem());
+    auto wide_values = GetPreviewValues(region_handler, PvPreviewRequest(1, cut_id, 20, 3, 1), frames[1]); // 40 pixels there
+    EXPECT_FALSE(wide_values.empty());
+    auto values = GetPreviewValues(region_handler, PvPreviewRequest(1, cut_id, 3, 3, 1), frames[1]);
+    ASSERT_FALSE(values.empty());
+    for (auto value : values) {
+        EXPECT_NEAR(value, 24 * 24 + 4, 1e-2);
+    }
+
+    // Moved to row 5
+    RegionState moved_state(0, CARTA::RegionType::LINE, {Message::Point(6.0, 5.0), Message::Point(2.0, 5.0)}, 0.0);
+    EXPECT_TRUE(region_handler.UpdatePvPreviewRegion(cut_id, moved_state));
+    bool updated(false);
+    region_handler.UpdatePvPreviewImage(1, cut_id, false, [&](CARTA::PvResponse& pv_response, carta::GeneratedImage&) {
+        updated = pv_response.success();
+        auto& bytes = pv_response.preview_data().image_data();
+        std::vector<float> moved_values(bytes.size() / sizeof(float));
+        memcpy(moved_values.data(), bytes.data(), bytes.size());
+        ASSERT_EQ(moved_values.size(), values.size());
+        for (auto value : moved_values) {
+            EXPECT_NEAR(value, 28 * 28 + 4, 1e-2);
+        }
+    });
+    EXPECT_TRUE(updated);
+}
+
 TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
     // CASA image with the channel number in every pixel. The mask hides x = 4 and 5, and all of channel 1.
     auto path = TestRoot() / "data" / "generated" / "masked_preview.image";
