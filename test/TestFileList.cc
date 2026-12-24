@@ -7,6 +7,8 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <fstream>
+
 #include "CommonTestUtilities.h"
 #include "FileList/FileListHandler.h"
 #include "Util/Message.h"
@@ -163,6 +165,31 @@ TEST_F(FileListTest, AccessSymlinkedFolder) {
     TestFileList(top_level_folder, "", FileListTest::FileListRequest("mix"));
 
     fs::remove_all(top_level_folder);
+}
+
+TEST_F(FileListTest, NoPreviewOfHugeRegionFile) {
+    auto folder = fs::weakly_canonical(fs::temp_directory_path()) / "carta_huge_region_file_test";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+    std::ofstream(folder / "huge.crtf") << "#CRTF\n#";
+    CARTA::RegionFileInfoRequest request;
+    request.set_directory(".");
+    request.set_file("huge.crtf");
+    FileListHandler file_list_handler(folder.string(), "");
+    FileListHandler::ResultMsg result_msg;
+
+    CARTA::RegionFileInfoResponse response;
+    file_list_handler.OnRegionFileInfoRequest(request, response, result_msg);
+    EXPECT_TRUE(response.success());
+
+    // Sparse, so it takes no space on disk
+    fs::resize_file(folder / "huge.crtf", 110'000'000);
+    CARTA::RegionFileInfoResponse huge_response;
+    file_list_handler.OnRegionFileInfoRequest(request, huge_response, result_msg);
+    EXPECT_FALSE(huge_response.success());
+    EXPECT_FALSE(huge_response.message().empty());
+
+    fs::remove_all(folder);
 }
 
 TEST_F(FileListTest, TestFilterModes) {

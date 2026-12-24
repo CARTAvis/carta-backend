@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <fstream>
+
 #include <carta-protobuf/enums.pb.h>
 
 #include "CommonTestUtilities.h"
@@ -466,4 +468,26 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         region_handler.ImportRegion(file_id, frame, file_type, contents, false, import_ack);
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
+}
+
+TEST_F(RegionImportExportTest, NoImportOfHugeRegionFile) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    auto path = fs::temp_directory_path() / "carta_huge_region_file";
+
+    for (auto file_type : {CARTA::CRTF, CARTA::DS9_REG}) {
+        std::ofstream(path) << (file_type == CARTA::CRTF ? "#CRTF\ncircle[[5pix, 5pix], 2pix]\n#" : "image\ncircle(5,5,2)\n#");
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, file_type, path.string(), true, import_ack);
+        EXPECT_TRUE(import_ack.success()) << import_ack.message();
+
+        // Sparse, so it takes no space on disk
+        fs::resize_file(path, 110'000'000);
+        CARTA::ImportRegionAck huge_import_ack;
+        region_handler.ImportRegion(0, frame, file_type, path.string(), true, huge_import_ack);
+        EXPECT_FALSE(huge_import_ack.success());
+        EXPECT_THAT(huge_import_ack.message(), testing::HasSubstr("larger than the limit"));
+    }
+    fs::remove(path);
 }

@@ -356,6 +356,8 @@ void FileListHandler::OnRegionFileInfoRequest(
 
             if (file_info.type() == CARTA::FileType::UNKNOWN) {
                 message = "File " + file + " is not a region file.";
+            } else if (file_info.size() > MAX_REGION_FILE_SIZE_MB * 1024 * 1024) {
+                message = fmt::format("File {} is larger than the limit of {} MB for region files.", file, MAX_REGION_FILE_SIZE_MB);
             } else {
                 std::vector<std::string> file_contents;
                 GetRegionFileContents(full_name, file_contents);

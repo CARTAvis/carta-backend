@@ -237,30 +237,27 @@ CARTA::FileType GuessImageType(const std::string& path_string, bool check_conten
 /**
  * @details This function attempts to identify the type of a region file used in astronomical
  * imaging analysis by either checking its file content or examining its file extension.
- * If `check_content` is `true`, it reads the first line of the file to identify
+ * If `check_content` is `true`, it reads the first bytes of the file to identify
  * known headers (e.g., `#CRTF` or `# Region file format: DS9`). Otherwise, it determines
  * the file type based on its extension.
  *
  * @note CRTF files typically start with `#CRTF`, while DS9 region files may include
  *       `# Region file format: DS9` as an optional header.
  *
- * @warning Checking file content requires reading the first line, which may introduce
- *          a slight I/O overhead.
+ * @note Only the first 64 bytes are read, since a binary file may have no line break for many GB.
  */
 CARTA::FileType GuessRegionType(const std::string& path_string, bool check_content) {
     if (check_content) {
         // Check beginning of file for CRTF or REG header
         std::ifstream region_file(path_string);
         try {
-            std::string first_line;
-            if (!region_file.eof()) { // empty file
-                getline(region_file, first_line);
-            }
+            std::string file_start(64, '\0');
+            region_file.read(file_start.data(), file_start.size());
             region_file.close();
 
-            if (first_line.find("#CRTF") == 0) {
+            if (file_start.find("#CRTF") == 0) {
                 return CARTA::FileType::CRTF;
-            } else if (first_line.find("# Region file format: DS9") == 0) { // optional header, but what else to do?
+            } else if (file_start.find("# Region file format: DS9") == 0) { // optional header, but what else to do?
                 return CARTA::FileType::DS9_REG;
             }
         } catch (std::ios_base::failure& f) {
