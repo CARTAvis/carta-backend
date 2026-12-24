@@ -496,3 +496,25 @@ TEST_F(FitsTableTest, IncompleteFile) {
     filter_request.set_file_id(1);
     EXPECT_NO_THROW(controller.OnFilterRequest(filter_request, [](const CARTA::CatalogFilterResponse&) {}));
 }
+
+TEST_F(FitsTableTest, TextEndsAtFirstNul) {
+    auto path = TestRoot() / "data" / "generated" / "table_text_nul.fits";
+    const char* names[] = {"Name"};
+    const char* formats[] = {"7A"};
+    // Padded with NULs, with leftover text after the NUL, as long as the column, with spaces before the NUL, and without text
+    std::string rows("M31\0\0\0\0M33\0oldNGC 224M 1  \0x \0old  ", 35);
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, 5, 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_tblbytes(fptr, 1, 1, rows.size(), reinterpret_cast<unsigned char*>(rows.data()), &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto column = DataColumn<std::string>::TryCast(table["Name"]);
+    ASSERT_NE(column, nullptr);
+    EXPECT_EQ(column->entries, (std::vector<std::string>{"M31", "M33", "NGC 224", "M 1", ""}));
+}
