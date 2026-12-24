@@ -104,9 +104,12 @@ int main(int argc, char* argv[]) {
 
         if (!settings.debug_no_auth) {
             auto env_entry = getenv("CARTA_AUTH_TOKEN");
-            if (env_entry) {
+            if (env_entry && *env_entry) {
                 auth_token = env_entry;
             } else {
+                if (env_entry) {
+                    spdlog::warn("CARTA_AUTH_TOKEN is empty. Using a random token instead.");
+                }
                 auth_token = NewAuthToken();
             }
         }
