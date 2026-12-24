@@ -9,7 +9,9 @@
 #include "DataStream/Compression.h"
 #include "Util/Nan.h"
 
+#include <algorithm>
 #include <chrono>
+#include <limits>
 
 CARTA::CloseFile Message::CloseFile(int32_t file_id) {
     CARTA::CloseFile close_file;
@@ -397,12 +399,22 @@ void Message::AddImportedRegion(CARTA::ImportRegionAck& import_ack, int region_i
 }
 
 void FillHistogram(CARTA::Histogram* histogram, int32_t num_bins, double bin_width, double first_bin_center,
-    const std::vector<int32_t>& bins, double mean, double std_dev) {
+    const std::vector<int64_t>& bins, double mean, double std_dev) {
     if (histogram) {
         histogram->set_num_bins(num_bins);
         histogram->set_bin_width(bin_width);
         histogram->set_first_bin_center(first_bin_center);
-        *histogram->mutable_bins() = {bins.begin(), bins.end()};
+
+        // The message has 32-bit counts. Scale larger ones down together, and round up so that only empty bins are 0.
+        // Counts can come from a file, so they can also be negative.
+        int64_t max_count = bins.empty() ? 1 : std::max<int64_t>(1, *std::max_element(bins.begin(), bins.end()));
+        int64_t divisor = (max_count - 1) / std::numeric_limits<int32_t>::max() + 1;
+        histogram->mutable_bins()->Clear();
+        histogram->mutable_bins()->Reserve(bins.size());
+        for (auto count : bins) {
+            histogram->add_bins(count > 0 ? (count - 1) / divisor + 1 : 0);
+        }
+
         histogram->set_mean(mean);
         histogram->set_std_dev(std_dev);
     }

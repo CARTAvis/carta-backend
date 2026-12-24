@@ -467,3 +467,97 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+TEST_F(RegionImportExportTest, CrtfOutlinedPointHasPositiveThickness) {
+    // CASA refuses the whole file if symthick is 0
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ANNPOINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+
+    for (auto shape :
+        {CARTA::PointAnnotationShape::BOX, CARTA::PointAnnotationShape::CIRCLE_LINED, CARTA::PointAnnotationShape::DIAMOND_LINED}) {
+        auto style = GetRegionStyle(CARTA::ANNPOINT);
+        style.mutable_annotation_style()->set_point_shape(shape);
+        std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, style}};
+        std::string filename;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(file_id, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, false, export_ack);
+        ASSERT_TRUE(export_ack.success());
+
+        auto contents = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+        EXPECT_EQ(contents.find("symthick=0"), std::string::npos) << contents;
+
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(file_id, frame, CARTA::CRTF, contents, false, import_ack);
+        ASSERT_EQ(import_ack.region_styles_size(), 1);
+        EXPECT_EQ(import_ack.region_styles().begin()->second.annotation_style().point_shape(), shape);
+    }
+}
+
+TEST_F(RegionImportExportTest, Ds9GalacticSexagesimalLongitudeIsInDegrees) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "galactic\npoint(109.858109,-31.562546)\npoint(109:51:29.19,-31:33:45.16)\n"; // the reference pixel
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 2);
+    for (const auto& [region_id, region_info] : import_ack.regions()) {
+        EXPECT_NEAR(region_info.control_points(0).x(), 5.0, 0.1);
+        EXPECT_NEAR(region_info.control_points(0).y(), 5.0, 0.1);
+    }
+}
+
+TEST_F(RegionImportExportTest, CrtfKeepsImportedFontStyle) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    for (std::string font_style : {"normal", "bold", "italic", "bold-italic"}) {
+        carta::RegionHandler region_handler;
+        std::string expected = "fontstyle=" + font_style;
+        std::string contents = "#CRTFv0\nann text [[5pix, 5pix], \"A\"], font=Helvetica, " + expected + "\n";
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, CARTA::CRTF, contents, false, import_ack);
+        ASSERT_EQ(import_ack.region_styles_size(), 1);
+
+        std::map<int, CARTA::RegionStyle> region_style_map = {import_ack.region_styles().begin(), import_ack.region_styles().end()};
+        std::string filename;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, false, export_ack);
+        auto exported = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+        EXPECT_NE(exported.find(expected + ","), std::string::npos) << exported;
+    }
+}
+
+TEST_F(RegionImportExportTest, Ds9PixelSuffixCountsFromOne) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "image\ncircle(6,6,2)\ncircle(6i,6i,2i)\ncircle(6p,6p,2p)\nfk5\ncircle(6i,6i,20\")\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 4);
+    for (const auto& [region_id, region_info] : import_ack.regions()) {
+        EXPECT_NEAR(region_info.control_points(0).x(), 5.0, 1e-4);
+        EXPECT_NEAR(region_info.control_points(0).y(), 5.0, 1e-4);
+        EXPECT_NEAR(region_info.control_points(1).x(), 2.0, 1e-4); // sizes are not shifted
+    }
+}
+
+TEST_F(RegionImportExportTest, Ds9RegionNameContainsGlobal) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "global color=yellow width=3\nimage\ncircle(6,6,2) # width=7 text={global mean}\ncircle(6,6,2) # text={noise}\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.region_styles_size(), 2);
+    for (const auto& [region_id, style] : import_ack.region_styles()) {
+        EXPECT_EQ(style.line_width(), style.name() == "noise" ? 3 : 7);
+    }
+}

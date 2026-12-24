@@ -50,7 +50,9 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             continue;
         }
 
-        if (line.find("global") != std::string::npos) {
+        std::string first_word;
+        std::istringstream(line) >> first_word;
+        if (first_word == "global") {
             SetGlobals(line);
             continue;
         }
@@ -742,21 +744,18 @@ void Ds9Importer::ImportFontStyle(std::unordered_map<std::string, std::string>& 
 bool Ds9Importer::ParameterToQuantity(
     std::string& parameter, bool is_angle, bool is_xy, std::string& region_name, casacore::Quantity& param_quantity) {
     if (Ds9ToCasacoreUnit(region_name, parameter)) {
-        if (is_angle) {
+        // Only RA is given in hours; like DS9, read galactic and ecliptic longitude in degrees
+        if (is_angle || _file_coord_frame == "GALACTIC" || _file_coord_frame == "ECLIPTIC") {
             ConvertTimeFormatToAngle(parameter);
         }
 
         if (readQuantity(param_quantity, parameter)) {
             if (param_quantity.getUnit().empty()) {
-                if (_import_pixels) {
-                    // Change from 1-based to 0-based image coordinate for all points in (x, y)
-                    if (is_xy) {
-                        param_quantity.setValue(param_quantity.getValue() - 1);
-                    }
-                    param_quantity.setUnit("pixel");
-                } else {
-                    param_quantity.setUnit("deg");
-                }
+                param_quantity.setUnit(_import_pixels ? "pixel" : "deg");
+            }
+            if (is_xy && param_quantity.getUnit() == "pixel") {
+                // Change from 1-based to 0-based image coordinate for all points in (x, y)
+                param_quantity.setValue(param_quantity.getValue() - 1);
             }
             return true;
         } else {

@@ -772,7 +772,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
             }
 
             double flux_factor = FluxDensityFactor();
-            int image_plane_size = _dims.width * _dims.height;
+            int64_t image_plane_size = _dims.width * _dims.height;
 
             // If we loaded all the 2D stats successfully, assume all channel stats are valid
             for (size_t s = 0; s < _dims.num_stokes; s++) {
@@ -815,7 +815,7 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
             }
 
             double flux_factor = FluxDensityFactor();
-            int image_cube_size = _dims.width * _dims.height * _dims.depth;
+            int64_t image_cube_size = _dims.width * _dims.height * _dims.depth;
 
             // If we loaded all the 3D stats successfully, assume all cube stats are valid
             for (size_t s = 0; s < _dims.num_stokes; s++) {

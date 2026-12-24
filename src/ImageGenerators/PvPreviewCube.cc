@@ -117,6 +117,16 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
             rebin_factors[x_axis] = _cube_parameters.rebin_xy;
             rebin_factors[y_axis] = _cube_parameters.rebin_xy;
             rebin_factors[z_axis] = _cube_parameters.rebin_z;
+
+            auto image_info = sub_image.imageInfo();
+            if (image_info.hasMultipleBeams()) {
+                // RebinImage refuses to rebin channels with their own beams; use first beam, like PvGenerator
+                auto beam = *(image_info.getBeamSet().getBeams().begin());
+                image_info.removeRestoringBeam();
+                image_info.setRestoringBeam(beam);
+                sub_image.setImageInfo(image_info);
+            }
+
             _preview_image.reset(new casacore::RebinImage<float>(sub_image, rebin_factors));
         } catch (const casacore::AipsError& err) {
             message = err.getMesg();
