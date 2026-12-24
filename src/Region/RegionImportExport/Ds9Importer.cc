@@ -749,15 +749,11 @@ bool Ds9Importer::ParameterToQuantity(
 
         if (readQuantity(param_quantity, parameter)) {
             if (param_quantity.getUnit().empty()) {
-                if (_import_pixels) {
-                    // Change from 1-based to 0-based image coordinate for all points in (x, y)
-                    if (is_xy) {
-                        param_quantity.setValue(param_quantity.getValue() - 1);
-                    }
-                    param_quantity.setUnit("pixel");
-                } else {
-                    param_quantity.setUnit("deg");
-                }
+                param_quantity.setUnit(_import_pixels ? "pixel" : "deg");
+            }
+            if (is_xy && param_quantity.getUnit() == "pixel") {
+                // Change from 1-based to 0-based image coordinate for all points in (x, y)
+                param_quantity.setValue(param_quantity.getValue() - 1);
             }
             return true;
         } else {

@@ -531,3 +531,19 @@ TEST_F(RegionImportExportTest, CrtfKeepsImportedFontStyle) {
         EXPECT_NE(exported.find(expected + ","), std::string::npos) << exported;
     }
 }
+
+TEST_F(RegionImportExportTest, Ds9PixelSuffixCountsFromOne) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "image\ncircle(6,6,2)\ncircle(6i,6i,2i)\ncircle(6p,6p,2p)\nfk5\ncircle(6i,6i,20\")\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.regions_size(), 4);
+    for (const auto& [region_id, region_info] : import_ack.regions()) {
+        EXPECT_NEAR(region_info.control_points(0).x(), 5.0, 1e-4);
+        EXPECT_NEAR(region_info.control_points(0).y(), 5.0, 1e-4);
+        EXPECT_NEAR(region_info.control_points(1).x(), 2.0, 1e-4); // sizes are not shifted
+    }
+}
