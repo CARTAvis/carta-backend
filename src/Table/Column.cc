@@ -6,6 +6,7 @@
 
 #include "Column.h"
 
+#include <cstring>
 #include <memory>
 
 #include <fitsio.h>
@@ -132,6 +133,15 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
 
     // For non-string fields, the total width of the column is simply the size of one element (width) multiplied by the repeat count
     auto total_column_width = col_repeat * col_width;
+
+    if (col_type == TBIT) {
+        // Bits are packed into whole bytes
+        total_column_width = (col_repeat + 7) / 8;
+    } else if (col_type < 0) {
+        // Variable-length arrays are stored elsewhere. The column itself has only a descriptor of 8 bytes (P) or 16 bytes (Q)
+        const char* tform = fits_ptr->Fptr->tableptr[column_index - 1].tform;
+        total_column_width = col_repeat * (tform[strspn(tform, "0123456789")] == 'Q' ? 16 : 8);
+    }
 
     std::unique_ptr<Column> column;
 

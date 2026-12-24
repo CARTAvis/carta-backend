@@ -375,3 +375,28 @@ TEST_F(FitsTableTest, CorrectScalarData) {
     EXPECT_FLOAT_EQ(scalar2_vals[1], 4.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[2], 6.0f);
 }
+
+TEST_F(FitsTableTest, ColumnsAfterBitOrVariableLengthColumn) {
+    for (std::string format : {"12X", "1PE", "1PJ", "1PA", "1QE", "1QM"}) {
+        SCOPED_TRACE(format);
+        auto path = TestRoot() / "data" / "generated" / fmt::format("table_{}.fits", format);
+        const char* names[] = {"Skipped", "RA"};
+        const char* formats[] = {format.c_str(), "1D"};
+        std::vector<double> ra = {150.1, 150.2, 150.3};
+
+        fitsfile* fptr = nullptr;
+        int status(0);
+        fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+        fits_create_tbl(fptr, BINARY_TBL, ra.size(), 2, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+        fits_write_col(fptr, TDOUBLE, 2, 1, 1, ra.size(), ra.data(), &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        Table table(path);
+        ASSERT_TRUE(table.IsValid());
+        EXPECT_EQ(table["Skipped"]->data_type, CARTA::UnsupportedType);
+        auto ra_column = DataColumn<double>::TryCast(table["RA"]);
+        ASSERT_NE(ra_column, nullptr);
+        EXPECT_EQ(ra_column->entries, ra);
+    }
+}
