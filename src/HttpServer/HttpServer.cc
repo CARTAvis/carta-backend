@@ -180,7 +180,7 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
             if (gzip_compressed) {
                 res->writeHeader("Content-Encoding", "gzip");
             }
-            auto extension = path.extension();
+            auto extension = (gzip_compressed ? path.stem() : path).extension();
             auto it = MimeTypes.find(extension.string());
             if (it != MimeTypes.end()) {
                 auto val = it->second;

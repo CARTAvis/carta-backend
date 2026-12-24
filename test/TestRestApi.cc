@@ -957,3 +957,13 @@ TEST_F(RestApiTest, FrontendPathDoesNotShowWhichFoldersExist) {
     EXPECT_EQ(GetFrontendHeaders("/../private/known/../../frontend/index.html").substr(0, 12), "HTTP/1.1 403");
     EXPECT_EQ(GetFrontendHeaders("/../private/unknown/../../frontend/index.html").substr(0, 12), "HTTP/1.1 403");
 }
+
+TEST_F(RestApiTest, CompressedFrontendFileHasTypeOfOriginal) {
+    WriteFrontendFile("index.html", "page");
+    WriteFrontendFile("code.wasm", "code");
+    WriteFrontendFile("code.wasm.gz", "compressed code");
+
+    auto headers = GetFrontendHeaders("/code.wasm");
+    EXPECT_NE(headers.find("Content-Encoding: gzip"), std::string::npos) << headers;
+    EXPECT_NE(headers.find("Content-Type: application/wasm"), std::string::npos) << headers;
+}
