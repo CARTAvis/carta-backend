@@ -348,6 +348,51 @@ TEST_F(CursorSpatialProfileTest, LowResHdf5ProfileNoMipAvailable) {
     }
 }
 
+TEST_F(CursorSpatialProfileTest, LowResHdf5ComputedStokesProfile) {
+    // No test image has both mipmaps and Stokes Q and U, so add an empty mipmap to a copy of one with IQUV
+    auto path = TestRoot() / "data" / "generated" / "noise_iquv_mipmap.hdf5";
+    fs::copy_file(Hdf5Images() / "noise_iquv.hdf5", path, fs::copy_options::overwrite_existing);
+    {
+        H5::H5File file(path, H5F_ACC_RDWR);
+        file.createGroup("0/MipMaps");
+        file.createGroup("0/MipMaps/DATA");
+        hsize_t mip_shape[] = {4, 5, 5, 5};
+        file.createDataSet("0/MipMaps/DATA/DATA_XY_2", H5::PredType::NATIVE_FLOAT, H5::DataSpace(4, mip_shape));
+    }
+
+    auto loader = carta::FileLoader::GetLoader(path);
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(loader->HasMip(2));
+    Hdf5DataReader reader(path);
+
+    frame->SetSpatialRequirements({SpatialConfig("Plinearx", 0, 0, 2), SpatialConfig("Plineary", 0, 0, 2)});
+    frame->SetCursor(5, 5);
+
+    std::vector<CARTA::SpatialProfileData> data_vec;
+    frame->FillSpatialProfileData(data_vec);
+
+    ASSERT_EQ(data_vec.size(), 1);
+    ASSERT_EQ(data_vec[0].profiles_size(), 2);
+
+    auto linear_polarization = [](std::vector<float> q, const std::vector<float>& u) {
+        std::transform(q.begin(), q.end(), u.begin(), q.begin(), [](float a, float b) { return std::hypot(a, b); });
+        return q;
+    };
+
+    // mipmaps have no computed stokes, so the profiles should be decimated, as for a FITS file
+    auto [x_profile, y_profile] = GetProfiles(data_vec[0]);
+
+    EXPECT_EQ(x_profile.mip(), 2);
+    auto x_vals = ProfileValues(x_profile);
+    EXPECT_EQ(x_vals.size(), 6);
+    CmpVectors<float>(x_vals, Decimated(linear_polarization(reader.ReadProfileX(5, 0, 1), reader.ReadProfileX(5, 0, 2)), 2), 1e-5);
+
+    EXPECT_EQ(y_profile.mip(), 2);
+    auto y_vals = ProfileValues(y_profile);
+    EXPECT_EQ(y_vals.size(), 6);
+    CmpVectors<float>(y_vals, Decimated(linear_polarization(reader.ReadProfileY(5, 0, 1), reader.ReadProfileY(5, 0, 2)), 2), 1e-5);
+}
+
 TEST_F(CursorSpatialProfileTest, FullResFitsStartEnd) {
     auto path = FitsImages() / "400x300_nans.fits";
     auto loader = carta::FileLoader::GetLoader(path);

@@ -1422,8 +1422,11 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
     int file_id(moment_request.file_id());
     int region_id(moment_request.region_id());
 
-    if (_frames.count(file_id)) {
-        auto& frame = _frames.at(file_id);
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    auto frame = _frames.count(file_id) ? _frames.at(file_id) : nullptr;
+    lock.unlock();
+
+    if (frame) {
         // Set moment progress callback function
         auto progress_callback = [&](float progress) {
             auto moment_progress = Message::MomentProgress(file_id, progress);
@@ -1878,7 +1881,12 @@ bool Session::SendSpatialProfileData(int file_id, int region_id) {
                         data_sent = true;
                     }
                 },
-                file_id, region_id);
+                file_id, region_id,
+                [&](const std::string& error) {
+                    if (region_id != ALL_REGIONS) { // not again for every channel
+                        SendLogEvent(error, {"spatial"}, CARTA::ErrorSeverity::ERROR);
+                    }
+                });
         }
     } else if (region_id == CURSOR_REGION_ID) {
         // Cursor spatial profile

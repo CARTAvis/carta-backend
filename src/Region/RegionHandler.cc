@@ -26,6 +26,7 @@
 #include "Util/Nan.h"
 
 #define LINE_PROFILE_PROGRESS_INTERVAL 500
+#define MAX_PV_IMAGE_SIZE 1000000000 // pixels, 4 GB
 
 namespace carta {
 
@@ -774,6 +775,14 @@ bool RegionHandler::RegionFileIdsValid(int region_id, int file_id, bool check_an
 bool RegionHandler::CalculateMoments(int file_id, int region_id, const std::shared_ptr<Frame>& frame,
     GeneratorProgressCallback progress_callback, const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response,
     std::vector<GeneratedImage>& collapse_results) {
+    if (RegionSet(region_id, true) && !FrameSet(file_id)) {
+        // Set frame, unless the file is closing. The lock makes DeleteFrame() wait, so that it removes this frame.
+        std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+        if (frame->IsConnected()) {
+            SetFrame(file_id, frame);
+        }
+    }
+
     if (!RegionFileIdsValid(region_id, file_id, true)) {
         return false;
     }
@@ -997,7 +1006,7 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
                 // Apply preview LCRegion to source image to get SubImage
                 StokesSource stokes_source(stokes_index, spectral_range);
                 auto lc_region = preview_region->GetLCRegion(
-                    preview_frame_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+                    file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
 
                 if (!lc_region) {
                     pv_response.set_message("Failed to set preview region for preview cube.");
@@ -1089,6 +1098,10 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 
     LineBoxRegions line_box_regions;
     auto line_width = preview_cut->GetWidth();
+    if (line_width > 0 && cube_parameters.rebin_xy > 1) {
+        // Nearest odd width in rebinned pixels: an even one takes in one more row if the line is on pixel centers
+        line_width = 2 * (line_width / (2 * cube_parameters.rebin_xy)) + 1;
+    }
     casacore::Quantity increment;
     std::vector<RegionState> box_regions;
     std::string error;
@@ -1106,6 +1119,11 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
     std::vector<float> preview_data;
     size_t num_regions(box_regions.size());
     auto depth = preview_frame->Depth();
+    if (!CheckPvImageSize(num_regions, depth, error)) {
+        pv_response.set_message(error);
+        RemoveRegion(preview_cut_id);
+        return false;
+    }
 
     auto reverse = preview_cut->GetReverse();
     casacore::IPosition data_shape;
@@ -2152,7 +2170,8 @@ bool RegionHandler::FillRegionStatsData(std::function<void(CARTA::RegionStatsDat
     return success;
 }
 
-bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProfileData profile_data)> cb, int file_id, int region_id) {
+bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProfileData profile_data)> cb, int file_id, int region_id,
+    std::function<void(const std::string& error)> error_cb) {
     Timer t;
     if (!RegionFileIdsValid(region_id, file_id, true)) {
         return false;
@@ -2242,7 +2261,7 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
                         continue; // invalid image/computed Stokes
                     }
 
-                    bool cancelled;
+                    bool cancelled(false);
                     std::string message;
                     CARTA::SpatialProfileData spatial_profile_message;
 
@@ -2251,7 +2270,11 @@ bool RegionHandler::FillSpatialProfileData(std::function<void(CARTA::SpatialProf
                         if (cancelled) {
                             spdlog::info("Region {} spatial profile was cancelled.", spatial_region_id);
                         } else {
-                            spdlog::error("Line region {} spatial profile failed: {}", spatial_region_id, message);
+                            auto error = fmt::format("Line region {} spatial profile failed: {}", spatial_region_id, message);
+                            spdlog::error(error);
+                            if (error_cb) {
+                                error_cb(error);
+                            }
                         }
                     } else {
                         // Use callback to return each profile individually.
@@ -2284,6 +2307,15 @@ bool RegionHandler::IsClosedRegion(int region_id) {
         auto type = region->GetRegionState().type;
         return (type == CARTA::RegionType::RECTANGLE) || (type == CARTA::RegionType::ELLIPSE) || (type == CARTA::RegionType::POLYGON);
     }
+    return false;
+}
+
+bool RegionHandler::CheckPvImageSize(size_t num_profiles, size_t num_channels, std::string& message) {
+    // The line can reach far outside the image, so its length does not limit the memory of the PV image
+    if (num_profiles * num_channels <= MAX_PV_IMAGE_SIZE) {
+        return true;
+    }
+    message = fmt::format("PV image is too large: {} x {} pixels.", num_profiles, num_channels);
     return false;
 }
 
@@ -2330,6 +2362,9 @@ bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const
     if (line_box_regions.GetLineBoxRegions(line_region_state, line_coord_sys, width, increment, box_regions, message)) {
         auto t_start = std::chrono::high_resolution_clock::now();
         auto num_profiles = box_regions.size();
+        if (!CheckPvImageSize(num_profiles, z_range.to - z_range.from + 1, message)) {
+            return false;
+        }
         for (size_t iprofile = 0; iprofile < num_profiles; ++iprofile) {
             // Frame/region closing, or line changed
             if (CancelLineProfiles(region_id, file_id, line_region_state)) {

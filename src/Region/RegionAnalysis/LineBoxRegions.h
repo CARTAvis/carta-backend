@@ -21,6 +21,10 @@ public:
         casacore::Quantity& region_increment, std::vector<RegionState>& region_states, std::string& message);
 
 private:
+    // Limit for the number of boxes along a line, which can reach far outside the image. Also refuses inf and nan.
+    static constexpr double MAX_NUM_BOXES = 1.0e6;
+    bool CheckNumBoxes(double num_boxes, std::string& message);
+
     // Try setting points on line for regions at fixed-pixel increment
     bool GetFixedPixelRegions(const RegionState& line_region_state, std::shared_ptr<casacore::CoordinateSystem> line_coord_sys,
         int line_width, double& increment, std::vector<RegionState>& region_states);

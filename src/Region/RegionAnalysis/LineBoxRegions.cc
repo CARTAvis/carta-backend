@@ -34,6 +34,16 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
         return false;
     }
 
+    // One box per pixel along line
+    double pixel_length(0.0);
+    const auto& points = line_region_state.control_points;
+    for (size_t i = 1; i < points.size(); ++i) {
+        pixel_length += std::hypot((double)points[i].x() - points[i - 1].x(), (double)points[i].y() - points[i - 1].y());
+    }
+    if (!CheckNumBoxes(pixel_length, message)) {
+        return false;
+    }
+
     double increment;
     bool regions_complete = GetFixedPixelRegions(line_region_state, line_coord_sys, line_width, increment, region_states);
 
@@ -51,6 +61,14 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
     }
 
     return regions_complete;
+}
+
+bool LineBoxRegions::CheckNumBoxes(double num_boxes, std::string& message) {
+    if (num_boxes <= MAX_NUM_BOXES) {
+        return true;
+    }
+    message = fmt::format("Line is too long: it has {:.3g} points, but at most {:.0f} are supported.", num_boxes, MAX_NUM_BOXES);
+    return false;
 }
 
 bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, std::shared_ptr<casacore::CoordinateSystem> line_coord_sys,
@@ -110,12 +128,12 @@ bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, 
         // Overlap regions if not vertical or horizontal line
         float height = (fmod(rotation, 90.0) == 0.0 ? 1.0 : 3.0);
 
-        // Set box regions from centers, line width, height
+        // Set box regions from centers, height along line, width across line
         for (size_t iregion = 0; iregion < num_regions; ++iregion) {
             // Set temporary region state
             std::vector<CARTA::Point> control_points;
             control_points.push_back(Message::Point(box_centers[iregion]));
-            control_points.push_back(Message::Point(line_width, height));
+            control_points.push_back(Message::Point(height, line_width));
             RegionState box_region_state(line_region_state.reference_file_id, CARTA::RegionType::RECTANGLE, control_points, rotation);
             region_states.push_back(box_region_state);
         }
@@ -168,10 +186,10 @@ bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, 
             float height = (fmod(rotation, 90.0) == 0.0 ? 1.0 : 3.0);
 
             for (int iregion = 0; iregion < num_regions; ++iregion) {
-                // Set box region
+                // Set box region, height along line, width across line
                 std::vector<CARTA::Point> control_points;
                 control_points.push_back(Message::Point(box_centers[iregion]));
-                control_points.push_back(Message::Point(line_width, height));
+                control_points.push_back(Message::Point(height, line_width));
                 RegionState box_region_state(line_region_state.reference_file_id, CARTA::RegionType::RECTANGLE, control_points, rotation);
                 region_states.push_back(box_region_state);
             }
@@ -286,6 +304,9 @@ bool LineBoxRegions::GetFixedAngularRegions(const RegionState& line_region_state
 
         // Number of region profiles determined by increments in line length.
         auto num_increments = line_separation / increment;
+        if (!CheckNumBoxes(num_increments, message)) {
+            return false;
+        }
         int num_offsets = lround(num_increments / 2.0);
         int num_regions = num_offsets * 2;
         if (num_regions == 0) {
@@ -358,6 +379,9 @@ bool LineBoxRegions::GetFixedAngularRegions(const RegionState& line_region_state
             }
 
             // Number of regions in segment is (angular length / increment)
+            if (!CheckNumBoxes(region_states.size() + line_separation / increment, message)) {
+                return false;
+            }
             int num_regions = lround(line_separation / increment);
             if (num_regions == 0) {
                 spdlog::debug("Polyline segment {} is shorter than target increment.", iline);
