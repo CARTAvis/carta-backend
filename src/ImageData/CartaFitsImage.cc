@@ -241,7 +241,7 @@ fitsfile* CartaFitsImage::OpenFile() {
 
         if (status) {
             fits_report_error(stdout, status);
-            char err_text[30];
+            char err_text[FLEN_ERRMSG];
             fits_get_errstatus(status, err_text);
             std::string error(err_text);
             throw(casacore::AipsError("Error opening FITS file: " + error));
