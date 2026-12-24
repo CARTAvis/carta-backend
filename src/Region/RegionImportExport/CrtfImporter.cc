@@ -56,6 +56,14 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
             continue;
         }
 
+        // A sign before the name marks an included (+) or excluded (-) region
+        if (parameters[name_index][0] == '-') {
+            _errors.append(parameters[name_index] + " not supported.\n");
+            continue;
+        } else if (parameters[name_index][0] == '+') {
+            parameters[name_index].erase(0, 1);
+        }
+
         // Coordinate frame for world coordinates conversion
         RegionState region_state;
         CARTA::RegionStyle region_style;

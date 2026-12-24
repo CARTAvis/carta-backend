@@ -681,3 +681,20 @@ TEST_F(RegionImportExportTest, CrtfGlobalFontAndSymbol) {
     EXPECT_EQ(symbol_style.point_width(), 7);
     EXPECT_EQ(symbol_style.point_shape(), CARTA::PointAnnotationShape::CIRCLE_LINED);
 }
+
+TEST_F(RegionImportExportTest, CrtfExcludedRegionsAreRefused) {
+    for (std::string region :
+        {"centerbox [[5pix, 5pix], [4pix, 2pix]]", "box [[2pix, 2pix], [6pix, 4pix]]", "circle [[5pix, 5pix], 2pix]"}) {
+        auto normal_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n" + region + "\n");
+        auto included_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n+" + region + "\n");
+        ASSERT_EQ(normal_ack.regions_size(), 1) << region;
+        ASSERT_EQ(included_ack.regions_size(), 1) << region << ": " << included_ack.message();
+        EXPECT_TRUE(RegionsEqual(GetRegionState(0, normal_ack.mutable_regions()->begin()->second),
+            GetRegionState(0, included_ack.mutable_regions()->begin()->second)))
+            << region;
+
+        auto excluded_ack = ImportContents(CARTA::CRTF, "#CRTFv0\n-" + region + "\n" + region + "\n");
+        EXPECT_EQ(excluded_ack.regions_size(), 1) << region;
+        EXPECT_THAT(excluded_ack.message(), testing::HasSubstr("not supported")) << region;
+    }
+}
