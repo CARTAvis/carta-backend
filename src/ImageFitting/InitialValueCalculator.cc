@@ -179,6 +179,7 @@ std::vector<GaussianParams> InitialValueCalculator::MethodOfMoments(std::vector<
 std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, float threshold) {
     size_t size = _width * _height;
     size_t trial_num = 2 + std::floor(std::log(num_components));
+    auto is_excluded = [threshold](float value) { return !std::isfinite(value) || std::abs(value) < threshold; };
 
     std::vector<int> centroid_indexes;
     centroid_indexes.reserve(num_components);
@@ -191,7 +192,7 @@ std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, f
     double sum = 0.0;
     int sample_num = 0;
     for (size_t i = 0; i < size; ++i) {
-        if (std::abs(_image[i]) < threshold) {
+        if (is_excluded(_image[i])) {
             continue;
         }
         sum += std::abs(_image[i]);
@@ -213,7 +214,7 @@ std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, f
     // Find the index where the random number falls in the cumulative distribution
     sum = 0.0;
     for (size_t i = 0; i < size; ++i) {
-        if (std::abs(_image[i]) < threshold) {
+        if (is_excluded(_image[i])) {
             continue;
         }
         sum += std::abs(_image[i]);
@@ -228,7 +229,7 @@ std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, f
     // Calculate the sum of the weighted potential
     float current_potential = 0.0;
     for (int i = 0; i < size; ++i) {
-        if (std::abs(_image[i]) < threshold) {
+        if (is_excluded(_image[i])) {
             continue;
         }
         float distance =
@@ -252,7 +253,7 @@ std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, f
             // Find the index where the random number falls in the cumulative distribution
             float sum = 0.0;
             for (int i = 0; i < size; ++i) {
-                if (std::abs(_image[i]) < threshold) {
+                if (is_excluded(_image[i])) {
                     continue;
                 }
 
@@ -274,7 +275,7 @@ std::vector<int> InitialValueCalculator::KMeansPlusPlus(size_t num_components, f
             // Calculate the sum of the weighted potential
             float candidate_potential = 0.0;
             for (int i = 0; i < size; ++i) {
-                if (std::abs(_image[i]) < threshold) {
+                if (is_excluded(_image[i])) {
                     continue;
                 }
 

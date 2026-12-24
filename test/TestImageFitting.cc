@@ -124,6 +124,32 @@ public:
         CompareResults(fitting_response, success, failed_message);
     }
 
+    // Expects components in ascending order of the center x
+    void FitBlankPixelWithGeneratedInitialValues(const std::vector<CARTA::GaussianComponent>& expected) {
+        std::vector<float> image = Gaussian(expected);
+        image[0] = std::numeric_limits<float>::quiet_NaN();
+
+        double nan = std::numeric_limits<double>::quiet_NaN();
+        auto nan_point = Message::DoublePoint(nan, nan);
+        std::vector<CARTA::GaussianComponent> initial_values(expected.size(), Message::GaussianComponent(nan_point, nan, nan_point, nan));
+        std::vector<bool> fixed_params(6 * expected.size(), false);
+        fixed_params.push_back(true);
+
+        CARTA::FittingResponse fitting_response;
+        carta::ImageFitter image_fitter;
+        EXPECT_TRUE(image_fitter.FitImage(128, 128, image.data(), 0.0, "", initial_values, fixed_params, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, fitting_response, [](float progress) {}));
+
+        std::vector<CARTA::GaussianComponent> results(fitting_response.result_values().begin(), fitting_response.result_values().end());
+        ASSERT_EQ(results.size(), expected.size());
+        std::sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.center().x() < b.center().x(); });
+        for (size_t i = 0; i < expected.size(); i++) {
+            EXPECT_NEAR(results[i].center().x(), expected[i].center().x(), 0.1);
+            EXPECT_NEAR(results[i].center().y(), expected[i].center().y(), 0.1);
+            EXPECT_NEAR(results[i].amp(), expected[i].amp(), 0.1);
+        }
+    }
+
 private:
     std::vector<CARTA::GaussianComponent> _initial_values;
     std::vector<bool> _fixed_params;
@@ -231,6 +257,14 @@ TEST_F(ImageFittingTest, ThreeComponentFitting) {
     std::vector<float> bad_inital = {3, 64, 64, 20, 20, 10, 210, 64, 64, 20, 20, 10, 210, 96, 96, 20, 0, 0, 210};
     SetInitialValues(bad_inital);
     FitImage(file_path, "fit did not converge");
+}
+
+TEST_F(ImageFittingTest, GeneratedInitialValuesIgnoreBlankPixels) {
+    auto fwhm = Message::DoublePoint(8, 8);
+    std::vector<CARTA::GaussianComponent> sources = {Message::GaussianComponent(Message::DoublePoint(45, 50), 1, fwhm, 0),
+        Message::GaussianComponent(Message::DoublePoint(62, 88), 1, fwhm, 0),
+        Message::GaussianComponent(Message::DoublePoint(85, 55), 1, fwhm, 0)};
+    FitBlankPixelWithGeneratedInitialValues(sources);
 }
 
 TEST_F(ImageFittingTest, CenterFixedFitting) {
