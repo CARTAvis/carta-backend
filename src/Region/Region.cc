@@ -128,6 +128,10 @@ bool Region::IsConnected() {
     return _connected;
 }
 
+bool Region::Disconnect() {
+    return _connected.exchange(false);
+}
+
 void Region::WaitForTaskCancellation() { // to interrupt the running jobs in the Region
     _connected = false;
     std::unique_lock lock(GetActiveTaskMutex());
