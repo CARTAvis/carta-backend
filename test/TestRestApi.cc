@@ -4,8 +4,14 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <thread>
 
 #include <gtest/gtest.h>
@@ -14,6 +20,7 @@
 #include "HttpServer/HttpServer.h"
 #include "Logger/Logger.h"
 #include "Main/ProgramSettings.h"
+#include "Session/SessionManager.h"
 
 #include "CommonTestUtilities.h"
 
@@ -257,7 +264,54 @@ public:
         fs::remove_all(test_user_folder);
     }
 
+    void WriteFrontendFile(const std::string& name, const std::string& text) {
+        fs::create_directories(test_user_folder / "frontend");
+        std::ofstream((test_user_folder / "frontend" / name).string()) << text;
+    }
+
+    // Status line and headers that a running server sends for a path of the frontend
+    std::string GetFrontendHeaders(const std::string& path, const std::string& url_prefix = "") {
+        carta::ProgramSettings settings;
+        auto session_manager = std::make_shared<SessionManager>(settings, "", nullptr);
+        TestHttpServer server(session_manager, test_user_folder / "frontend", "", false, false, url_prefix);
+        server.RegisterRoutes();
+        int port(-1);
+        session_manager->Listen("127.0.0.1", {}, 3002, port);
+
+        auto loop = uWS::Loop::get();
+        auto headers = std::async(std::launch::async, [&]() {
+            auto response = SendGetRequest(port, path);
+            loop->defer([&]() { session_manager->App().close(); });
+            return response.substr(0, response.find("\r\n\r\n"));
+        });
+        session_manager->RunApp();
+        return headers.get();
+    }
+
 private:
+    static std::string SendGetRequest(int port, const std::string& path) {
+        int client = socket(AF_INET, SOCK_STREAM, 0);
+        timeval timeout{10, 0};
+        setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_port = htons(port);
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+        std::string response;
+        if (connect(client, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == 0) {
+            auto request = fmt::format("GET {} HTTP/1.1\r\nHost: localhost\r\nAccept-Encoding: gzip\r\n\r\n", path);
+            send(client, request.data(), request.size(), 0);
+            char buffer[1024];
+            ssize_t size;
+            while (response.find("\r\n\r\n") == std::string::npos && (size = recv(client, buffer, sizeof(buffer), 0)) > 0) {
+                response.append(buffer, size);
+            }
+        }
+        close(client);
+        return response;
+    }
+
     fs::path working_directory;
 };
 
@@ -893,4 +947,13 @@ TEST_F(RestApiTest, OnScriptingResponseBadResponse) {
     std::string response_buffer;
     auto status = _frontend_server->OnScriptingResponse(response_buffer, true, "", "This isn't json.");
     EXPECT_EQ(status, HTTP_500);
+}
+
+TEST_F(RestApiTest, FrontendPathDoesNotShowWhichFoldersExist) {
+    WriteFrontendFile("index.html", "page");
+    fs::create_directories(test_user_folder / "private/known");
+
+    EXPECT_EQ(GetFrontendHeaders("/index.html").substr(0, 12), "HTTP/1.1 200");
+    EXPECT_EQ(GetFrontendHeaders("/../private/known/../../frontend/index.html").substr(0, 12), "HTTP/1.1 403");
+    EXPECT_EQ(GetFrontendHeaders("/../private/unknown/../../frontend/index.html").substr(0, 12), "HTTP/1.1 403");
 }

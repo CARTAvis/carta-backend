@@ -137,7 +137,12 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     }
 
     std::error_code error_code;
-    auto relative_path = fs::relative(path, _http_root_folder, error_code).string();
+    std::string relative_path;
+
+    // Do not look up paths with "..", because the status would show which folders exist outside the HTTP root folder
+    if (url.find("..") == std::string::npos) {
+        relative_path = fs::relative(path, _http_root_folder, error_code).string();
+    }
 
     // Prevent serving of any files outside the HTTP root folder
     if (error_code || !relative_path.size() || relative_path.find("..") != std::string::npos) {
