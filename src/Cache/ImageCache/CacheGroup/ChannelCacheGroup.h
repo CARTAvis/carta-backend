@@ -1,0 +1,40 @@
+/* This file is part of the CARTA Image Viewer: https://github.com/CARTAvis/carta-backend
+   Copyright 2018- Academia Sinica Institute of Astronomy and Astrophysics (ASIAA),
+   Associated Universities, Inc. (AUI) and the Inter-University Institute for Data Intensive Astronomy (IDIA)
+   SPDX-License-Identifier: GPL-3.0-or-later
+*/
+
+#ifndef CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_CHANNELCACHEGROUP_H_
+#define CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_CHANNELCACHEGROUP_H_
+
+#include "CacheGroup.h"
+#include "Util/Concurrency.h"
+
+namespace carta {
+
+class ChannelCacheGroup : public CacheGroup {
+public:
+    ChannelCacheGroup(std::shared_ptr<FileLoader> loader)
+        : _main_cache(std::make_shared<ChannelCache>(loader)),
+          _supplementary_cache(std::make_shared<ChannelCache>(loader)),
+          _supp_cache_enabled(false) {}
+
+    bool Initialise() override;
+    void Invalidate(int new_z_index, int new_stokes_index, int& returned_z_index, int& returned_stokes_index) override;
+    void InvalidateChannelMap(int new_z_index) override;
+
+    LockPtr HasChannel(int z_index, int stokes_index) override;
+    LockPtr GetChannel(int z_index, int stokes_index, float*& data) override;
+    bool GetSlice(const StokesSlicer& stokes_slicer, float* data) override;
+
+protected:
+    std::shared_ptr<ChannelCache> _main_cache;
+
+    std::shared_ptr<ChannelCache> _supplementary_cache;
+    bool _supp_cache_enabled;
+    queuing_rw_mutex _supp_cache_mutex;
+};
+
+} // namespace carta
+
+#endif // CARTA_SRC_CACHE_IMAGECACHE_CACHEGROUP_CHANNELCACHEGROUP_H_
