@@ -1070,9 +1070,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
     }
 
     if (found_velref) {
-        // VELREF : 1 LSR, 2 HEL, 3 OBS, +256 Radio
+        // VELREF : 1 LSR, 2 HEL, 3 OBS, casacore also writes 4 to 7 for other frames, +256 Radio
         auto value = "UNKNOWN";
-        if (velref < 4) {
+        if (velref < 256) {
             value = "OPTICAL";
         } else if (velref > 256) {
             value = "RADIO";

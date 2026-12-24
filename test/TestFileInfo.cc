@@ -495,6 +495,60 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     fs::remove_all(tmp);
 }
 
+TEST_F(FileExtInfoLoaderTest, SavedOpticalVelocityAxisStaysOptical) {
+    auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-vopt-save-test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[] = {4, 4, 100};
+    fits_create_file(&fptr, (tmp / "vopt.fits").c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    const char* ctypes[] = {"RA---SIN", "DEC--SIN", "VOPT"};
+    const double cdelts[] = {-0.001, 0.001, 1e4};
+    for (int i = 0; i < 3; ++i) {
+        auto axis = std::to_string(i + 1);
+        fits_write_key_str(fptr, ("CTYPE" + axis).c_str(), ctypes[i], nullptr, &status);
+        fits_write_key_dbl(fptr, ("CDELT" + axis).c_str(), cdelts[i], 15, nullptr, &status);
+        fits_write_key_dbl(fptr, ("CRPIX" + axis).c_str(), 1.0, 15, nullptr, &status);
+    }
+    fits_write_key_str(fptr, "CUNIT3", "m/s", nullptr, &status);
+    fits_write_key_dbl(fptr, "RESTFRQ", 1.420405751786e9, 15, nullptr, &status);
+    fits_write_key_str(fptr, "SPECSYS", "LSRK", nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Frame frame(0, FileLoader::GetLoader((tmp / "vopt.fits").string()), "0");
+    for (int first_channel : {0, 50}) {
+        CARTA::SaveFile save_file;
+        save_file.set_output_file_directory(tmp.string());
+        save_file.set_output_file_name("saved.fits");
+        save_file.set_output_file_type(CARTA::FileType::FITS);
+        save_file.set_overwrite(true);
+        save_file.set_rest_freq(NAN);
+        save_file.add_channels(first_channel);
+        save_file.add_channels(99);
+        save_file.add_channels(1);
+        CARTA::SaveFileAck ack;
+        frame.SaveFile("/", save_file, ack, nullptr);
+        ASSERT_TRUE(ack.success()) << ack.message();
+
+        char ctype[FLEN_VALUE];
+        double crval, cdelt, crpix;
+        fits_open_file(&fptr, (tmp / "saved.fits").c_str(), READONLY, &status);
+        fits_read_key(fptr, TSTRING, "CTYPE3", ctype, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CRVAL3", &crval, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CDELT3", &cdelt, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CRPIX3", &crpix, nullptr, &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+        EXPECT_STREQ(ctype, "VOPT");
+        EXPECT_NEAR(crval + (100 - first_channel - crpix) * cdelt, 990000.0, 1.0);
+    }
+    fs::remove_all(tmp);
+}
+
 TEST_F(SessionFileInfoTest, FitsFile) {
     TestSession t_session;
     t_session.TestFileInfo("M17_SWex_unit.fits", CARTA::FileType::FITS, "0");
