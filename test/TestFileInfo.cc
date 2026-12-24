@@ -494,6 +494,17 @@ TEST_F(FileExtInfoLoaderTest, GzFitsTextLikeHugeNumber) {
     }
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsEqualsSignInText) {
+    auto path = TestRoot() / "data" / "generated" / "equals_sign_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                            Card("WAT1_001", "'wtype=tan axtype=ra' / a=b")},
+                          std::string(16, '\0')}});
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    ASSERT_TRUE(CompressedFits(path.string()).GetFitsHeaderInfo(hdu_info_map));
+    auto entry = hdu_info_map["0"].header_entries().rbegin();
+    CheckHeaderEntry(*entry, "wtype=tan axtype=ra", CARTA::EntryType::STRING, 0, "a=b");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsEmptyCards) {
     auto path = TestRoot() / "data" / "generated" / "empty_card_test.fits.gz";
     for (const std::string card : {"OBJECT  =", "OBJECT  =                      /", "        =", "="}) {

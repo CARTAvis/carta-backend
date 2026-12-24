@@ -378,12 +378,8 @@ void CompressedFits::ParseFitsCard(
     }
 
     // Split keyword, remainder of line
-    std::vector<std::string> keyword_remainder;
-    SplitString(fits_card, '=', keyword_remainder);
-    if (keyword_remainder.empty()) { // only equals signs
-        return;
-    }
-    keyword = keyword_remainder[0];
+    auto equals_pos = fits_card.find('=');
+    keyword = fits_card.substr(0, equals_pos);
     keyword.trim();
     if (keyword[0] == '#') {
         comment = keyword;
@@ -391,8 +387,8 @@ void CompressedFits::ParseFitsCard(
         return;
     }
 
-    if (keyword_remainder.size() > 1) {
-        casacore::String remainder = keyword_remainder[1];
+    if (equals_pos != std::string::npos) {
+        casacore::String remainder = fits_card.substr(equals_pos + 1);
         remainder.trim();
 
         std::vector<std::string> value_comment;
