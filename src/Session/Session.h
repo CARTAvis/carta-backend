@@ -133,7 +133,6 @@ public:
     int CurrentFlowWindowSize() {
         return std::atomic_load(&_animation_object)->CurrentFlowWindowSize();
     }
-    void CancelExistingAnimation();
     void CheckCancelAnimationOnFileClose(int file_id);
     void AddCursorSetting(CARTA::SetCursor message, uint32_t request_id) {
         _cursor_settings.AddCursorSetting(message, request_id);
@@ -178,6 +177,11 @@ public:
     bool AnimationRunning() {
         auto animation = std::atomic_load(&_animation_object);
         return animation && !animation->_stop_called;
+    }
+    // Closing an image or the session cancels only the current animation, but a replaced one may still be making its last frame
+    bool AnimationCancelled(AnimationObject& animation) {
+        auto current = std::atomic_load(&_animation_object);
+        return animation._context.is_group_execution_cancelled() || (current && current->_context.is_group_execution_cancelled());
     }
     int CalculateAnimationFlowWindow();
 
