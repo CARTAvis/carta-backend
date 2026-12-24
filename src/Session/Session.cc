@@ -2143,14 +2143,16 @@ void Session::UpdateImageData(int file_id, bool send_image_histogram, bool z_cha
 void Session::UpdateRegionData(int file_id, int region_id, bool z_changed, bool stokes_changed) {
     // Send updated data for user-set regions with requirements when z, stokes, or region changes.
     bool image_frame_changed(z_changed || stokes_changed);
-    if (stokes_changed || !image_frame_changed) { // stokes or region changed
-        SendSpectralProfileData(file_id, region_id, stokes_changed);
-    }
 
     // Send histogram, stats, and spatial profile if z, stokes, or region changes
     SendRegionHistogramData(file_id, region_id, image_frame_changed);
     QueueRegionStatsData(file_id, region_id);
     SendSpatialProfileData(file_id, region_id);
+
+    // Last, because the others would wait for the whole profile
+    if (stokes_changed || !image_frame_changed) { // stokes or region changed
+        SendSpectralProfileData(file_id, region_id, stokes_changed);
+    }
 }
 
 void Session::RegionDataStreams(int file_id, int region_id) {
