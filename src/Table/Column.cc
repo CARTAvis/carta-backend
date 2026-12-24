@@ -6,8 +6,10 @@
 
 #include "Column.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
+#include <optional>
 
 #include <fitsio.h>
 #include <spdlog/fmt/fmt.h>
@@ -120,6 +122,79 @@ std::unique_ptr<Column> ColumnFromFitsType(int type, const std::string& col_name
     }
 }
 
+// FITS stores unsigned integers and signed bytes as the type of the same size with the other sign, shifted by half the range
+template <class T>
+class ShiftedColumn : public DataColumn<T> {
+public:
+    using DataColumn<T>::DataColumn;
+    void FillFromBuffer(const uint8_t* ptr, int num_rows, size_t stride) override {
+        DataColumn<T>::FillFromBuffer(ptr, num_rows, stride);
+        for (auto& value : this->entries) {
+            // Shifting by half the range is the same as flipping the top bit
+            value = static_cast<T>(value ^ (1ULL << (8 * sizeof(T) - 1)));
+        }
+    }
+};
+
+// Column of numbers that are stored as type T, and stand for (number * scale + zero). One integer can mark missing values
+template <class T>
+class ScaledColumn : public DataColumn<double> {
+public:
+    ScaledColumn(const std::string& name_chr, double scale, double zero, std::optional<int64_t> null_value)
+        : DataColumn<double>(name_chr), _scale(scale), _zero(zero), _null_value(null_value) {}
+    void FillFromBuffer(const uint8_t* ptr, int num_rows, size_t stride) override {
+        DataColumn<T> stored(name);
+        stored.data_offset = data_offset;
+        stored.Resize(entries.size());
+        stored.FillFromBuffer(ptr, num_rows, stride);
+        std::transform(stored.entries.begin(), stored.entries.end(), entries.begin(), [&](T value) {
+            bool is_null = std::is_integral_v<T> && _null_value && value == *_null_value;
+            return is_null ? std::numeric_limits<double>::quiet_NaN() : value * _scale + _zero;
+        });
+    }
+
+private:
+    double _scale;
+    double _zero;
+    std::optional<int64_t> _null_value;
+};
+
+// Create a column for a FITS column with TSCAL or TZERO keywords, and maybe TNULL
+std::unique_ptr<Column> ScaledColumnFromFitsType(
+    int type, const std::string& col_name, double scale, double zero, std::optional<int64_t> null_value) {
+    // Unsigned columns that mark missing values become doubles too, except 64-bit ones, which would lose digits
+    bool can_shift = scale == 1.0 && (!null_value || type == TLONGLONG);
+    switch (type) {
+        case TBYTE:
+            if (can_shift && zero == -128.0) {
+                return std::make_unique<ShiftedColumn<int8_t>>(col_name);
+            }
+            return std::make_unique<ScaledColumn<uint8_t>>(col_name, scale, zero, null_value);
+        case TSHORT:
+            if (can_shift && zero == 32768.0) {
+                return std::make_unique<ShiftedColumn<uint16_t>>(col_name);
+            }
+            return std::make_unique<ScaledColumn<int16_t>>(col_name, scale, zero, null_value);
+        case TLONG:
+            if (can_shift && zero == 2147483648.0) {
+                return std::make_unique<ShiftedColumn<uint32_t>>(col_name);
+            }
+            return std::make_unique<ScaledColumn<int32_t>>(col_name, scale, zero, null_value);
+        case TLONGLONG:
+            if (can_shift && zero == 9223372036854775808.0) {
+                return std::make_unique<ShiftedColumn<uint64_t>>(col_name);
+            }
+            return std::make_unique<ScaledColumn<int64_t>>(col_name, scale, zero, null_value);
+        case TFLOAT:
+            return std::make_unique<ScaledColumn<float>>(col_name, scale, zero, null_value);
+        case TDOUBLE:
+            return std::make_unique<ScaledColumn<double>>(col_name, scale, zero, null_value);
+        default:
+            // Other types can't be scaled
+            return ColumnFromFitsType(type, col_name);
+    }
+}
+
 std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index) {
     int status = 0;
     char col_name[80];
@@ -127,8 +202,10 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     int col_type;
     long col_repeat;
     long col_width;
-    // get column name, unit, type and sizes
-    fits_get_bcolparms(fits_ptr, column_index, col_name, unit, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &status);
+    double scale(1.0);
+    double zero(0.0);
+    // get column name, unit, scaling, type and sizes
+    fits_get_bcolparms(fits_ptr, column_index, col_name, unit, nullptr, nullptr, &scale, &zero, nullptr, nullptr, &status);
     fits_get_coltype(fits_ptr, column_index, &col_type, &col_repeat, &col_width, &status);
 
     std::unique_ptr<Column> column;
@@ -145,6 +222,12 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     } else if (col_repeat != 1) {
         // Can't support array-based column types, or columns without any value
         column = std::make_unique<Column>(col_name);
+    } else if (scale != 1.0 || zero != 0.0) {
+        LONGLONG null_number(0);
+        int null_status(0);
+        fits_read_key(fits_ptr, TLONGLONG, fmt::format("TNULL{}", column_index).c_str(), &null_number, nullptr, &null_status);
+        column =
+            ScaledColumnFromFitsType(col_type, col_name, scale, zero, null_status ? std::nullopt : std::optional<int64_t>(null_number));
     } else {
         column = ColumnFromFitsType(col_type, col_name);
     }
@@ -152,7 +235,9 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     // cfitsio has already worked out where each column starts in a row, whatever its type
     size_t data_offset = fits_ptr->Fptr->tableptr[column_index - 1].tbcol;
     size_t row_size = fits_ptr->Fptr->rowlength;
-    if (data_offset > row_size || column->data_type_size > row_size - data_offset) {
+    // The width in the file, because the values of scaled columns are larger in memory
+    size_t stored_size = col_width;
+    if (data_offset > row_size || stored_size > row_size - data_offset) {
         // Huge repeat counts can overflow cfitsio's own check that the columns fit in a row
         column = std::make_unique<Column>(col_name);
     }
