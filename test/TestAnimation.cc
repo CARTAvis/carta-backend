@@ -32,3 +32,11 @@ TEST(AnimationTest, TestClosingAnimatedImageStopsAnimation) {
     session.OnCloseFile(close);
     EXPECT_FALSE(session.AnimationRunning());
 }
+
+TEST(AnimationTest, TestTileConfirmedBeforeAnimationStarts) {
+    // The frontend confirms tiles as soon as Play is pressed, but a worker thread starts the animation later.
+    AnimationSession session;
+    CARTA::AnimationFlowControl confirmation;
+    session.HandleAnimationFlowControlEvt(confirmation);
+    EXPECT_FALSE(session.AnimationRunning());
+}
