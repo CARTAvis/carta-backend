@@ -6,6 +6,7 @@
 
 #include "Column.h"
 
+#include <cstring>
 #include <memory>
 
 #include <fitsio.h>
@@ -185,13 +186,10 @@ void DataColumn<std::string>::FillFromBuffer(const uint8_t* ptr, int num_rows, s
     for (auto i = 0; i < num_rows; i++) {
         auto& s = entries[i];
 
-        int string_size = 0;
-        // Find required string size by trimming whitespace
-        for (int j = data_type_size - 1; j >= 0; j--) {
-            if (ptr[j] != ' ') {
-                string_size = j + 1;
-                break;
-            }
+        // Text ends at the first NUL, or fills the column. Trim whitespace at its end
+        size_t string_size = strnlen(reinterpret_cast<const char*>(ptr), data_type_size);
+        while (string_size > 0 && ptr[string_size - 1] == ' ') {
+            string_size--;
         }
         // Fill string with the trimmed substring
         if (string_size > 0) {

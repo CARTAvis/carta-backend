@@ -26,6 +26,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed wrong colours around infinite pixels in raster images (B017).
 * Fixed missing tiles after stopping an animation while another image is active (B018).
 * Fixed crashes when starting or restarting an animation (B019).
+* Fixed a matched image keeping the region statistics, histogram and contours of the previous channel when an animation is stopped (B057).
+* Fixed an animation running at up to double speed when stop and play are pressed quickly (B061).
+* Fixed animations with matched images ignoring the polarization they should play (B178).
+* Fixed crash when an animation asks for a polarization that is not in its list (B365).
+* Fixed crash when requesting the histogram of a channel that the image does not have (B335).
+* Fixed false contours, and a crash for very wide images, when an image has a single row or is smoothed to one ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B343).
+* Fixed the first point of contours that start at the top edge of the image being misplaced ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B160).
+* Fixed FITS catalogs that were cut off being opened with zeros for the missing rows (B045).
+* Fixed names in FITS catalogs being shown with leftover characters at their end (B151).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

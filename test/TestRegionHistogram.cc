@@ -310,3 +310,22 @@ TEST_F(RegionHistogramTest, ClosedFileResultNotCached) {
         [&](CARTA::RegionHistogramData histogram_data) { data = histogram_data; }, region_id, file_id));
     EXPECT_EQ(data.histograms().mean(), new_expected.histograms().mean());
 }
+
+TEST_F(RegionHistogramTest, MissingChannelIsSkipped) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    int file_id(0), last_channel(frame->Depth() - 1);
+    std::vector<CARTA::HistogramConfig> configs;
+    for (int channel : {last_channel + 1, 1000000, -3, last_channel}) {
+        configs.push_back(SetHistogramRequirements(file_id, IMAGE_REGION_ID, "z", channel).histograms(0));
+    }
+
+    for (int region_id : {IMAGE_REGION_ID, CUBE_REGION_ID}) {
+        ASSERT_TRUE(frame->SetHistogramRequirements(region_id, configs));
+    }
+    std::vector<int> channels;
+    auto callback = [&](CARTA::RegionHistogramData data) { channels.push_back(data.channel()); };
+    EXPECT_TRUE(frame->FillRegionHistogramData(callback, IMAGE_REGION_ID, file_id, false));
+    EXPECT_EQ(channels, std::vector<int>({last_channel}));
+    // The cube histogram is calculated by the session
+    EXPECT_FALSE(frame->FillRegionHistogramData(callback, CUBE_REGION_ID, file_id, false));
+}
