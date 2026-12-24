@@ -43,7 +43,9 @@ private:
     void SetReferenceWCRegion();
     bool ReferenceRegionValid();
     bool RectangleControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points);
-    bool EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation);
+    bool EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation,
+        std::shared_ptr<casacore::CoordinateSystem> output_csys = nullptr);
+    float GetOutputEllipseRotation(float rotation, std::shared_ptr<casacore::CoordinateSystem> output_csys);
     bool CartaPointToWorld(const CARTA::Point& point, std::vector<casacore::Quantity>& world_point);
 
     // Region converted directly to image (not polygon approximation)

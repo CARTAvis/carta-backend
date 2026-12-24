@@ -8,6 +8,8 @@
 
 #include "RegionConverter.h"
 
+#include <algorithm>
+
 #include <casacore/casa/Quanta/QLogical.h>
 #include <casacore/casa/Quanta/Quantum.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
@@ -161,8 +163,10 @@ bool RegionConverter::RectangleControlPointsToWorld(std::vector<casacore::Quanti
     return true;
 }
 
-bool RegionConverter::EllipseControlPointsToWorld(std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation) {
-    // Convert CARTA ellipse points (cx, cy), (bmaj, bmin) to world coordinates, adjust rotation
+bool RegionConverter::EllipseControlPointsToWorld(
+    std::vector<casacore::Quantity>& wcs_points, float& ellipse_rotation, std::shared_ptr<casacore::CoordinateSystem> output_csys) {
+    // Convert CARTA ellipse points (cx, cy), (bmaj, bmin) to world coordinates, adjust rotation.
+    // Rotation is the angle in the output image if output_csys is set, else in the reference image.
     auto pixel_points = _region_state.control_points;
     ellipse_rotation = _region_state.rotation;
 
@@ -192,9 +196,45 @@ bool RegionConverter::EllipseControlPointsToWorld(std::vector<casacore::Quantity
         std::swap(bmaj_world, bmin_world);
     }
 
+    if (output_csys && !casacore::near(bmaj_world, bmin_world)) { // a circle has no direction
+        ellipse_rotation = GetOutputEllipseRotation(ellipse_rotation, output_csys);
+    }
+
     wcs_points.push_back(bmaj_world);
     wcs_points.push_back(bmin_world);
     return true;
+}
+
+float RegionConverter::GetOutputEllipseRotation(float rotation, std::shared_ptr<casacore::CoordinateSystem> output_csys) {
+    // Convert angle of an ellipse axis from the x-axis in the reference image to the angle in the output image (deg)
+    auto center = _region_state.control_points[0];
+    auto axes = _region_state.control_points[1];
+    double angle = rotation * M_PI / 180.0;
+    double turn(0.0);
+
+    for (double step = std::max({axes.x(), axes.y(), 1.0f}); step > 0.1; step /= 2.0) {
+        double step_x(step * cos(angle)), step_y(step * sin(angle));
+        auto start = Message::Point(center.x() - step_x, center.y() - step_y);
+        auto end = Message::Point(center.x() + step_x, center.y() + step_y);
+        casacore::Vector<casacore::Double> x, y;
+        if (!PointsToImagePixels({start, center, end}, output_csys, x, y)) {
+            continue; // outside the sky
+        }
+
+        double delta_x(x(2) - x(0)), delta_y(y(2) - y(0));
+        if (hypot(x(0) + x(2) - (2.0 * x(1)), y(0) + y(2) - (2.0 * y(1))) > 0.5 * hypot(delta_x, delta_y)) {
+            continue; // center is not in the middle: one end is on the other side of an all-sky map
+        }
+
+        // The axis has no sign, so the turn is at most 90 deg either way
+        double reference_angle = atan2(end.y() - start.y(), end.x() - start.x());
+        turn = remainder(atan2(delta_y, delta_x) - reference_angle, M_PI) * 180.0 / M_PI;
+        break;
+    }
+
+    // Rounded so that conversion noise does not turn the ellipse when the images are aligned
+    rotation += round(turn * 1000.0) / 1000.0;
+    return rotation < 0.0 ? rotation + 180.0 : rotation;
 }
 
 bool RegionConverter::CartaPointToWorld(const CARTA::Point& point, std::vector<casacore::Quantity>& world_point) {
@@ -304,6 +344,17 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetConvertedLCRegion(
 
         if (ReferenceRegionValid()) {
             std::shared_ptr<const casacore::WCRegion> reference_region = std::atomic_load(&_reference_region);
+            if (reference_region->type() == casacore::WCEllipsoid::className()) {
+                // casacore keeps the angle of the reference image, so set the angle in the output image
+                std::vector<casacore::Quantity> wcs_points;
+                float ellipse_rotation;
+                if (!EllipseControlPointsToWorld(wcs_points, ellipse_rotation, output_csys)) {
+                    return lc_region;
+                }
+                casacore::Quantity theta(ellipse_rotation, "deg");
+                reference_region = std::make_shared<casacore::WCEllipsoid>(
+                    wcs_points[0], wcs_points[1], wcs_points[2], wcs_points[3], theta, 0, 1, *_reference_coord_sys);
+            }
             lc_region.reset(reference_region->toLCRegion(*output_csys.get(), output_shape));
         }
     } catch (const casacore::AipsError& err) {

@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
@@ -27,6 +28,22 @@ public:
         // Define RegionState and set region (region_id updated)
         RegionState region_state(file_id, type, control_points, rotation);
         return region_handler.SetRegion(region_id, region_state, csys);
+    }
+
+    static std::shared_ptr<casacore::CoordinateSystem> TurnedCoordinateSystem(
+        double angle, bool mirrored = false, casacore::MDirection::Types frame = casacore::MDirection::J2000) {
+        // 101 x 101 image with 1 arcsec pixels, sky axes turned by angle (deg)
+        double turn = angle * M_PI / 180.0;
+        double increment = M_PI / 180.0 / 3600.0;
+        casacore::Matrix<casacore::Double> pc(2, 2);
+        pc(0, 0) = cos(turn);
+        pc(0, 1) = -sin(turn);
+        pc(1, 0) = sin(turn);
+        pc(1, 1) = cos(turn);
+        auto csys = std::make_shared<casacore::CoordinateSystem>();
+        csys->addCoordinate(casacore::DirectionCoordinate(frame, casacore::Projection(casacore::Projection::TAN), 2.0, 0.5,
+            mirrored ? increment : -increment, increment, pc, 50.0, 50.0));
+        return csys;
     }
 };
 
@@ -165,6 +182,73 @@ TEST_F(RegionMatchedTest, TestMatchedImageEllipseLCRegion) {
     ASSERT_EQ(lc_region->ndim(), image_shape.size());
     ASSERT_EQ(lc_region->latticeShape(), image_shape);
     ASSERT_EQ(lc_region->shape(), casacore::IPosition(2, 7, 9));
+}
+
+TEST_F(RegionMatchedTest, TestTurnedImageEllipseCoversSameSky) {
+    double bmaj(30.0), bmin(8.0), rotation(20.0);
+    auto reference_csys = TurnedCoordinateSystem(0.0);
+    RegionState state(0, CARTA::RegionType::ELLIPSE, {Message::Point(50, 50), Message::Point(bmaj, bmin)}, rotation);
+    double cos_rotation(cos(rotation * M_PI / 180.0)), sin_rotation(sin(rotation * M_PI / 180.0));
+
+    for (double angle : {0.0, 45.0, 90.0, 180.0}) {
+        for (bool mirrored : {false, true}) {
+            Region region(state, reference_csys);
+            auto csys = TurnedCoordinateSystem(angle, mirrored);
+            auto lc_region = region.GetLCRegion(1, csys, casacore::IPosition(2, 101, 101));
+            ASSERT_TRUE(lc_region);
+            auto mask = lc_region->get();
+            auto blc = lc_region->boundingBox().start();
+
+            int wrong_pixels(0);
+            for (int x = 0; x < 101; ++x) {
+                for (int y = 0; y < 101; ++y) {
+                    casacore::Vector<casacore::Double> pixel(2), world, reference_pixel;
+                    pixel(0) = x;
+                    pixel(1) = y;
+                    ASSERT_TRUE(csys->toWorld(world, pixel));
+                    ASSERT_TRUE(reference_csys->toPixel(reference_pixel, world));
+                    double dx(reference_pixel(0) - 50.0), dy(reference_pixel(1) - 50.0);
+                    double along_bmin((dx * cos_rotation) + (dy * sin_rotation)), along_bmaj((dy * cos_rotation) - (dx * sin_rotation));
+                    double distance(hypot(along_bmaj / bmaj, along_bmin / bmin));
+                    if (fabs(distance - 1.0) < 0.01) {
+                        continue; // on the edge
+                    }
+                    casacore::IPosition mask_pixel(2, x - blc(0), y - blc(1));
+                    bool in_box = mask_pixel(0) >= 0 && mask_pixel(1) >= 0 && mask_pixel < mask.shape();
+                    bool in_mask = in_box && mask(mask_pixel);
+                    wrong_pixels += (in_mask != (distance < 1.0));
+                }
+            }
+            EXPECT_EQ(wrong_pixels, 0) << "turned by " << angle << (mirrored ? " and mirrored" : "");
+        }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestEllipseAngleOnAllSkyMap) {
+    auto degree_map = [](casacore::Projection::Type projection, double longitude, double latitude) {
+        casacore::Matrix<casacore::Double> pc(2, 2, 0.0);
+        pc.diagonal() = 1.0;
+        double degree = M_PI / 180.0;
+        auto csys = std::make_shared<casacore::CoordinateSystem>();
+        csys->addCoordinate(casacore::DirectionCoordinate(casacore::MDirection::GALACTIC, casacore::Projection(projection),
+            longitude * degree, latitude * degree, -degree, degree, pc, 180.0, 90.0));
+        return csys;
+    };
+    auto expect_same_angle = [](std::shared_ptr<casacore::CoordinateSystem> reference, std::shared_ptr<casacore::CoordinateSystem> matched,
+                                 float x, float rotation) {
+        Region region(RegionState(0, CARTA::RegionType::ELLIPSE, {Message::Point(x, 90), Message::Point(20, 5)}, rotation), reference);
+        auto record = region.GetImageRegionRecord(1, matched, casacore::IPosition(2, 360, 180));
+        ASSERT_FALSE(record.empty());
+        double difference = remainder(record.asDouble("theta") - ((rotation + 90.0) * M_PI / 180.0), M_PI);
+        EXPECT_NEAR(difference, 0.0, 1e-3) << "at " << x;
+    };
+
+    // One end of the ellipse is on the other side of the matched map
+    for (float x : {178.0, 181.0}) {
+        expect_same_angle(degree_map(casacore::Projection::CAR, 180.0, 0.0), degree_map(casacore::Projection::CAR, 0.0, 0.0), x, 30.0);
+    }
+    // A long horizontal axis is curved on the matched map
+    expect_same_angle(degree_map(casacore::Projection::TAN, 0.0, 60.0), degree_map(casacore::Projection::CAR, 0.0, 0.0), 180.0, 90.0);
 }
 
 TEST_F(RegionMatchedTest, TestMatchedImagePolygonLCRegion) {
