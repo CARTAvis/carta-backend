@@ -290,10 +290,8 @@ bool Table::ConstructFromFITS(bool header_only) {
         return false;
     }
 
-    // Keep track of column offset when reading data
-    size_t col_offset = 0;
     for (auto i = 1; i <= num_cols; i++) {
-        auto& column = _columns.emplace_back(Column::FromFitsPtr(file_ptr, i, col_offset));
+        auto& column = _columns.emplace_back(Column::FromFitsPtr(file_ptr, i));
         // Resize column's entries vector to contain all rows
         column->Resize(_num_rows);
         // Add columns to map

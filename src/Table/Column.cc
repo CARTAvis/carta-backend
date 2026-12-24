@@ -6,7 +6,6 @@
 
 #include "Column.h"
 
-#include <cstring>
 #include <memory>
 
 #include <fitsio.h>
@@ -120,7 +119,7 @@ std::unique_ptr<Column> ColumnFromFitsType(int type, const std::string& col_name
     }
 }
 
-std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index, size_t& data_offset) {
+std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index) {
     int status = 0;
     char col_name[80];
     char unit[80];
@@ -130,18 +129,6 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     // get column name, unit, type and sizes
     fits_get_bcolparms(fits_ptr, column_index, col_name, unit, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &status);
     fits_get_coltype(fits_ptr, column_index, &col_type, &col_repeat, &col_width, &status);
-
-    // For non-string fields, the total width of the column is simply the size of one element (width) multiplied by the repeat count
-    auto total_column_width = col_repeat * col_width;
-
-    if (col_type == TBIT) {
-        // Bits are packed into whole bytes
-        total_column_width = (col_repeat + 7) / 8;
-    } else if (col_type < 0) {
-        // Variable-length arrays are stored elsewhere. The column itself has only a descriptor of 8 bytes (P) or 16 bytes (Q)
-        const char* tform = fits_ptr->Fptr->tableptr[column_index - 1].tform;
-        total_column_width = col_repeat * (tform[strspn(tform, "0123456789")] == 'Q' ? 16 : 8);
-    }
 
     std::unique_ptr<Column> column;
 
@@ -154,9 +141,6 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
             column = ColumnFromFitsType(col_type, col_name);
             std::make_unique<Column>(col_name);
         }
-        // Special case: for string fields, the total width is simply the repeat, and the width field indicates how many characters per
-        // sub-string
-        total_column_width = col_repeat;
     } else if (col_repeat > 1) {
         // Can't support array-based column types
         column = std::make_unique<Column>(col_name);
@@ -164,7 +148,8 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
         column = ColumnFromFitsType(col_type, col_name);
     }
 
-    column->data_offset = data_offset;
+    // cfitsio has already worked out where each column starts in a row, whatever its type
+    column->data_offset = fits_ptr->Fptr->tableptr[column_index - 1].tbcol;
     column->unit = unit;
     TrimSpaces(column->unit);
 
@@ -178,8 +163,6 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     TrimSpaces(column->description);
     TrimSpaces(column->ucd);
 
-    // increment data offset for the next column
-    data_offset += total_column_width;
     return column;
 }
 

@@ -42,8 +42,8 @@ public:
         CARTA::ColumnData& column_data, bool fill_subset, const IndexList& indices, int64_t start, int64_t end) const {};
     // Factory for constructing a column from a <FIELD> node
     static std::unique_ptr<Column> FromField(const pugi::xml_node& field);
-    // Factory for constructing a column from a FITS fle pointer and a given column index. Increments the data_offset value
-    static std::unique_ptr<Column> FromFitsPtr(fitsfile* fits_ptr, int column_index, size_t& data_offset);
+    // Factory for constructing a column from a FITS fle pointer and a given column index
+    static std::unique_ptr<Column> FromFitsPtr(fitsfile* fits_ptr, int column_index);
     // Factory for constructing a column from a data(string) vector
     static std::unique_ptr<Column> FromValues(const std::vector<std::string>& values, const std::string name);
 

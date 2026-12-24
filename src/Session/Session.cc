@@ -158,9 +158,7 @@ void Session::WaitForTaskCancellation() {
     _base_context.cancel_group_execution();
     _histogram_context.cancel_group_execution();
     if (auto animation = std::atomic_load(&_animation_object)) {
-        if (!animation->_stop_called) {
-            animation->_stop_called = true; // stop the animation
-        }
+        animation->_stop_called = true; // stop the animation
         animation->CancelExecution();
     }
     if (_channel_map_settings) {
@@ -2425,10 +2423,6 @@ bool Session::ExecuteAnimationFrame() {
     CARTA::AnimationFrame curr_frame;
     bool recycle_task = true;
 
-    if (!animation->_file_open) {
-        return false;
-    }
-
     if (animation->_waiting_flow_event) {
         return false;
     }
@@ -2546,13 +2540,10 @@ void Session::HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message
 }
 
 void Session::CheckCancelAnimationOnFileClose(int file_id) {
-    auto animation = std::atomic_load(&_animation_object);
-    if (!animation) {
-        return;
+    if (auto animation = std::atomic_load(&_animation_object)) {
+        animation->_stop_called = true;
+        animation->CancelExecution();
     }
-    animation->_file_open = false;
-    animation->_stop_called = true;
-    animation->CancelExecution();
 }
 
 void Session::CancelExistingAnimation() {
