@@ -14,7 +14,8 @@
 #include "Column.h"
 #include "TableView.h"
 
-#define MAX_HEADER_SIZE (64 * 1024)
+#define HEADER_BLOCK_SIZE (64 * 1024)
+#define MAX_HEADER_SIZE (16 * 1024 * 1024)
 
 namespace carta {
 

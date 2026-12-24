@@ -476,3 +476,40 @@ TEST_F(VoTableTest, EmptyIntegerCells) {
     EXPECT_EQ(short_column->entries, (std::vector<int16_t>{0, 5, 6}));
     EXPECT_EQ(int_column->entries, (std::vector<int32_t>{0, 5, 6}));
 }
+
+TEST_F(VoTableTest, LongHeaderListsAllColumns) {
+    auto path = TestRoot() / "data" / "generated" / "long_header.xml";
+    std::string start("<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"first\" datatype=\"int\"/><!-- <DATA> ");
+    std::string end("--><!-- <DATA > --><DESCRIPTION><![CDATA[<DATA/>]]></DESCRIPTION><FIELD name=\"last\" datatype=\"int\"/>");
+
+    // The header is read in blocks of 64 KB: the tag lies across the first two, starts the second, or is further on
+    for (size_t data_position : {65536 - 3, 65536, 500000}) {
+        for (std::string data_tag : {"<DATA>", "<DATA >", "<DATA\n>"}) {
+            // The information has to come from the header alone, so the data can't be parsed
+            std::ofstream(path) << start << std::string(data_position - start.size() - end.size(), 'x') << end << data_tag << "<<<<<<<<";
+            Table table(path.string(), true);
+            EXPECT_TRUE(table.IsValid()) << data_position << data_tag << table.ParseError();
+            EXPECT_EQ(table.NumColumns(), 2) << data_position << data_tag;
+        }
+    }
+}
+
+TEST_F(VoTableTest, BrokenXmlHasMessage) {
+    auto path = TestRoot() / "data" / "generated" / "broken.xml";
+    std::ofstream(path)
+        << "<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"a\" datatype=int/><DATA></DATA></TABLE></RESOURCE></VOTABLE>";
+    for (bool header_only : {true, false}) {
+        Table table(path.string(), header_only);
+        EXPECT_FALSE(table.IsValid());
+        EXPECT_FALSE(table.ParseError().empty());
+    }
+}
+
+TEST_F(VoTableTest, FailOnHeaderWithoutEnd) {
+    auto path = TestRoot() / "data" / "generated" / "endless_header.xml";
+    std::ofstream(path) << "<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"a\" datatype=\"int\"/><!--"
+                        << std::string(MAX_HEADER_SIZE, 'x') << "--></TABLE></RESOURCE></VOTABLE>";
+    Table table(path.string(), true);
+    EXPECT_FALSE(table.IsValid());
+    EXPECT_FALSE(table.ParseError().empty());
+}
