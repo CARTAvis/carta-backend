@@ -716,6 +716,22 @@ bool HttpServer::WriteObjectFile(const std::string& object_type, const std::stri
         return false;
     }
     fs::create_directories(object_path.parent_path());
+
+    // On file systems that ignore case, "Cube" would overwrite "cube", but the folder only lists "cube".
+    // HFS+ lists an accented name in another Unicode form, which has another length and is still the same name.
+    const auto file_name = object_path.filename().string();
+    bool is_listed(false), has_other_case(false);
+    std::error_code error_code;
+    for (const auto& entry : fs::directory_iterator(object_path.parent_path())) {
+        const auto listed_name = entry.path().filename().string();
+        is_listed |= listed_name == file_name;
+        has_other_case |= listed_name.size() == file_name.size() && fs::equivalent(entry.path(), object_path, error_code);
+    }
+    if (has_other_case && !is_listed) {
+        spdlog::warn("Rejecting {} name that differs only in case from an existing one.", object_type);
+        return false;
+    }
+
     std::ofstream file(object_path.string());
     file << json_string;
 
