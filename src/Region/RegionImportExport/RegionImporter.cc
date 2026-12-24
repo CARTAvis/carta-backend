@@ -89,8 +89,20 @@ void RegionImporter::ParseRegionParameters(
     }
 
     // Remove spaces around =, or before = at the end of the line, to recognize properties
-    std::regex equals_spaces("[ ]+=([ ]+|$)");
-    region_definition = std::regex_replace(region_definition, equals_spaces, "=");
+    // (not with a regular expression, which is too slow for many spaces and can overflow the stack)
+    std::string line;
+    const size_t end_of_line(region_definition.size());
+    for (size_t i = 0; i < end_of_line; ++i) {
+        const char c = region_definition[i];
+        bool space_before = !line.empty() && line.back() == ' ';
+        bool space_after = i + 1 == end_of_line || region_definition[i + 1] == ' ';
+        if (c == '=' && space_before && space_after) {
+            line.erase(line.find_last_not_of(' ') + 1);
+            i = std::min(region_definition.find_first_not_of(' ', i + 1), end_of_line) - 1;
+        }
+        line += c;
+    }
+    region_definition = line;
 
     size_t next(0), current(0), end(region_definition.size());
     bool is_property(false), is_quoted_string(false);

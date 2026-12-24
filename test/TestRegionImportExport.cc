@@ -720,3 +720,13 @@ TEST_F(RegionImportExportTest, TextKeepsLineWidthAndDashes) {
     ASSERT_EQ(bad_ack.region_styles_size(), 1) << bad_ack.message();
     EXPECT_EQ(bad_ack.region_styles().begin()->second.line_width(), 3);
 }
+
+TEST_F(RegionImportExportTest, LineWithManySpaces) {
+    // Took minutes, or crashed on Linux
+    std::string spaces(100000, ' ');
+    auto start = std::chrono::steady_clock::now();
+    auto import_ack = ImportContents(CARTA::DS9_REG, "image\ncircle(5,5,2)" + spaces + "# color" + spaces + "=" + spaces + "red\n");
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(10));
+    ASSERT_EQ(import_ack.region_styles_size(), 1) << import_ack.message();
+    EXPECT_EQ(import_ack.region_styles().begin()->second.color(), "red");
+}
