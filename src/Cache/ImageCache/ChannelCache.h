@@ -30,9 +30,6 @@ public:
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
 protected:
-    // For use while the mutex is held
-    bool UnlockedHasChannel(int z_index, int stokes_index) const;
-
     std::weak_ptr<FileLoader> _loader;
 
     std::mutex _mutex;

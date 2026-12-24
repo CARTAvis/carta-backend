@@ -752,7 +752,6 @@ bool Session::OnAddRequiredTiles(
 
 SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels& message, uint32_t request_id) {
     auto file_id(message.file_id());
-    std::lock_guard<std::mutex> set_channel_guard(_set_channel_mutex);
     std::unique_lock<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
         auto frame = _frames.at(file_id);
@@ -798,10 +797,6 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
             UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
         } else if (!err_message.empty()) {
             SendLogEvent(err_message, {"channels"}, CARTA::ErrorSeverity::ERROR);
-            if (z_changed || stokes_changed) {
-                // Region tasks of the restored channel may have stopped early
-                UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
-            }
             return {CARTA::ChannelMapFlowControl::REJECTED, err_message};
         }
 
@@ -1951,6 +1946,8 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             }
         }
 
+        int64_t total_vertices = 0;
+
         auto callback = [&](double level, double progress, const std::vector<float>& vertices, const std::vector<int>& indices) {
             // Currently only supports identical reference file IDs
             auto partial_response = Message::ContourImageData(file_id, settings.reference_file_id, contour_channel, stokes, progress);
@@ -1966,6 +1963,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             contour_set->set_level(level);
 
             const int N = vertices.size();
+            total_vertices += N;
 
             if (N) {
                 if (compression_level < 1) {
@@ -1993,7 +1991,7 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
             SendFileEvent(partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, 0, partial_response, compression_level < 1);
         };
 
-        if (frame->ContourImage(callback, contour_channel, stokes, settings)) {
+        if (frame->ContourImage(callback, contour_channel, stokes)) {
             return true;
         }
         SendLogEvent("Error processing contours", {"contours"}, CARTA::ErrorSeverity::WARNING);
@@ -2208,7 +2206,6 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
-                            err_message.clear();
                             const auto current = frame->CurrentChannel();
                             if (rounded_z != current.z && frame->SetImageChannels(rounded_z, current.stokes, err_message)) {
                                 // Send image histogram and profiles

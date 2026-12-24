@@ -270,14 +270,35 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
         return false;
     }
 
-    bool all_z = z_range == _dims.z_range;
-
-    // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
+    // Find the region stats, or start new ones if there are none or they are for another mask or channel range
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
     casacore::IPosition mask_shape(mask.shape());
-    if (_region_stats.count(region_stats_id) && _region_stats[region_stats_id].IsValid(origin, mask_shape) && all_z &&
-        _region_stats[region_stats_id].IsCompleted()) {
-        results = _region_stats[region_stats_id].stats;
+    const auto& mask_array = mask.asArray();
+    std::shared_ptr<FileInfo::RegionSpectralStats> region_stats;
+    std::unique_lock<std::mutex> map_lock(_region_stats_mutex);
+    auto stats_it = _region_stats.find(region_stats_id);
+    if (stats_it != _region_stats.end()) {
+        region_stats = stats_it->second;
+    }
+    map_lock.unlock();
+    if (!region_stats || !region_stats->IsValid(origin, mask_array, z_range)) {
+        auto new_stats = std::make_shared<FileInfo::RegionSpectralStats>(origin, mask_array, z_range);
+        map_lock.lock();
+        auto& entry = _region_stats[region_stats_id];
+        // Use the stats of another request for the same region, if it started them first
+        if (!entry || entry == region_stats || !entry->IsValid(origin, mask_array, z_range)) {
+            entry = new_stats;
+        }
+        region_stats = entry;
+        map_lock.unlock();
+    }
+
+    // Several requests may accumulate or read the stats of the same region. Each call adds one slice only.
+    std::lock_guard<std::mutex> region_stats_lock(region_stats->mutex);
+
+    // Check if region stats calculated; always false for temporary regions for spatial profile and pv image
+    if (region_stats->IsCompleted()) {
+        results = region_stats->stats;
         progress = 1.0;
         return true;
     }
@@ -287,20 +308,10 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     int depth = z_range.to - z_range.from + 1;
     double flux_factor = FluxDensityFactor();
 
-    if (_region_stats.find(region_stats_id) == _region_stats.end()) { // region stats never calculated
-        _region_stats.emplace(
-            std::piecewise_construct, std::forward_as_tuple(region_id, stokes), std::forward_as_tuple(origin, mask_shape, depth));
-    } else if (!_region_stats[region_stats_id].IsValid(origin, mask_shape)) { // region stats expired
-        _region_stats[region_stats_id].origin = origin;
-        _region_stats[region_stats_id].shape = mask_shape;
-        _region_stats[region_stats_id].completed = false;
-        _region_stats[region_stats_id].latest_x = 0;
-    }
-
     int x_min = origin(0);
     int y_min = origin(1);
 
-    auto& stats = _region_stats[region_stats_id].stats;
+    auto& stats = region_stats->stats;
     auto& num_pixels = stats[CARTA::StatsType::NumPixels];
     auto& nan_count = stats[CARTA::StatsType::NanCount];
     auto& sum = stats[CARTA::StatsType::Sum];
@@ -314,7 +325,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     auto& flux = stats[CARTA::StatsType::FluxDensity];
 
     // get the start of X
-    size_t x_start = _region_stats[region_stats_id].latest_x;
+    size_t x_start = region_stats->latest_x;
 
     // Set initial values of stats, or those set to NAN in previous iterations
     for (size_t z = 0; z < depth; z++) {
@@ -370,6 +381,8 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
 
     for (size_t x = x_start; x < max_x; ++x) {
         if (!GetCursorSpectralData(slice_data, stokes, x + x_min, 1, y_min, height)) {
+            // The stats have only some columns of this step, so the next call must start again
+            region_stats->latest_x = 0;
             return false;
         }
 
@@ -380,7 +393,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
             }
 
             for (size_t z = z_range.from; z < z_range.to + 1; z++) {
-                double v = slice_data[y * depth + z];
+                double v = slice_data[y * _dims.depth + z];
 
                 // skip all NaN pixels
                 if (std::isfinite(v)) {
@@ -398,7 +411,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     // Calculate partial stats
     calculate_stats();
 
-    results = _region_stats[region_stats_id].stats;
+    results = region_stats->stats;
     if (max_x == width) {
         progress = 1.0;
     } else {
@@ -406,19 +419,35 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     }
 
     // Update starting x for next time
-    _region_stats[region_stats_id].latest_x = max_x;
+    region_stats->latest_x = max_x;
 
     if (progress >= 1.0) {
         if (region_id <= TEMP_REGION_ID) {
-            // clear for next temp region
-            _region_stats.erase(region_stats_id);
+            // clear for next temp region, unless another request has replaced the stats
+            map_lock.lock();
+            auto it = _region_stats.find(region_stats_id);
+            if (it != _region_stats.end() && it->second == region_stats) {
+                _region_stats.erase(it);
+            }
+            map_lock.unlock();
         } else {
             // the stats calculation is completed
-            _region_stats[region_stats_id].completed = true;
+            region_stats->completed = true;
         }
     }
 
     return true;
+}
+
+void Hdf5Loader::RemoveRegionSpectralData(int region_id) {
+    std::lock_guard<std::mutex> region_stats_lock(_region_stats_mutex);
+    for (auto it = _region_stats.begin(); it != _region_stats.end();) {
+        if (region_id == ALL_REGIONS || it->first.region_id == region_id) {
+            it = _region_stats.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 bool Hdf5Loader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
@@ -456,8 +485,6 @@ bool Hdf5Loader::GetDownsampledRasterData(std::vector<float>& data, int z, int s
         data_ok = true;
     } catch (casacore::AipsError& err) {
         std::cerr << "Could not load MipMap data. AIPS ERROR: " << err.getMesg() << std::endl;
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory to load MipMap data.");
     }
 
     return data_ok;

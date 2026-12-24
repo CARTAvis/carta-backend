@@ -7,6 +7,8 @@
 #ifndef CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
 #define CARTA_SRC_CACHE_IMAGECACHE_TILECACHE_H_
 
+#include <cstdint>
+#include <functional>
 #include <list>
 #include <unordered_map>
 #include <vector>
@@ -18,6 +20,8 @@
 #define MAX_TILE_CACHE_CAPACITY 4096
 
 namespace carta {
+
+using TilePtr = std::shared_ptr<std::vector<float>>;
 
 /** @brief A cache for image tiles.
  *  @details This cache is used instead of a full channel data cache wherever possible if an image's FileLoader reports that it should be
@@ -33,7 +37,10 @@ class TileCache {
 public:
     using Key = TileKey;
 
-    /** @brief Constructor
+    /** @brief Default constructor */
+    TileCache() {}
+
+    /** @brief Main constructor
      *  @param loader The image loader to use to load chunk data
      *  @param pool The pool used to store reusable tile memory
      */
@@ -61,6 +68,7 @@ public:
 
 private:
     using TilePair = std::pair<Key, TilePtr>;
+    using TileIter = std::vector<float>::iterator;
 
     /** @brief Retrieve a tile from the cache.
      *  @param key The tile key
