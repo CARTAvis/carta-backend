@@ -8,6 +8,7 @@
 
 #include <signal.h>
 #include <stdio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <queue>
 #include <sstream>
@@ -132,6 +133,8 @@ void WebBrowser::OpenBrowser() {
         spdlog::warn("WebBrowser: Failed to fork a new process. CARTA can't start with the required settings in --browser.");
         _exit(0);
     }
+    // the first child ends at once
+    waitpid(pid, nullptr, 0);
 #endif
 }
 

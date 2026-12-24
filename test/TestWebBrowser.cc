@@ -8,6 +8,7 @@
 
 #ifndef __APPLE__ // macOS opens the browser with "open -a"
 
+#include <sys/wait.h>
 #include <chrono>
 #include <fstream>
 #include <thread>
@@ -68,6 +69,13 @@ TEST_F(WebBrowserTest, PathWithSlashIsUsedAsGiven) {
     WaitForBrowser();
     EXPECT_TRUE(HasRun("launch"));
     EXPECT_FALSE(HasRun("installed"));
+}
+
+TEST_F(WebBrowserTest, LeavesNoZombieProcess) {
+    WebBrowser browser("http://localhost", "some-browser");
+    WaitForBrowser();
+    EXPECT_EQ(waitpid(-1, nullptr, WNOHANG), -1);
+    EXPECT_EQ(errno, ECHILD);
 }
 
 #endif // __APPLE__
