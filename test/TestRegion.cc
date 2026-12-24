@@ -17,7 +17,6 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/PagedImage.h>
-#include <fitsio.h>
 #include <hdf5.h>
 
 #include "CommonTestUtilities.h"
@@ -40,6 +39,20 @@ public:
         // Define RegionState and set region (region_id updated)
         RegionState region_state(file_id, type, control_points, rotation);
         return region_handler.SetRegion(region_id, region_state, csys);
+    }
+
+    static CARTA::SaveFileAck SaveFile(
+        Frame& frame, const fs::path& folder, const std::string& name, CARTA::FileType type, std::shared_ptr<Region> region) {
+        CARTA::SaveFile save_file;
+        save_file.set_output_file_directory(folder.string());
+        save_file.set_output_file_name(name);
+        save_file.set_output_file_type(type);
+        save_file.set_rest_freq(NAN);
+        save_file.set_overwrite(true);
+        save_file.set_keep_degenerate(true);
+        CARTA::SaveFileAck ack;
+        frame.SaveFile("/", save_file, ack, region);
+        return ack;
     }
 };
 
@@ -605,16 +618,7 @@ TEST_F(RegionTest, SaveHdf5ImageWhileWorkersRun) {
 
         int num_failed(0);
         for (int i = 0; i < 50; ++i) {
-            CARTA::SaveFile save_file;
-            save_file.set_output_file_directory(folder.string());
-            save_file.set_output_file_name("saved.fits");
-            save_file.set_output_file_type(CARTA::FileType::FITS);
-            save_file.set_rest_freq(NAN);
-            save_file.set_overwrite(true);
-            save_file.set_keep_degenerate(true);
-            CARTA::SaveFileAck ack;
-            frame->SaveFile("/", save_file, ack, (i % 2 == 0) ? region : nullptr);
-            num_failed += !ack.success();
+            num_failed += !SaveFile(*frame, folder, "saved.fits", CARTA::FileType::FITS, (i % 2 == 0) ? region : nullptr).success();
         }
         stop = true;
         for (auto& thread : threads) {
@@ -643,14 +647,7 @@ TEST_F(RegionTest, SaveRegionOfUnmaskedImageAsCasaKeepsRegionMask) {
     ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ELLIPSE, {5, 5, 3, 4}, 0, frame->CoordinateSystem()));
     auto region = region_handler.GetRegion(region_id);
 
-    CARTA::SaveFile save_file;
-    save_file.set_output_file_directory(folder.string());
-    save_file.set_output_file_name("ellipse.im");
-    save_file.set_output_file_type(CARTA::FileType::CASA);
-    save_file.set_rest_freq(NAN);
-    save_file.set_keep_degenerate(true);
-    CARTA::SaveFileAck ack;
-    frame->SaveFile("/", save_file, ack, region);
+    auto ack = SaveFile(*frame, folder, "ellipse.im", CARTA::FileType::CASA, region);
     ASSERT_TRUE(ack.success()) << ack.message();
 
     auto region_mask = region->GetLCRegion(file_id, frame->CoordinateSystem(), frame->ImageShape())->get();
@@ -668,40 +665,23 @@ TEST_F(RegionTest, SaveRegionOfImageWithStokesAsThirdAxis) {
     fs::remove_all(folder);
     fs::create_directories(folder);
 
-    // RA, DEC, STOKES, VELO
-    fs::copy_file(FitsImages() / "10x10x1x10.fits", folder / "stokes_velo.fits");
-    // STOKES as the last of three axes
-    fs::copy_file(FitsImages() / "10x10x2_nans.fits", folder / "stokes.fits");
-    fitsfile* fptr = nullptr;
-    int status(0);
-    fits_open_file(&fptr, (folder / "stokes.fits").c_str(), READWRITE, &status);
-    std::vector<std::string> ctypes = {"RA---SIN", "DEC--SIN", "STOKES"};
-    for (int i = 0; i < 3; ++i) {
-        fits_update_key(fptr, TSTRING, fmt::format("CTYPE{}", i + 1).c_str(), ctypes[i].data(), nullptr, &status);
-    }
-    double one(1.0);
-    fits_update_key(fptr, TDOUBLE, "CRVAL3", &one, nullptr, &status);
-    fits_close_file(fptr, &status);
-    ASSERT_EQ(status, 0);
+    auto stokes_coords = casacore::CoordinateUtil::defaultCoords2D();
+    casacore::CoordinateUtil::addIQUVAxis(stokes_coords);
+    casacore::PagedImage<float>(casacore::IPosition(3, 10, 10, 4), stokes_coords, (folder / "stokes.im").string()).set(1);
 
-    const std::vector<std::pair<std::string, casacore::IPosition>> images = {
-        {"stokes_velo.fits", casacore::IPosition(4, 5, 3, 1, 10)}, {"stokes.fits", casacore::IPosition(3, 5, 3, 2)}};
-    for (auto& [name, expected_shape] : images) {
-        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(folder / name), "0"));
+    // RA, DEC, STOKES, VELO and RA, DEC, STOKES
+    const std::vector<std::pair<fs::path, casacore::IPosition>> images = {
+        {FitsImages() / "10x10x1x10.fits", casacore::IPosition(4, 5, 3, 1, 10)}, {folder / "stokes.im", casacore::IPosition(3, 5, 3, 4)}};
+    for (auto& [path, expected_shape] : images) {
+        const std::string name = path.stem().string() + ".fits";
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(path), "0"));
         ASSERT_TRUE(frame->IsValid()) << name;
         ASSERT_EQ(frame->StokesAxis(), 2) << name;
         carta::RegionHandler region_handler;
         int file_id(0), region_id(-1);
         ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
 
-        CARTA::SaveFile save_file;
-        save_file.set_output_file_directory(folder.string());
-        save_file.set_output_file_name("saved_" + name);
-        save_file.set_output_file_type(CARTA::FileType::FITS);
-        save_file.set_rest_freq(NAN);
-        save_file.set_keep_degenerate(true);
-        CARTA::SaveFileAck ack;
-        frame->SaveFile("/", save_file, ack, region_handler.GetRegion(region_id));
+        auto ack = SaveFile(*frame, folder, "saved_" + name, CARTA::FileType::FITS, region_handler.GetRegion(region_id));
         ASSERT_TRUE(ack.success()) << name << ": " << ack.message();
 
         Frame saved(0, carta::FileLoader::GetLoader(folder / ("saved_" + name)), "0");

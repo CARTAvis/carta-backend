@@ -2026,8 +2026,8 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     // The frontend leaves the rest frequency out when it knows none, which reads as 0
     bool change_rest_freq = std::isfinite(rest_freq) && rest_freq > 0;
 
-    // Try to save file from loader (for entire LEL image in CASA format only). Not when the rest frequency was left out: the names in
-    // the expression are relative, so the saved image could not be opened from another folder.
+    // Try to save an entire LEL image as its expression (CASA format only) if the rest frequency is unchanged (NaN).
+    // If it was left out (0) we save the pixels instead, because a saved expression can't be opened from another folder.
     if (!region && std::isnan(rest_freq)) {
         std::lock_guard<std::mutex> image_lock(_image_mutex);
         if (_loader->SaveFile(output_file_type, output_filename.string(), message)) {
@@ -2348,23 +2348,11 @@ casacore::Slicer Frame::GetExportRegionSlicer(const CARTA::SaveFile& save_file_m
                 start = casacore::IPosition(3, 0, 0, channels[0]);
                 end = casacore::IPosition(3, region_shape[0] - 1, region_shape[1] - 1, channels[1]);
                 stride = casacore::IPosition(3, 1, 1, channels[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(1, 2),
-                        casacore::LCBox(
-                            casacore::IPosition(1, 0), casacore::IPosition(1, image_shape[2]), casacore::IPosition(1, image_shape[2])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             } else {
                 // Stokes present
                 start = casacore::IPosition(3, 0, 0, stokes[0]);
                 end = casacore::IPosition(3, region_shape[0] - 1, region_shape[1] - 1, stokes[1]);
                 stride = casacore::IPosition(3, 1, 1, stokes[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(1, 2),
-                        casacore::LCBox(
-                            casacore::IPosition(1, 0), casacore::IPosition(1, image_shape[2]), casacore::IPosition(1, image_shape[2])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             }
             break;
         // 4 dimensional cube image
@@ -2374,27 +2362,24 @@ casacore::Slicer Frame::GetExportRegionSlicer(const CARTA::SaveFile& save_file_m
                 start = casacore::IPosition(4, 0, 0, channels[0], stokes[0]);
                 end = casacore::IPosition(4, region_shape[0] - 1, region_shape[1] - 1, channels[1], stokes[1]);
                 stride = casacore::IPosition(4, 1, 1, channels[2], stokes[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(2, 2, 3),
-                        casacore::LCBox(casacore::IPosition(2, 0, 0), casacore::IPosition(2, image_shape[2], image_shape[3]),
-                            casacore::IPosition(2, image_shape[2], image_shape[3])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             } else {
                 // Channels present after stokes
                 start = casacore::IPosition(4, 0, 0, stokes[0], channels[0]);
                 end = casacore::IPosition(4, region_shape[0] - 1, region_shape[1] - 1, stokes[1], channels[1]);
                 stride = casacore::IPosition(4, 1, 1, stokes[2], channels[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(2, 2, 3),
-                        casacore::LCBox(casacore::IPosition(2, 0, 0), casacore::IPosition(2, image_shape[2], image_shape[3]),
-                            casacore::IPosition(2, image_shape[2], image_shape[3])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             }
             break;
         default:
             break;
+    }
+
+    if (region_shape.size() < image_shape.size()) {
+        // Extend the 2D region over the other axes, in image order
+        auto num_axes = image_shape.size() - 2;
+        auto lengths = image_shape.getLast(num_axes);
+        casacore::LCBox box(casacore::IPosition(num_axes, 0), lengths, lengths);
+        auto axes = casacore::IPosition::makeAxisPath(image_shape.size()).getLast(num_axes);
+        latt_region_holder = LattRegionHolder(casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), axes, box));
     }
     return casacore::Slicer(start, end, stride, casacore::Slicer::endIsLast);
 }

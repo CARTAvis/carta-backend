@@ -209,18 +209,19 @@ void CartaMiriadImage::GetPlaneFlags(casacore::Array<bool>& buffer, const casaco
         int flag_row[shape()(0)];                 // use size of x-axis for entire row
         xyflgrd_c(_file_handle, y + 1, flag_row); // 1-based row (y) index in mask file
 
+        // buffer position is number of strides from start; slicer positions are for full image size
+        casacore::IPosition image_pos(2, start_pos(0), y);
+        if (w >= 0) {
+            image_pos.append(casacore::IPosition(2, z, w));
+        } else if (z >= 0) {
+            image_pos.append(casacore::IPosition(1, z));
+        }
+        casacore::IPosition buffer_pos = (image_pos - start_pos) / stride;
+
         // set buffer flags in slicer x-range for this row (y) and plane
         for (int x = start_pos(0); x <= end_pos(0); x += stride(0)) {
-            // slicer positions are for full image size
-            casacore::IPosition image_pos(2, x, y);
-            if (w >= 0) {
-                image_pos.append(casacore::IPosition(2, z, w));
-            } else if (z >= 0) {
-                image_pos.append(casacore::IPosition(1, z));
-            }
-            // buffer position is number of strides from start
-            casacore::IPosition buffer_pos = (image_pos - start_pos) / stride;
             buffer(buffer_pos) = flag_row[x];
+            ++buffer_pos(0);
         }
     }
 }
