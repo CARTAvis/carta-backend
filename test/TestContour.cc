@@ -8,6 +8,7 @@
 
 #include "CommonTestUtilities.h"
 #include "DataStream/Compression.h"
+#include "DataStream/Contouring.h"
 #include "ImageData/FileLoader.h"
 #include "Util/Message.h"
 #include "src/Frame/Frame.h"
@@ -191,4 +192,15 @@ TEST(ContourEncodingTest, RepeatedHalfTieVerticesRoundTheSameInTheTail) {
     std::vector<int32_t> encoded;
     carta::RoundAndEncodeVertices(vertices, encoded, 5.0f);
     EXPECT_EQ(encoded, expected);
+}
+
+TEST(ContourTracingTest, SingleRowHasNoContours) {
+    // The rows before and after the image row are not part of the image
+    std::vector<float> rows{0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0};
+    std::vector<std::vector<float>> vertices;
+    std::vector<std::vector<int32_t>> indices;
+    carta::TraceContours(rows.data() + 4, 4, 1, 1, 0, {0.5}, vertices, indices, 100000,
+        [](double, double, const std::vector<float>&, const std::vector<int32_t>&) {});
+    ASSERT_EQ(vertices.size(), 1);
+    EXPECT_TRUE(vertices[0].empty());
 }
