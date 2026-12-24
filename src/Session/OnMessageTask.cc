@@ -14,16 +14,23 @@ using namespace carta;
 std::shared_ptr<SessionManager> OnMessageTask::_session_manager;
 
 void SetImageChannelsTask::execute() {
-    std::pair<CARTA::SetImageChannels, uint32_t> request_pair;
-    bool tester;
+    // A channel change and a channel map tile request can both be queued. This task runs them in order, and stays active until the
+    // last one is taken from the queue, because no other task is started before that.
+    bool has_more(true);
+    while (has_more) {
+        std::pair<CARTA::SetImageChannels, uint32_t> request_pair;
 
-    _session->ImageChannelLock(_file_id);
-    tester = _session->_set_channel_queues[_file_id].try_pop(request_pair);
-    _session->ImageChannelTaskSetIdle(_file_id);
-    _session->ImageChannelUnlock(_file_id);
+        _session->ImageChannelLock(_file_id);
+        const bool has_request = _session->_set_channel_queues[_file_id].try_pop(request_pair);
+        has_more = _session->_set_channel_queues[_file_id].size() > 0;
+        if (!has_more) {
+            _session->ImageChannelTaskSetIdle(_file_id);
+        }
+        _session->ImageChannelUnlock(_file_id);
 
-    if (tester) {
-        _session->ExecuteSetChannelEvt(request_pair);
+        if (has_request) {
+            _session->ExecuteSetChannelEvt(request_pair);
+        }
     }
 }
 

@@ -51,6 +51,11 @@ struct PerSocketData {
     string address;
 };
 
+// Whether the message requests tiles for a channel map, which does not change the current channel or Stokes
+inline bool IsChannelMapTileRequest(const CARTA::SetImageChannels& message) {
+    return message.channel_map_enabled() && message.has_required_tiles() && !message.required_tiles().tiles().empty();
+}
+
 struct SetImageChannelsResult {
     CARTA::ChannelMapFlowControl::Status status;
     std::string message;

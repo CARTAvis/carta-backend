@@ -760,9 +760,7 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
         // Set new channel and/or stokes
         auto z_target = message.channel();
         auto stokes_target = message.stokes();
-        bool channel_map_data_request =
-            message.channel_map_enabled() && message.has_required_tiles() && !message.required_tiles().tiles().empty();
-        if (channel_map_data_request) {
+        if (IsChannelMapTileRequest(message)) {
             std::string error;
             if (!frame->ValidateImageChannels(z_target, stokes_target, error)) {
                 SendLogEvent(error, {"channels"}, CARTA::ErrorSeverity::ERROR);
@@ -2528,11 +2526,16 @@ void Session::CloseCachedImage(const std::string& directory, const std::string& 
 
 void Session::AddToSetChannelQueue(CARTA::SetImageChannels message, uint32_t request_id) {
     // Image channel mutex has been locked by SessionManager.
-    // Keep only the latest request. Channel map sequencing is managed by the frontend.
+    // Keep only the latest channel change, and only the latest channel map tile request after it. A tile request does not change the
+    // current channel, so it must not replace a channel change. Channel map sequencing is managed by the frontend.
     auto file_id = message.file_id();
+    const bool is_tile_request = IsChannelMapTileRequest(message);
+    std::optional<std::pair<CARTA::SetImageChannels, uint32_t>> channel_change;
     std::pair<CARTA::SetImageChannels, uint32_t> rp;
     while (_set_channel_queues[file_id].try_pop(rp)) {
-        if (rp.first.channel_map_enabled()) {
+        if (is_tile_request && !IsChannelMapTileRequest(rp.first)) {
+            channel_change = rp;
+        } else if (rp.first.channel_map_enabled()) {
             CARTA::ChannelMapFlowControl flow_control;
             flow_control.set_file_id(rp.first.file_id());
             flow_control.set_completed_channel(rp.first.channel());
@@ -2542,5 +2545,8 @@ void Session::AddToSetChannelQueue(CARTA::SetImageChannels message, uint32_t req
         }
     }
 
+    if (channel_change) {
+        _set_channel_queues[file_id].push(*channel_change);
+    }
     _set_channel_queues[file_id].push(std::make_pair(std::move(message), request_id));
 }
