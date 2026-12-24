@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed region export changing the mask used for matched-image statistics.
 * Fixed crash when an open image is deleted from disk ([#1799](https://github.com/CARTAvis/carta-backend/issues/1799)).
 * Fixed crash when an open MIRIAD image is replaced by one of a different size.
+* Fixed endless loop when a client asks for a spatial profile of an HDF5 image with a mip that isn't a power of two.
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
