@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <numeric>
+
 #include <casacore/images/Images/PagedImage.h>
 
 #include "CommonTestUtilities.h"
@@ -895,5 +897,17 @@ TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
         }
         CmpValues(rebinned_values[x], masked ? FLOAT_NAN : 0.0f); // channel 1 is left out of the mean
         CmpValues(rebinned_values[5 + x], masked ? FLOAT_NAN : 2.5f);
+    }
+
+    // The histogram leaves out blank pixels, also if the preview is compressed
+    for (auto compression : {CARTA::CompressionType::NONE, CARTA::CompressionType::ZFP}) {
+        auto pv_request = PvPreviewRequest(0, cut_id, 1, 3, 1);
+        pv_request.mutable_preview_settings()->set_compression_type(compression);
+        pv_request.mutable_preview_settings()->set_image_compression_quality(11);
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+        auto& bins = pv_response.preview_data().histogram().bins();
+        EXPECT_EQ(std::accumulate(bins.begin(), bins.end(), 0), 4 * 3); // 4 positions, 3 channels
     }
 }
