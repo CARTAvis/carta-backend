@@ -434,28 +434,28 @@ void CartaFitsImage::GetFitsHeaderString(int& nheaders, std::string& hdrstr) {
 
     // Get headers as single string with no exclusions (exclist=nullptr, nexc=0)
     int no_comments(0);
-    char* header[nheaders];
+    char* header(nullptr);
     status = 0;
     if (_is_compressed) {
         // Convert to uncompressed headers
-        fits_convert_hdr2str(fptr, no_comments, nullptr, 0, header, &nheaders, &status);
+        fits_convert_hdr2str(fptr, no_comments, nullptr, 0, &header, &nheaders, &status);
     } else {
-        fits_hdr2str(fptr, no_comments, nullptr, 0, header, &nheaders, &status);
+        fits_hdr2str(fptr, no_comments, nullptr, 0, &header, &nheaders, &status);
     }
     ulock.unlock();
 
     if (status) {
         // Free memory allocated by cfitsio, close file, throw exception
         int free_status(0);
-        fits_free_memory(*header, &free_status);
+        fits_free_memory(header, &free_status);
         CloseFileIfError(status, "Unable to read FITS headers.");
     }
 
-    hdrstr = std::string(header[0]);
+    hdrstr = std::string(header);
 
     // Free memory allocated by cfitsio
     int free_status(0);
-    fits_free_memory(*header, &free_status);
+    fits_free_memory(header, &free_status);
 
     // Done with file setup
     if (!_is_http) {

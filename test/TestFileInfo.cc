@@ -188,8 +188,9 @@ public:
     }
 };
 
-// Writes HDUs (header cards, data) to a gzip FITS file, padding each part to 2880 bytes
-static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus) {
+// Writes HDUs (header cards, data) to a FITS file, padding each part to 2880 bytes. The gzopen mode "wT" writes it without gzip.
+static void WriteGzFits(
+    const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus, const char* mode = "wb") {
     std::string fits;
     auto pad = [&](char c) { fits.append((2880 - fits.size() % 2880) % 2880, c); };
     for (const auto& [cards, data] : hdus) {
@@ -201,7 +202,7 @@ static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::v
         fits += data;
         pad('\0');
     }
-    gzFile file = gzopen(path.c_str(), "wb");
+    gzFile file = gzopen(path.c_str(), mode);
     gzwrite(file, fits.data(), fits.size());
     gzclose(file);
 }
@@ -614,6 +615,23 @@ TEST_F(FileExtInfoLoaderTest, GzFitsFiveAxesIsRefused) {
         message = err.getMesg();
     }
     EXPECT_EQ(message, "Image must be 2D, 3D or 4D.");
+}
+
+TEST_F(FileExtInfoLoaderTest, FitsHeaderWithOverMillionLines) {
+    // One pointer for each line would not fit on the stack
+    auto path = TestRoot() / "data" / "generated" / "long_header_test.fits";
+    std::vector<std::string> cards = {
+        Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")};
+    cards.resize(1100000, "HISTORY");
+    WriteGzFits(path, {{cards, std::string(16, '\0')}}, "wT");
+
+    EXPECT_EQ(CartaFitsImage(path.string()).FitsHeaderStrings().size(), cards.size() + 1); // with END
+
+    FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path.string()));
+    CARTA::FileInfoExtended extended_info;
+    std::string message;
+    EXPECT_TRUE(ext_info_loader.FillFileExtInfo(extended_info, path.string(), "0", message)) << message;
+    fs::remove(path);
 }
 
 TEST_F(SessionFileInfoTest, FitsFile) {

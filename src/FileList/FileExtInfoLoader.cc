@@ -1541,14 +1541,14 @@ casacore::Vector<casacore::String> FileExtInfoLoader::FitsHeaderStrings(casacore
 
     // Get headers as single string, free memory, close file
     int no_comments(0); // false, get the comments
-    char* header[nkeys];
+    char* header(nullptr);
     status = 0;
-    fits_hdr2str(fptr, no_comments, nullptr, 0, header, &nkeys, &status);
-    std::string header_str = std::string(header[0]);
+    fits_hdr2str(fptr, no_comments, nullptr, 0, &header, &nkeys, &status);
+    std::string header_str(header ? header : "");
 
     // Free memory and close file
     status = 0;
-    fits_free_memory(*header, &status);
+    fits_free_memory(header, &status);
     status = 0;
     fits_close_file(fptr, &status);
 
