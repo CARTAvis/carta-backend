@@ -6,8 +6,13 @@
 
 #include "CompressedFits.h"
 
+#include <unistd.h>
+
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <mutex>
+#include <set>
 
 #include "ImageData/FitsUtil.h"
 #include "Logger/Logger.h"
@@ -22,6 +27,23 @@
 #define INITIAL_HEADERS_SIZE 4
 
 using namespace carta;
+
+namespace {
+
+// Folders of decompressed files, to remove those of images which are still open when the backend exits
+struct UnzipFolders {
+    std::mutex mutex;
+    std::set<std::string> paths;
+
+    ~UnzipFolders() {
+        std::error_code error_code;
+        for (const auto& path : paths) {
+            fs::remove_all(path, error_code);
+        }
+    }
+} unzip_folders;
+
+} // namespace
 
 CompressedFits::CompressedFits(const std::string& filename, bool support_aips_beam)
     : _filename(filename), _support_aips_beam(support_aips_beam), _is_history_beam(false) {
@@ -607,13 +629,6 @@ void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_i
 
 unsigned long long CompressedFits::GetDecompressSize() {
     // Returns size of decompressed gz file in kB
-
-    // Check if file has already been decompressed and return size
-    if (DecompressedFileExists()) {
-        fs::path unzip_path(_unzip_filename);
-        return fs::file_size(unzip_path) / 1000;
-    }
-
     Timer t;
 
     auto zip_file = OpenGzFile();
@@ -703,24 +718,30 @@ unsigned long long CompressedFits::GetDecompressSize() {
 }
 
 bool CompressedFits::DecompressGzFile(std::string& unzip_filename, std::string& error) {
-    // Decompress file to temp dir if needed.  Return unzip_filename or error.
-    if (DecompressedFileExists()) {
-        unzip_filename = _unzip_filename;
-        return true;
-    }
-
-    if (_unzip_filename.empty()) {
-        error = "Cannot determine temporary file path to decompress image.";
+    // Decompress file to a new temp folder which only this user can access.  Return unzip_filename or error.
+    // The caller removes the folder with RemoveUnzipFolder.
+    std::error_code error_code;
+    std::string unzip_folder = (fs::temp_directory_path(error_code) / "carta-XXXXXX").string();
+    if (error_code || !mkdtemp(unzip_folder.data())) {
+        error = "Cannot create temporary folder to decompress image.";
         return false;
     }
+
+    {
+        std::lock_guard<std::mutex> guard(unzip_folders.mutex);
+        unzip_folders.paths.insert(unzip_folder);
+    }
+
+    // Add filename.fits (remove .gz) to temp folder
+    auto unzip_path = fs::path(unzip_folder) / fs::path(_filename).stem();
 
     Timer t;
     // Open input zip file and set buffer
     auto zip_file = OpenGzFile();
 
     // Open output fits file
-    spdlog::info("Decompressing FITS file to {}", _unzip_filename);
-    std::ofstream out_file(_unzip_filename, std::ios_base::out | std::ios_base::binary);
+    spdlog::info("Decompressing FITS file to {}", unzip_path.string());
+    std::ofstream out_file(unzip_path, std::ios_base::out | std::ios_base::binary);
 
     // Read and decompress file, write to output file
     // Set large buffer size
@@ -735,6 +756,7 @@ bool CompressedFits::DecompressGzFile(std::string& unzip_filename, std::string& 
         if (bytes_read == -1) {
             const char* error_string = gzerror(zip_file, &err);
             spdlog::debug("gzread failed with error {}", error_string);
+            RemoveUnzipFolder(unzip_folder);
             error = "Error reading gz file.";
             return false;
         } else {
@@ -753,8 +775,7 @@ bool CompressedFits::DecompressGzFile(std::string& unzip_filename, std::string& 
 
                         // Close and remove decompressed file
                         out_file.close();
-                        fs::path out_path(_unzip_filename);
-                        fs::remove(out_path);
+                        RemoveUnzipFolder(unzip_folder);
 
                         error = "Error reading gz file.";
                         return false;
@@ -766,46 +787,28 @@ bool CompressedFits::DecompressGzFile(std::string& unzip_filename, std::string& 
 
     gzclose(zip_file);
     out_file.close();
-    unzip_filename = _unzip_filename;
+
+    if (!out_file) {
+        RemoveUnzipFolder(unzip_folder);
+        error = "Error writing decompressed file, the disk may be full.";
+        return false;
+    }
+
+    unzip_filename = unzip_path.string();
 
     spdlog::performance("Decompress fits.gz in {:.3f} ms", t.Elapsed().ms());
 
     return true;
 }
 
-bool CompressedFits::DecompressedFileExists() {
-    // Returns whether file exists with unzip filename
-    SetDecompressFilename();
-
-    fs::path unzip_path(_unzip_filename);
+void CompressedFits::RemoveUnzipFolder(const std::string& unzip_folder) {
+    {
+        // Forget the folder first: once it is gone, another user can take its name
+        std::lock_guard<std::mutex> guard(unzip_folders.mutex);
+        unzip_folders.paths.erase(unzip_folder);
+    }
     std::error_code error_code;
-
-    if (fs::exists(unzip_path, error_code)) {
-        // File already decompressed
-        spdlog::info("Using decompressed FITS file {}", _unzip_filename);
-        return true;
-    }
-
-    return false;
-}
-
-void CompressedFits::SetDecompressFilename() {
-    // Determines temporary directory and filename with zip extension removed
-    // Sets decompressed filename _unzip_filename to tmpdir/filename.fits.
-    if (!_unzip_filename.empty()) {
-        return;
-    }
-
-    auto tmp_path = fs::temp_directory_path();
-    if (tmp_path.empty()) {
-        return;
-    }
-
-    // Add filename.fits (remove .gz) to tmp path
-    fs::path zip_path(_filename);
-    tmp_path /= zip_path.filename().stem();
-
-    _unzip_filename = tmp_path.string();
+    fs::remove_all(unzip_folder, error_code);
 }
 
 casacore::Matrix<casacore::Double> CompressedFits::GetTransformMatrix() {

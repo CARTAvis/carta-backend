@@ -409,6 +409,25 @@ TEST_F(FileExtInfoLoaderTest, GzFitsEmptyCards) {
     }
 }
 
+TEST_F(FileExtInfoLoaderTest, DecompressedFitsIsPrivate) {
+    auto path = TestRoot() / "data" / "generated" / "decompress_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")},
+                          std::string(16, '\0')}});
+    // Something else already has the name of the decompressed file
+    auto foreign = fs::temp_directory_path() / "decompress_test.fits";
+    fs::create_directories(foreign);
+
+    CompressedFits fits(path.string());
+    EXPECT_EQ(fits.GetDecompressSize(), 5);
+    std::string unzip_file, error;
+    ASSERT_TRUE(fits.DecompressGzFile(unzip_file, error));
+    EXPECT_EQ(fs::file_size(unzip_file), 5760);
+    EXPECT_EQ(fs::status(fs::path(unzip_file).parent_path()).permissions(), fs::perms::owner_all);
+
+    CompressedFits::RemoveUnzipFolder(fs::path(unzip_file).parent_path().string());
+    fs::remove(foreign);
+}
+
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {
     // cfitsio would read <tmp>/a.fits(<tmp>/out/<name>) as "copy <tmp>/a.fits to <tmp>/out/<name>"
     auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-cfitsio-syntax-test";

@@ -21,11 +21,9 @@ FitsLoader::FitsLoader(const std::string& filename, bool is_gz, bool is_http)
     : FileLoader(filename, "", is_gz, is_http), _is_http(is_http) {}
 
 FitsLoader::~FitsLoader() {
-    // Remove decompressed fits.gz file
-    auto unzip_path = fs::path(_unzip_file);
-    std::error_code error_code;
-    if (fs::exists(unzip_path, error_code)) {
-        fs::remove(unzip_path);
+    // Remove decompressed fits.gz file and its folder
+    if (!_unzip_file.empty()) {
+        CompressedFits::RemoveUnzipFolder(fs::path(_unzip_file).parent_path().string());
     }
 }
 
@@ -38,7 +36,10 @@ void FitsLoader::AllocateImage(const std::string& hdu) {
     if (!_image || (hdu_num != _hdu_num)) {
         bool gz_mem_ok(true);
 
-        if (_is_gz) {
+        if (!_unzip_file.empty()) {
+            // Already decompressed for another hdu
+            gz_mem_ok = false;
+        } else if (_is_gz) {
             // Determine whether to load into memory or decompress on disk.
             // Do not check memory if for headers only.
             // Error if failure reading naxis/bitpix headers.
