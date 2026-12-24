@@ -232,6 +232,7 @@ RegionState CrtfImporter::ImportAnnBox(std::vector<std::string>& parameters, std
         std::vector<CARTA::Point> control_points;
         float rotation(0.0);
         if (!GetBoxControlPoints(parameters, coord_frame, control_points, rotation)) {
+            _errors.append(parameters[name_index] + " import failed.\n");
             return region_state;
         }
 
@@ -567,17 +568,23 @@ bool CrtfImporter::GetCenterBoxPoints(const std::string& region, casacore::Quant
 
 bool CrtfImporter::GetRectBoxPoints(casacore::Quantity& blcx, casacore::Quantity& blcy, casacore::Quantity& trcx, casacore::Quantity& trcy,
     std::string& coord_frame, std::vector<CARTA::Point>& control_points) {
-    bool converted(false);
-    try {
-        // Quantity math will fail if non-compatible units
-        casacore::Quantity cx = (blcx + trcx) / 2.0;
-        casacore::Quantity cy = (blcy + trcy) / 2.0;
-        casacore::Quantity width = (trcx - blcx);
-        casacore::Quantity height = (trcy - blcy);
-        converted = GetCenterBoxPoints("box", cx, cy, width, height, coord_frame, control_points);
-    } catch (const casacore::AipsError& err) {
-        spdlog::error("box import Quantity error: {}", err.getMesg());
+    // Convert all four corners as CASA does: RA is cyclic and its scale depends on Dec, so blc and trc alone do not give the size
+    std::vector<std::vector<casacore::Quantity>> corners = {{blcx, blcy}, {trcx, blcy}, {trcx, trcy}, {blcx, trcy}};
+    double x[4], y[4];
+    for (int i = 0; i < 4; ++i) {
+        casacore::Vector<casacore::Double> pixel_coords;
+        if (!ConvertPointToPixels(_coord_sys, coord_frame, corners[i], pixel_coords)) {
+            spdlog::error("box import conversion to pixels failed");
+            return false;
+        }
+        x[i] = pixel_coords(0);
+        y[i] = pixel_coords(1);
     }
 
-    return converted;
+    // Width and height are the distances between the midpoints of opposite sides
+    double width = std::hypot(x[1] + x[2] - x[0] - x[3], y[1] + y[2] - y[0] - y[3]) / 2.0;
+    double height = std::hypot(x[2] + x[3] - x[0] - x[1], y[2] + y[3] - y[0] - y[1]) / 2.0;
+    control_points.push_back(Message::Point((x[0] + x[1] + x[2] + x[3]) / 4.0, (y[0] + y[1] + y[2] + y[3]) / 4.0));
+    control_points.push_back(Message::Point(width, height));
+    return std::min(width, height) > 1e-6; // corners 360 deg apart give no size, apart from rounding
 }

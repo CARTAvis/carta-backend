@@ -13,6 +13,7 @@
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
 #include "Region/RegionHandler.h"
+#include "Region/RegionImportExport/CrtfImporter.h"
 #include "src/Frame/Frame.h"
 
 using namespace carta;
@@ -434,6 +435,45 @@ TEST_F(RegionImportExportTest, TestDs9WorldExportImport) {
     region_handler.ImportRegion(file_id, frame1, CARTA::DS9_REG, contents_string, file_is_filename, import_ack1);
     // Check that all regions were imported
     ASSERT_EQ(import_ack1.regions_size(), num_regions);
+}
+
+TEST_F(RegionImportExportTest, CrtfBoxIsGivenByAnyTwoOppositeCorners) {
+    // 1 arcsec pixels with the reference pixel (200, 200) at RA 0h, Dec 60 deg, where 1 arcsec of RA is half a pixel
+    casacore::Matrix<casacore::Double> xform(2, 2, 0.0);
+    xform.diagonal() = 1.0;
+    double pixel(casacore::C::arcsec);
+    casacore::DirectionCoordinate direction(casacore::MDirection::ICRS, casacore::Projection(casacore::Projection::TAN), 0.0,
+        60.0 * casacore::C::degree, -pixel, pixel, xform, 200.0, 200.0);
+    auto csys = std::make_shared<casacore::CoordinateSystem>();
+    csys->addCoordinate(direction);
+
+    struct Box {
+        std::string corners;
+        std::vector<float> points; // center x, center y, width, height
+    };
+    std::vector<Box> boxes = {{"[0.10deg, 59.99deg], [0.05deg, 60.01deg]", {65, 200, 90, 72}},
+        {"[0.02deg, 59.99deg], [359.98deg, 60.01deg]", {200, 200, 72, 72}},
+        {"[359.98deg, 60.01deg], [0.02deg, 59.99deg]", {200, 200, 72, 72}}, {"[100pix, 100pix], [120pix, 140pix]", {110, 120, 20, 40}},
+        {"[120pix, 100pix], [100pix, 140pix]", {110, 120, 20, 40}}};
+
+    for (auto& box : boxes) {
+        carta::CrtfImporter importer(csys, 0, "#CRTFv0\nbox [" + box.corners + "] coord=ICRS", false);
+        std::string error;
+        auto regions = importer.GetRegions(error);
+        ASSERT_EQ(regions.size(), 1) << box.corners << ": " << error;
+        auto& points = regions[0].state.control_points;
+        ASSERT_EQ(points.size(), 2) << box.corners;
+        std::vector<float> found = {points[0].x(), points[0].y(), points[1].x(), points[1].y()};
+        EXPECT_THAT(found, testing::Pointwise(testing::FloatNear(0.1), box.points)) << box.corners;
+    }
+
+    // Boxes with a corner outside the projection, or with corners 360 deg apart, are left out, but not silently
+    for (std::string corners : {"[0deg, 60deg], [180deg, -60deg]", "[0deg, 59.99deg], [360deg, 60.01deg]"}) {
+        carta::CrtfImporter importer(csys, 0, "#CRTFv0\nbox [" + corners + "] coord=ICRS", false);
+        std::string error;
+        EXPECT_TRUE(importer.GetRegions(error).empty()) << corners;
+        EXPECT_NE(error.find("box import failed"), std::string::npos) << corners << ": " << error;
+    }
 }
 
 TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
