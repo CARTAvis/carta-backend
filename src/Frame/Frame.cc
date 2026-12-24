@@ -1830,7 +1830,8 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
 
     if (region_state.control_points.empty()) {
         region_state.type = CARTA::RegionType::RECTANGLE;
-        region_state.control_points = {Message::Point(0, 0), Message::Point(_dims.width - 1, _dims.height - 1)};
+        region_state.control_points = {
+            Message::Point((_dims.width - 1) / 2.0, (_dims.height - 1) / 2.0), Message::Point(_dims.width, _dims.height)};
         region_state.rotation = 0.0;
     }
 

@@ -223,3 +223,20 @@ TEST_F(MomentTest, OtherRestFrequencyLeavesImageUnchanged) {
             << GetHistory(images[0]);
     }
 }
+
+TEST_F(MomentTest, HistoryHasBoxOfWholeImage) {
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    StokesRegion stokes_region;
+    ASSERT_TRUE(frame->GetImageRegion(0, AxisRange(0, frame->Depth() - 1), 0, stokes_region));
+
+    CARTA::MomentRequest request;
+    request.add_moments(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM);
+    request.mutable_spectral_range()->set_max(frame->Depth() - 1);
+    CARTA::MomentResponse response;
+    std::vector<GeneratedImage> images;
+    ASSERT_TRUE(frame->CalculateMoments(0, [](float) {}, stokes_region, request, response, images, RegionState()));
+
+    // Center and size of the image of 10 x 10 pixels
+    EXPECT_NE(GetHistory(images.at(0)).find("rotbox[[4.5000pix, 4.5000pix], [10.0000pix, 10.0000pix], 0.0000deg]"), std::string::npos)
+        << GetHistory(images[0]);
+}
