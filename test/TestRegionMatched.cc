@@ -578,6 +578,24 @@ TEST_F(RegionMatchedTest, TestEllipseRecordInOtherSkyFrame) {
     }
 }
 
+TEST_F(RegionMatchedTest, TestPolygonRecordInOtherSkyFrame) {
+    // The exporter leaves out the last point, which must be the repeated first point and not a corner
+    std::vector<CARTA::Point> corners{Message::Point(20, 20), Message::Point(60, 20), Message::Point(60, 50), Message::Point(20, 50)};
+    auto csys = TurnedCoordinateSystem(0.0, false, casacore::MDirection::ICRS);
+
+    for (auto type : {CARTA::RegionType::POLYGON, CARTA::RegionType::ANNPOLYGON}) {
+        Region region(RegionState(0, type, corners, 0.0), TurnedCoordinateSystem(0.0));
+        auto record = region.GetImageRegionRecord(1, csys, casacore::IPosition(2, 101, 101));
+        ASSERT_FALSE(record.empty());
+        auto x = record.asArrayFloat("x").tovector();
+        auto y = record.asArrayFloat("y").tovector();
+        ASSERT_EQ(x.size(), corners.size() + 1) << "type " << type;
+        ASSERT_EQ(y.size(), corners.size() + 1) << "type " << type;
+        EXPECT_EQ(x.back(), x.front());
+        EXPECT_EQ(y.back(), y.front());
+    }
+}
+
 TEST_F(RegionMatchedTest, TestNoRecordForRegionOutsideSky) {
     // The sky is a disk with a radius of 57.3 pixels, so the corners have no world coordinates
     casacore::Matrix<casacore::Double> pc(2, 2, 0.0);

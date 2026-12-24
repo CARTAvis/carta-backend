@@ -854,7 +854,7 @@ casacore::TableRecord RegionConverter::GetPolygonRecord(std::shared_ptr<casacore
             }
         }
 
-        if (type == CARTA::RegionType::POLYGON) {
+        if (type == CARTA::RegionType::POLYGON || type == CARTA::RegionType::ANNPOLYGON) {
             // LCPolygon::toRecord adds first point as last point to close region
             x.resize(npoints + 1, true);
             x(npoints) = x(0);
