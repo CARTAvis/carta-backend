@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# OnMessageTask.h: dequeues messages and calls appropriate Session handlers
+// # OnMessageTask.h: dequeues messages and calls appropriate Session handlers
 
 #ifndef CARTA_SRC_SESSION_ONMESSAGETASK_H_
 #define CARTA_SRC_SESSION_ONMESSAGETASK_H_
@@ -97,6 +97,14 @@ class SpectralProfileTask : public OnMessageTask {
 
 public:
     SpectralProfileTask(Session* session, int file_id, int region_id) : OnMessageTask(session), _file_id(file_id), _region_id(region_id) {}
+};
+
+/** @brief Applies the queued statistics requirements and sends the queued statistics of a session. */
+class StatsTask : public OnMessageTask {
+    void execute() override;
+
+public:
+    explicit StatsTask(Session* session) : OnMessageTask(session) {}
 };
 
 class PvPreviewUpdateTask : public OnMessageTask {

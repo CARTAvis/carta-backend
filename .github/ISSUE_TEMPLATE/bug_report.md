@@ -11,6 +11,11 @@ assignees: ''
 A clear and concise description of what the bug is.
 
 **To Reproduce**
+
+Is it reproducible on GUI or via carta-python?
+
+yes/no
+
 Steps to reproduce the behavior:
 1. Go to '...'
 2. Click on '....'

@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# Region.cc: implementation of class for managing a region
+// # Region.cc: implementation of class for managing a region
 
 #include "Region.h"
 
@@ -36,13 +36,13 @@ bool Region::UpdateRegion(const RegionState& new_state) {
         // discern changes
         auto state = GetRegionState();
         _region_changed = (state.RegionChanged(new_state));
+
+        // Set new region state and reset the caches at once, so no thread gets the new state and then an old LCRegion
+        std::scoped_lock lock(_region_state_mutex, _lcregion_mutex, _region_converter_mutex);
+        _region_state = new_state;
         if (_region_changed) {
             ResetRegionCache();
         }
-
-        // set new region state
-        std::lock_guard<std::mutex> guard(_region_state_mutex);
-        _region_state = new_state;
     } else { // keep existing state
         _region_changed = false;
     }
@@ -51,16 +51,10 @@ bool Region::UpdateRegion(const RegionState& new_state) {
 }
 
 void Region::ResetRegionCache() {
-    // Invalid when region changes
-    {
-        std::lock_guard<std::mutex> guard(_lcregion_mutex);
-        _lcregion.reset();
-        _lcregion_set = false;
-    }
-    {
-        std::lock_guard<std::mutex> guard(_region_converter_mutex);
-        _region_converter.reset();
-    }
+    _lcregion.reset();
+    _lcregion_set = false;
+    ++_lcregion_version;
+    _region_converter.reset();
 }
 
 std::shared_ptr<RegionConverter> Region::GetRegionConverter() {
@@ -170,58 +164,62 @@ std::shared_ptr<casacore::LCRegion> Region::GetLCRegion(int file_id, std::shared
         return lcregion;
     }
 
-    // Check cache
-    lcregion = GetCachedLCRegion(file_id, stokes_source);
+    if (!IsInReferenceImage(file_id)) {
+        return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
+    }
 
-    if (!lcregion) {
-        if (IsInReferenceImage(file_id)) {
-            if (!_lcregion_set || Stokes::IsComputed(stokes_source.stokes)) {
-                // Create LCRegion from TableRecord
-                casacore::TableRecord region_record;
-                if (GetRegionState().IsRotbox()) {
-                    // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
-                    region_record = GetRotboxRecordForLCRegion(image_shape);
-                } else {
-                    region_record = GetControlPointsRecord(image_shape);
-                }
+    // Check cache: LCRegion and flag must be read together
+    bool use_cache = stokes_source.IsOriginalImage();
+    int lcregion_version(0);
+    if (use_cache) {
+        std::lock_guard<std::mutex> guard(_lcregion_mutex);
+        if (_lcregion_set) {
+            return _lcregion; // nullptr if outside image
+        }
+        lcregion_version = _lcregion_version;
+    }
 
-                try {
-                    lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
-                } catch (const casacore::AipsError& err) {
-                    // Casacore refuses an empty ellipse. When the annulus hole holds no pixel centre of this lattice, inside or
-                    // outside the image, it subtracts no pixels, so the annulus is its outer ellipse.
-                    const auto state = GetRegionState();
-                    if ((state.type == CARTA::RegionType::ANNULUS || state.type == CARTA::RegionType::ANNANNULUS) &&
-                        state.control_points.size() == 3) {
-                        auto hole_state = state;
-                        hole_state.type = CARTA::RegionType::ELLIPSE;
-                        hole_state.control_points.erase(hole_state.control_points.begin() + 1);
-                        Region hole_region(hole_state, _coord_sys);
-                        if (hole_region.GetLCRegion(file_id, image_csys, image_shape, stokes_source, false)) {
-                            if (report_error) {
-                                spdlog::warn("Annulus region construction failed: {}", err.getMesg());
-                            }
-                        } else {
-                            auto outer_state = state;
-                            outer_state.type = CARTA::RegionType::ELLIPSE;
-                            outer_state.control_points.resize(2);
-                            Region outer_region(outer_state, _coord_sys);
-                            lcregion = outer_region.GetLCRegion(file_id, image_csys, image_shape, stokes_source, report_error);
-                        }
-                    }
-                }
+    // Create LCRegion from TableRecord
+    casacore::TableRecord region_record;
+    auto region_state = GetRegionState();
+    if (region_state.IsRotbox()) {
+        // ControlPointsRecord is unrotated box for export, apply rotation for LCRegion
+        region_record = GetRotboxRecordForLCRegion(region_state, image_shape);
+    } else {
+        region_record = GetControlPointsRecord(region_state, image_shape);
+    }
 
-                // Cache LCRegion and set flag
-                if (stokes_source.IsOriginalImage()) {
-                    if (lcregion) {
-                        std::lock_guard<std::mutex> guard(_lcregion_mutex);
-                        _lcregion = lcregion;
-                    }
-                    _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
+    try {
+        lcregion.reset(casacore::LCRegion::fromRecord(region_record, ""));
+    } catch (const casacore::AipsError& err) {
+        // Region is outside image, or casacore refuses an empty ellipse. When the annulus hole holds no pixel centre of this lattice,
+        // inside or outside the image, it subtracts no pixels, so the annulus is its outer ellipse.
+        if ((region_state.type == CARTA::RegionType::ANNULUS || region_state.type == CARTA::RegionType::ANNANNULUS) &&
+            region_state.control_points.size() == 3) {
+            auto hole_state = region_state;
+            hole_state.type = CARTA::RegionType::ELLIPSE;
+            hole_state.control_points.erase(hole_state.control_points.begin() + 1);
+            Region hole_region(hole_state, _coord_sys);
+            if (hole_region.GetLCRegion(file_id, image_csys, image_shape, stokes_source, false)) {
+                if (report_error) {
+                    spdlog::warn("Annulus region construction failed: {}", err.getMesg());
                 }
+            } else {
+                auto outer_state = region_state;
+                outer_state.type = CARTA::RegionType::ELLIPSE;
+                outer_state.control_points.resize(2);
+                Region outer_region(outer_state, _coord_sys);
+                lcregion = outer_region.GetLCRegion(file_id, image_csys, image_shape, stokes_source, report_error);
             }
-        } else {
-            return GetRegionConverter()->GetImageRegion(file_id, image_csys, image_shape, stokes_source, report_error);
+        }
+    }
+
+    // Cache LCRegion and set flag, unless region changed since the cache was checked
+    if (use_cache) {
+        std::lock_guard<std::mutex> guard(_lcregion_mutex);
+        if (lcregion_version == _lcregion_version) {
+            _lcregion = lcregion;
+            _lcregion_set = true; // attempt was made even if lcregion failed (outside image)
         }
     }
 
@@ -251,34 +249,28 @@ casacore::ArrayLattice<casacore::Bool> Region::GetImageRegionMask(int file_id) {
     // Return pixel mask for region applied to image.
     // Requires that LCRegion for this file id has been set and cached (via GetImageRegion),
     // else returns empty mask.
-    casacore::ArrayLattice<casacore::Bool> mask;
-    auto stokes_source = StokesSource();
-    auto lcregion = GetCachedLCRegion(file_id, stokes_source);
+    return GetLCRegionMask(GetCachedLCRegion(file_id, StokesSource()));
+}
 
-    if (lcregion) {
-        // Composite regions expose their mask through the lattice API. Unwrap spatial extensions first.
-        const casacore::LCRegion* spatial_region = lcregion.get();
-        while (auto extension = dynamic_cast<const casacore::LCExtension*>(spatial_region)) {
-            spatial_region = &extension->region();
-        }
-        if (!dynamic_cast<const casacore::LCRegionFixed*>(spatial_region)) {
-            return casacore::ArrayLattice<casacore::Bool>(spatial_region->get());
-        }
-
-        // LCRegion is an extension region or a fixed region, depending on whether image is reference or matched.
-        auto extended_region = dynamic_cast<casacore::LCExtension*>(lcregion.get());
-        if (extended_region) {
-            auto& fixed_region = static_cast<const casacore::LCRegionFixed&>(extended_region->region());
-            mask = fixed_region.getMask();
-        } else {
-            auto fixed_region = dynamic_cast<casacore::LCRegionFixed*>(lcregion.get());
-            if (fixed_region) {
-                mask = fixed_region->getMask();
-            }
-        }
+casacore::ArrayLattice<casacore::Bool> Region::GetLCRegionMask(const std::shared_ptr<casacore::LCRegion>& lcregion) {
+    // Composite regions expose their mask through the lattice API. Unwrap spatial extensions first.
+    const casacore::LCRegion* spatial_region = lcregion.get();
+    while (auto extension = dynamic_cast<const casacore::LCExtension*>(spatial_region)) {
+        spatial_region = &extension->region();
+    }
+    if (spatial_region && !dynamic_cast<const casacore::LCRegionFixed*>(spatial_region)) {
+        return casacore::ArrayLattice<casacore::Bool>(spatial_region->get());
     }
 
-    return mask;
+    // LCRegion is an extension region or a fixed region, depending on whether image is reference or matched.
+    // The returned lattice shares the mask of the LCRegion; assigning it to another lattice would copy the mask.
+    if (auto extended_region = dynamic_cast<casacore::LCExtension*>(lcregion.get())) {
+        return static_cast<const casacore::LCRegionFixed&>(extended_region->region()).getMask();
+    }
+    if (auto fixed_region = dynamic_cast<casacore::LCRegionFixed*>(lcregion.get())) {
+        return fixed_region->getMask();
+    }
+    return casacore::ArrayLattice<casacore::Bool>();
 }
 
 casacore::TableRecord Region::GetImageRegionRecord(
@@ -286,29 +278,29 @@ casacore::TableRecord Region::GetImageRegionRecord(
     // Return Record describing any region type applied to image, in pixel coordinates.
     // Can be a line or annotation region. Rotated box is a polygon describing corners *without rotation*, for export.
     casacore::TableRecord record;
+    auto region_state = GetRegionState();
 
-    if (IsInReferenceImage(file_id)) {
-        record = GetControlPointsRecord(image_shape);
+    if (file_id == region_state.reference_file_id) {
+        record = GetControlPointsRecord(region_state, image_shape);
     } else {
         record = GetRegionConverter()->GetImageRegionRecord(file_id, csys, image_shape);
     }
 
     if (!record.isDefined("isRegion")) {
         // Record created from control points instead of LCRegion::toRecord
-        CompleteRegionRecord(record, image_shape);
+        CompleteRegionRecord(region_state, record, image_shape);
     }
     return record;
 }
 
 // ***************************************************************
 
-casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& image_shape) {
+casacore::TableRecord Region::GetControlPointsRecord(RegionState& region_state, const casacore::IPosition& image_shape) {
     // Return region Record in pixel coords in format of LCRegion::toRecord() from control points.
     // Rotated box is returned as unrotated LCBox, rotation retrieved from RegionState.
     // For rotated box for analytics, use GetRotboxRecordForLCRegion() as polygon.
     casacore::TableRecord record;
 
-    auto region_state = GetRegionState();
     auto region_type = region_state.type;
 
     const auto make_ellipse_record = [&](const CARTA::Point& axes, bool is_compass = false) {
@@ -344,7 +336,7 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
         casacore::Quantity theta = casacore::Quantity(ellipse_rotation, "deg");
         theta.convert("rad");
         record.define("theta", theta.getValue());
-        CompleteRegionRecord(record, image_shape);
+        CompleteRegionRecord(region_state, record, image_shape);
         return record;
     };
 
@@ -373,7 +365,7 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
             // Rectangle is LCPolygon with 4 corners; calculate from center and width/height
             casacore::Vector<casacore::Double> x, y;
             bool apply_rotation(false);
-            if (GetRegionState().GetRectangleCorners(x, y, apply_rotation)) {
+            if (region_state.GetRectangleCorners(x, y, apply_rotation)) {
                 // LCPolygon::toRecord includes last point as first point to close region
                 x.resize(5, true);
                 y.resize(5, true);
@@ -412,7 +404,7 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
                 record.define("name", "LCPolygon");
             } else {
                 // CARTA USE ONLY, line region names not in casacore because not an LCRegion
-                record.define("name", _region_state.GetLineRegionName());
+                record.define("name", region_state.GetLineRegionName());
             }
             record.define("x", x);
             record.define("y", y);
@@ -444,15 +436,15 @@ casacore::TableRecord Region::GetControlPointsRecord(const casacore::IPosition& 
         default:
             break;
     }
-    CompleteRegionRecord(record, image_shape);
+    CompleteRegionRecord(region_state, record, image_shape);
     return record;
 }
 
-casacore::TableRecord Region::GetRotboxRecordForLCRegion(const casacore::IPosition& image_shape) {
+casacore::TableRecord Region::GetRotboxRecordForLCRegion(RegionState& region_state, const casacore::IPosition& image_shape) {
     // Convert rotated box corners to polygon and create LCPolygon-type record
     casacore::TableRecord record;
     casacore::Vector<casacore::Double> x, y;
-    if (GetRegionState().GetRectangleCorners(x, y)) {
+    if (region_state.GetRectangleCorners(x, y)) {
         // LCPolygon::toRecord includes last point as first point to close region
         x.resize(5, true);
         y.resize(5, true);
@@ -463,11 +455,11 @@ casacore::TableRecord Region::GetRotboxRecordForLCRegion(const casacore::IPositi
         record.define("x", x);
         record.define("y", y);
     }
-    CompleteRegionRecord(record, image_shape);
+    CompleteRegionRecord(region_state, record, image_shape);
     return record;
 }
 
-void Region::CompleteRegionRecord(casacore::TableRecord& record, const casacore::IPosition& image_shape) {
+void Region::CompleteRegionRecord(RegionState& region_state, casacore::TableRecord& record, const casacore::IPosition& image_shape) {
     // Add common Record fields for record defining region
     if (!record.empty()) {
         record.define("isRegion", casacore::RegionType::LC);
@@ -476,7 +468,7 @@ void Region::CompleteRegionRecord(casacore::TableRecord& record, const casacore:
 
         if (!image_shape.empty()) {
             casacore::Vector<int> record_shape;
-            if (_region_state.IsPoint()) {
+            if (region_state.IsPoint()) {
                 // LCBox uses entire image shape
                 record_shape = image_shape.asVector();
             } else {
