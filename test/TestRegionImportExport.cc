@@ -467,3 +467,31 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+TEST_F(RegionImportExportTest, CrtfOutlinedPointHasPositiveThickness) {
+    // CASA refuses the whole file if symthick is 0
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ANNPOINT, {5.0, 5.0}, 0.0, frame->CoordinateSystem()));
+
+    for (auto shape :
+        {CARTA::PointAnnotationShape::BOX, CARTA::PointAnnotationShape::CIRCLE_LINED, CARTA::PointAnnotationShape::DIAMOND_LINED}) {
+        auto style = GetRegionStyle(CARTA::ANNPOINT);
+        style.mutable_annotation_style()->set_point_shape(shape);
+        std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, style}};
+        std::string filename;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(file_id, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, false, export_ack);
+        ASSERT_TRUE(export_ack.success());
+
+        auto contents = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+        EXPECT_EQ(contents.find("symthick=0"), std::string::npos) << contents;
+
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(file_id, frame, CARTA::CRTF, contents, false, import_ack);
+        ASSERT_EQ(import_ack.region_styles_size(), 1);
+        EXPECT_EQ(import_ack.region_styles().begin()->second.annotation_style().point_shape(), shape);
+    }
+}

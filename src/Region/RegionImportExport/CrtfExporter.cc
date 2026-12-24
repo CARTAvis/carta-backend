@@ -511,7 +511,7 @@ void CrtfExporter::GetSymbolStyle(const CARTA::RegionStyle& region_style, unsign
 
         auto point_shape = region_style.annotation_style().point_shape();
         if (point_shape == CARTA::BOX || point_shape == CARTA::CIRCLE_LINED || point_shape == CARTA::DIAMOND_LINED) {
-            symbol_thickness = 0;
+            symbol_thickness = 2; // CASA refuses 0; the importer reads any value except 1 as an outline
         }
     }
 }
