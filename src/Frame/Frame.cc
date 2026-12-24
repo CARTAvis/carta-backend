@@ -1038,6 +1038,7 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
 
     int z(CurrentZ()); // Use current channel
 
+    bool success(true);
     for (auto stats_config : _image_required_stats) {
         // Get stokes index
         int stokes;
@@ -1109,10 +1110,12 @@ bool Frame::FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_
             _image_stats[cache_key] = std::move(stats_map);
 
             spdlog::performance("Fill image stats in {:.3f} ms", t.Elapsed().ms());
+        } else if (IsConnected()) {
+            success = false;
         }
     }
 
-    return true;
+    return success;
 }
 
 // ****************************************************
