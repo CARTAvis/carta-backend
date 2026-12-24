@@ -52,6 +52,11 @@ struct PerSocketData {
     string address;
 };
 
+// Whether the message requests tiles for a channel map, which does not change the current channel or Stokes
+inline bool IsChannelMapTileRequest(const CARTA::SetImageChannels& message) {
+    return message.channel_map_enabled() && message.has_required_tiles() && !message.required_tiles().tiles().empty();
+}
+
 struct SetImageChannelsResult {
     CARTA::ChannelMapFlowControl::Status status;
     std::string message;
@@ -299,7 +304,6 @@ protected:
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
     int _last_file_id;
     std::mutex _frame_mutex;
-    std::mutex _set_channel_mutex; // handle one SET_IMAGE_CHANNELS at a time; take it before _frame_mutex
 
     // Suffix for opening multiple remote files
     int _remote_file_index;

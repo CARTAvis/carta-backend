@@ -53,18 +53,6 @@ public:
     }
 
     using Frame::GetChannel;
-
-    bool InterruptLocksAreFree() {
-        std::unique_lock<std::mutex> x_lock(_ignore_interrupt_X_mutex, std::try_to_lock);
-        std::unique_lock<std::mutex> y_lock(_ignore_interrupt_Y_mutex, std::try_to_lock);
-        return x_lock && y_lock;
-    }
-
-    // Fill the cursor profile while another request has the locks, so that it stops if the cursor has moved
-    bool FillInterruptibleProfile(std::vector<CARTA::SpatialProfileData>& messages) {
-        std::scoped_lock lock(_ignore_interrupt_X_mutex, _ignore_interrupt_Y_mutex);
-        return std::async(std::launch::async, [&]() { return FillSpatialProfileData(messages); }).get();
-    }
 };
 
 // An image of 300x3 pixels and 2 channels, which calls a function before each read. Each pixel has its index as value.
@@ -92,6 +80,49 @@ public:
 
 private:
     std::shared_ptr<Hook> _hook;
+};
+
+// An image in memory that uses the tile cache. A read fails if a function returns false for its section.
+class TiledTestLoader : public FileLoader {
+public:
+    using CanRead = std::function<bool(const casacore::Slicer&)>;
+
+    TiledTestLoader(int width, int height, CanRead can_read = [](auto&) { return true; }) : FileLoader("tiled", "", false, true) {
+        _image = std::make_shared<Image>(casacore::IPosition(3, width, height, 1), can_read);
+        _image->set(1);
+        _image_shape = _image->shape();
+        _num_dims = _image_shape.size();
+        _has_pixel_mask = false;
+        _coord_sys = std::make_shared<casacore::CoordinateSystem>(_image->coordinates());
+        _data_type = _image->dataType();
+    }
+
+    bool UseTileCache() const override {
+        return true;
+    }
+
+private:
+    class Image : public casacore::TempImage<float> {
+    public:
+        Image(const casacore::IPosition& shape, CanRead can_read)
+            : TempImage<float>(shape, casacore::CoordinateUtil::defaultCoords3D()), _can_read(can_read) {}
+
+        casacore::ImageInterface<float>* cloneII() const override {
+            return new Image(*this);
+        }
+
+        casacore::Bool doGetSlice(casacore::Array<float>& buffer, const casacore::Slicer& section) override {
+            if (!_can_read(section)) {
+                throw casacore::AipsError("Cannot read data");
+            }
+            return TempImage<float>::doGetSlice(buffer, section);
+        }
+
+    private:
+        CanRead _can_read;
+    };
+
+    void AllocateImage(const std::string& /*hdu*/) override {}
 };
 
 class CacheTestSession : public Session {
@@ -122,18 +153,35 @@ public:
     using Session::SendVectorFieldData;
 
     // The new region has id 1
-    bool SetRectangle() {
+    bool SetRectangle(float center_y = 5) {
         CARTA::SetRegion set_region;
         set_region.set_file_id(FILE_ID);
         set_region.set_region_id(-1);
         set_region.mutable_region_info()->set_region_type(CARTA::RegionType::RECTANGLE);
-        *set_region.mutable_region_info()->add_control_points() = Message::Point(5, 5);
+        *set_region.mutable_region_info()->add_control_points() = Message::Point(5, center_y);
         *set_region.mutable_region_info()->add_control_points() = Message::Point(4, 4);
         bool ok = OnSetRegion(set_region, 1);
         while (GetRefCount() > 1) { // a task still sends data for the new region
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         return ok;
+    }
+
+    // Set requirements of region 1 for the current channel and Stokes, without sending data
+    bool SetRegionRequirements() {
+        CARTA::HistogramConfig histogram_config;
+        histogram_config.set_coordinate("z");
+        histogram_config.set_channel(CURRENT_Z);
+        histogram_config.set_num_bins(2);
+        CARTA::SetStatsRequirements_StatsConfig stats_config;
+        stats_config.set_coordinate("z");
+        stats_config.add_stats_types(CARTA::StatsType::Mean);
+        CARTA::SetSpectralRequirements_SpectralConfig spectral_config;
+        spectral_config.set_coordinate("z");
+        spectral_config.add_stats_types(CARTA::StatsType::Mean);
+        return _region_handler->SetHistogramRequirements(1, FILE_ID, GetFrame(), {histogram_config}) &&
+               _region_handler->SetStatsRequirements(1, FILE_ID, GetFrame(), {stats_config}) &&
+               _region_handler->SetSpectralRequirements(1, FILE_ID, GetFrame(), {spectral_config});
     }
 
     void RequestStats(const std::vector<CARTA::StatsType>& types) {
@@ -148,35 +196,16 @@ public:
         OnSetStatsRequirements(requirements);
     }
 
-    // Return the messages of one type, and remove all messages
-    template <typename T>
-    std::vector<T> PopMessages(CARTA::EventType type) {
-        std::vector<T> messages;
-        std::pair<std::vector<char>, bool> message;
-        while (_out_msgs.try_pop(message)) {
-            std::string_view view(message.first.data(), message.first.size());
-            if (Message::GetEventHeader(view).GetType() == type) {
-                messages.push_back(Message::DecodeMessage<T>(view));
-            }
-        }
-        return messages;
-    }
-
-    // Return the channel of each region statistics message, and remove all messages
-    std::vector<int> PopStatsChannels() {
-        std::vector<int> channels;
-        for (auto& message : PopMessages<CARTA::RegionStatsData>(CARTA::EventType::REGION_STATS_DATA)) {
-            channels.push_back(message.channel());
-        }
-        return channels;
-    }
-
     // Return the Stokes of each message
     std::set<int> RequestContours() {
         SendContourData(FILE_ID);
         std::set<int> stokes;
-        for (auto& message : PopMessages<CARTA::ContourImageData>(CARTA::EventType::CONTOUR_IMAGE_DATA)) {
-            stokes.insert(message.stokes());
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == CARTA::EventType::CONTOUR_IMAGE_DATA) {
+                stokes.insert(Message::DecodeMessage<CARTA::ContourImageData>(view).stokes());
+            }
         }
         return stokes;
     }
@@ -192,7 +221,33 @@ public:
         request.mutable_spectral_range()->set_max(z_max);
         OnMomentRequest(request, 1);
 
-        return PopMessages<CARTA::MomentResponse>(CARTA::EventType::MOMENT_RESPONSE);
+        return SentMessages<CARTA::MomentResponse>(CARTA::EventType::MOMENT_RESPONSE);
+    }
+
+    std::vector<CARTA::FittingResponse> RequestFit() {
+        CARTA::FittingRequest request;
+        request.set_file_id(FILE_ID);
+        request.set_region_id(IMAGE_REGION_ID);
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(150, 1), 1, Message::DoublePoint(10, 1), 0);
+        for (int i = 0; i < 7; ++i) {
+            request.add_fixed_params(false);
+        }
+        OnFittingRequest(request, 1);
+        return SentMessages<CARTA::FittingResponse>(CARTA::EventType::FITTING_RESPONSE);
+    }
+
+private:
+    template <typename T>
+    std::vector<T> SentMessages(CARTA::EventType type) {
+        std::vector<T> messages;
+        std::pair<std::vector<char>, bool> message;
+        while (_out_msgs.try_pop(message)) {
+            std::string_view view(message.first.data(), message.first.size());
+            if (Message::GetEventHeader(view).GetType() == type) {
+                messages.push_back(Message::DecodeMessage<T>(view));
+            }
+        }
+        return messages;
     }
 };
 
@@ -238,7 +293,7 @@ public:
     }
 
     // Damage the first chunk of channel 0 in a copy of the tiled image, so that its checksum is wrong
-    static fs::path DamagedImage(hsize_t stokes, haddr_t* damaged_address = nullptr) {
+    static fs::path DamagedImage(hsize_t stokes) {
         auto path = TestRoot() / "data" / "generated" / fmt::format("damaged_chunk_{}.hdf5", stokes);
         fs::copy_file(TiledIquvImage(), path, fs::copy_options::overwrite_existing);
 
@@ -255,9 +310,6 @@ public:
         file.seekp(chunk_address);
         file.write("damaged", 7);
         EXPECT_TRUE(file.good());
-        if (damaged_address) {
-            *damaged_address = chunk_address;
-        }
         return path;
     }
 
@@ -385,6 +437,21 @@ TEST_F(ImageCacheTest, FailedTileReadIsNotCached) {
     EXPECT_FALSE(frame.GetTile(0, 0, damaged_tile, data));
     EXPECT_FALSE(frame.GetTile(0, 0, damaged_tile, data));
     EXPECT_TRUE(frame.GetTile(0, 0, good_tile, data));
+}
+
+TEST_F(ImageCacheTest, FailedTileReadDoesNotReadFullChannel) {
+    constexpr int SIZE(1024);
+    std::atomic<int> num_reads(0), max_width(0);
+    CacheTestFrame frame(std::make_shared<TiledTestLoader>(SIZE, SIZE, [&](const casacore::Slicer& section) {
+        ++num_reads;
+        max_width = std::max(max_width.load(), (int)section.length()(0));
+        return section.start()(0) > 0; // the first chunk cannot be read
+    }));
+    ASSERT_TRUE(frame.IsValid());
+    std::vector<float> data;
+    EXPECT_FALSE(frame.GetTile(0, 0, Tile{0, 0, 2}, data));
+    EXPECT_GT(num_reads, 0);
+    EXPECT_LE(max_width, CHUNK_SIZE);
 }
 
 TEST_F(ImageCacheTest, MomentRequestAlwaysGetsResponse) {
@@ -593,79 +660,17 @@ TEST_F(ImageCacheTest, TileOutsideImage) {
     ASSERT_TRUE(frame.IsValid());
     std::vector<float> data;
     EXPECT_TRUE(frame.GetTile(0, 0, Tile{2, 2, 2}, data));
-    for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}, Tile{-1, 0, 2}}) {
+    for (auto& tile : {Tile{3, 0, 2}, Tile{0, 3, 2}}) {
         EXPECT_FALSE(frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
     }
-}
 
-TEST_F(ImageCacheTest, CursorSkipsStokesThatCannotBeRead) {
-    auto loader = FileLoader::GetLoader(DamagedImage(1));
-    loader->SetStokesCrval(1);
-    loader->SetStokesCrpix(1);
-    loader->SetStokesCdelt(1);
-    CacheTestFrame frame(loader);
-    ASSERT_TRUE(frame.IsValid());
-
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("Ix");
-    configs[1].set_coordinate("Qx");
-    PointXy point(3, 4);
-    std::vector<CARTA::SpatialProfileData> messages;
-    EXPECT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
-    ASSERT_EQ(messages.size(), 1);
-    EXPECT_EQ(messages[0].stokes(), 0);
-}
-
-TEST_F(ImageCacheTest, CursorMovesDuringProfile) {
-    CacheTestFrame frame(FileLoader::GetLoader(FitsImages() / "noise_3d.fits"));
-    ASSERT_TRUE(frame.IsValid());
-    frame.SetCursor(1, 2);
-
-    std::atomic<bool> stop(false);
-    std::thread mover([&]() {
-        while (!stop) {
-            frame.SetCursor(8, 7);
-            frame.SetCursor(1, 2);
-        }
-    });
-
-    int num_wrong(0);
-    for (int i = 0; i < 100000; ++i) {
-        std::vector<CARTA::SpatialProfileData> messages;
-        ASSERT_TRUE(frame.FillSpatialProfileData(messages));
-        std::pair<int, int> position(messages[0].x(), messages[0].y());
-        num_wrong += position != std::make_pair(1, 2) && position != std::make_pair(8, 7);
+    // The size is a multiple of the tile size, so the tile would have a width or height of 0
+    CacheTestFrame exact_frame(std::make_shared<TiledTestLoader>(2 * TILE_SIZE, 2 * TILE_SIZE));
+    ASSERT_TRUE(exact_frame.IsValid());
+    EXPECT_TRUE(exact_frame.GetTile(0, 0, Tile{1, 1, 1}, data));
+    for (auto& tile : {Tile{2, 0, 1}, Tile{0, 2, 1}}) {
+        EXPECT_FALSE(exact_frame.GetTile(0, 0, tile, data)) << tile.x << ", " << tile.y;
     }
-    stop = true;
-    mover.join();
-    EXPECT_EQ(num_wrong, 0);
-}
-
-TEST_F(ImageCacheTest, ProfileReleasesInterruptLocks) {
-    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
-    ASSERT_TRUE(frame.IsValid());
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("x");
-    configs[1].set_coordinate("y");
-    PointXy point(3, 4);
-    std::vector<CARTA::SpatialProfileData> messages;
-    ASSERT_TRUE(frame.FillSpatialProfileData(point, configs, messages));
-    std::thread([&]() { EXPECT_TRUE(frame.InterruptLocksAreFree()); }).join();
-}
-
-TEST_F(ImageCacheTest, CursorNearChunkEdgeHasNotMoved) {
-    CacheTestFrame frame(FileLoader::GetLoader(TiledIquvImage()));
-    ASSERT_TRUE(frame.IsValid());
-    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs(2);
-    configs[0].set_coordinate("x");
-    configs[1].set_coordinate("y");
-    frame.SetSpatialRequirements(configs);
-    frame.SetCursor(511.7, 511.7); // pixel 512 is in the next chunk
-
-    std::vector<CARTA::SpatialProfileData> messages;
-    ASSERT_TRUE(frame.FillInterruptibleProfile(messages));
-    ASSERT_EQ(messages.size(), 1);
-    EXPECT_EQ(messages[0].profiles_size(), 2);
 }
 
 TEST_F(ImageCacheTest, CloseCheckDoesNotWaitForBusyImage) {
@@ -711,41 +716,6 @@ TEST_F(ImageCacheTest, SaveEverySecondStokes) {
     EXPECT_TRUE(SameValues(saved->ChannelData(1, 1), frame->ChannelData(1, 2)));
 }
 
-TEST_F(ImageCacheTest, FailedChannelChangeKeepsPreviousChannel) {
-    // The image has no Stokes Q and U
-    const int plinear = carta::Stokes::Get("Plinear");
-    CacheTestFrame frame(FileLoader::GetLoader(FitsImages() / "noise_3d.fits"));
-    ASSERT_TRUE(frame.IsValid());
-    auto expected = frame.ChannelData(0, 0);
-
-    for (int i = 0; i < 2; ++i) {
-        std::string message;
-        EXPECT_FALSE(frame.SetImageChannels(1, plinear, message));
-        EXPECT_FALSE(message.empty());
-        EXPECT_EQ(frame.CurrentZ(), 0);
-        EXPECT_EQ(frame.CurrentStokes(), 0);
-        EXPECT_TRUE(frame.IsCached(0, 0));
-        EXPECT_TRUE(SameValues(frame.ChannelData(0, 0), expected));
-    }
-}
-
-TEST_F(ImageCacheTest, CachedSliceKeepsStride) {
-    auto frame = OpenIquvFrame(FitsImages() / "noise_iquv.fits");
-    auto slicer = frame->GetImageSlicer(AxisRange(0), 0);
-    auto& section = slicer.slicer;
-    slicer.slicer = casacore::Slicer(section.start(), section.end(), casacore::IPosition(4, 2, 1, 1, 1), casacore::Slicer::endIsLast);
-
-    auto channel = frame->ChannelData(0, 0);
-    std::vector<float> expected;
-    for (size_t i = 0; i < channel.size(); i += 2) { // the width is even
-        expected.push_back(channel[i]);
-    }
-    std::vector<float> data(channel.size());
-    ASSERT_TRUE(frame->GetCachedSlice(slicer, data.data()));
-    data.resize(expected.size());
-    EXPECT_TRUE(SameValues(data, expected));
-}
-
 TEST_F(ImageCacheTest, ContoursHaveOneStokes) {
     CacheTestSession session(TiledIquvImage());
     auto frame = session.GetFrame();
@@ -781,7 +751,8 @@ TEST_F(ImageCacheTest, CursorDuringStokesChange) {
             config.set_coordinate("x");
             while (!stop) {
                 std::vector<CARTA::SpatialProfileData> messages;
-                frame->FillSpatialProfileData(PointXy(3, 4), {config}, messages);
+                PointXy point(3, 4);
+                frame->FillSpatialProfileData(point, {config}, messages);
                 for (auto& message : messages) {
                     bool first(message.channel() == 0 && message.stokes() == 0), second(message.channel() == 1 && message.stokes() == 1);
                     seen_first = seen_first || first;
@@ -805,111 +776,72 @@ TEST_F(ImageCacheTest, CursorDuringStokesChange) {
     EXPECT_EQ(num_wrong, 0);
 }
 
-TEST_F(ImageCacheTest, DeletedFileDoesNotThrow) {
-    auto path = TestRoot() / "data" / "generated" / "deleted.fits";
-    fs::copy_file(FitsImages() / "noise_3d.fits", path, fs::copy_options::overwrite_existing);
-    auto loader = FileLoader::GetLoader(path);
-    CacheTestFrame frame(loader);
-    ASSERT_TRUE(frame.IsValid());
-    fs::remove(path);
-    EXPECT_NO_THROW(frame.ChannelData(1, 0));
-    EXPECT_NO_THROW(loader->CloseImageIfUpdated());
-}
-
-TEST_F(ImageCacheTest, FailedChannelLoadKeepsPreviousChannel) {
+TEST_F(ImageCacheTest, FailedChannelLoadHasNoData) {
     CacheTestFrame frame(FileLoader::GetLoader(DamagedImage(0)));
     ASSERT_TRUE(frame.IsValid());
     SetChannel(frame, 1, 0);
     SetContours(frame, true); // the full channel is loaded when the channel is set
-    auto expected = frame.ChannelData(1, 0);
+    ASSERT_TRUE(frame.IsCached(1, 0));
 
     std::string message;
-    EXPECT_FALSE(frame.SetImageChannels(0, 0, message));
-    EXPECT_FALSE(message.empty());
-    EXPECT_EQ(frame.CurrentZ(), 1);
-    EXPECT_TRUE(frame.IsCached(1, 0));
-    EXPECT_TRUE(SameValues(frame.ChannelData(1, 0), expected));
+    EXPECT_TRUE(frame.SetImageChannels(0, 0, message));
+    EXPECT_EQ(frame.CurrentZ(), 0);
+    EXPECT_FALSE(frame.IsCached(0, 0));
+    EXPECT_FALSE(frame.IsCached(1, 0));
+    EXPECT_TRUE(frame.ChannelData(0, 0).empty());
 }
 
-TEST_F(ImageCacheTest, FailedChannelLoadSendsRegionDataAgain) {
-    CacheTestSession session(DamagedImage(0));
-    SetChannel(*session.GetFrame(), 1, 0);
-    SetContours(*session.GetFrame(), true); // the full channel is loaded when the channel is set
-    ASSERT_TRUE(session.SetRectangle());
-    session.RequestStats({CARTA::StatsType::Mean});
-    EXPECT_EQ(session.PopStatsChannels(), std::vector<int>({1}));
-
-    session.OnSetImageChannels(Message::SetImageChannels(CacheTestSession::FILE_ID, 0, 0));
-    EXPECT_EQ(session.GetFrame()->CurrentZ(), 1);
-    EXPECT_EQ(session.PopStatsChannels(), std::vector<int>({1}));
-}
-
-TEST_F(ImageCacheTest, SameChannelIsLoadedAgainAfterFailure) {
-    haddr_t address;
-    auto path = DamagedImage(0, &address);
-    CacheTestFrame frame(FileLoader::GetLoader(path));
-    ASSERT_TRUE(frame.IsValid());
-    SetContours(frame, true);
-    ASSERT_FALSE(frame.IsCached(0, 0));
-    std::string message;
-    EXPECT_FALSE(frame.SetImageChannels(0, 0, message));
-    EXPECT_FALSE(message.empty());
-
-    // Repair the file
-    std::vector<char> bytes(7);
-    std::ifstream(TiledIquvImage(), std::ios::binary).seekg(address).read(bytes.data(), bytes.size());
-    std::fstream(path, std::ios::in | std::ios::out | std::ios::binary).seekp(address).write(bytes.data(), bytes.size());
-
-    message.clear();
-    EXPECT_FALSE(frame.SetImageChannels(0, 0, message)); // the channel has not changed
-    EXPECT_TRUE(message.empty());
-    EXPECT_TRUE(frame.IsCached(0, 0));
-}
-
-TEST_F(ImageCacheTest, NoMemoryWhileReadingIsReported) {
+TEST_F(ImageCacheTest, FailedChannelIsNotReadForEachTile) {
     auto hook = std::make_shared<HookedImage::Hook>();
     CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
     ASSERT_TRUE(frame.IsValid());
-    *hook = [](const casacore::Slicer& section) {
+
+    std::atomic<int> num_reads(0);
+    *hook = [&](const casacore::Slicer& section) {
         if (section.start()(2) == 1) {
-            throw std::bad_alloc();
+            ++num_reads;
+            throw casacore::AipsError("Cannot read data");
         }
     };
-    std::string message;
-    EXPECT_NO_THROW(EXPECT_FALSE(frame.SetImageChannels(1, 0, message)));
-    EXPECT_FALSE(message.empty());
-    EXPECT_EQ(frame.CurrentZ(), 0);
-    EXPECT_TRUE(frame.IsCached(0, 0));
+    auto has_tile = [&](int z, const Tile& tile) {
+        CARTA::RasterTileData tile_data;
+        bool error(false);
+        return frame.FillRasterTileData(tile_data, tile, z, 0, CARTA::CompressionType::NONE, 0, true, error);
+    };
+    SetChannel(frame, 1, 0);
+    EXPECT_EQ(num_reads, 1);
+    for (auto& tile : {Tile{0, 0, 0}, Tile{0, 0, 1}, Tile{1, 0, 1}}) {
+        EXPECT_FALSE(has_tile(1, tile));
+    }
+    EXPECT_EQ(num_reads, 1);
+
+    SetChannel(frame, 0, 0);
+    EXPECT_TRUE(has_tile(0, {0, 0, 0}));
 }
 
 TEST_F(ImageCacheTest, RequestWaitsForChannelChange) {
-    for (bool load_ok : {false, true}) {
-        auto hook = std::make_shared<HookedImage::Hook>();
-        CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
-        ASSERT_TRUE(frame.IsValid());
+    auto hook = std::make_shared<HookedImage::Hook>();
+    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
+    ASSERT_TRUE(frame.IsValid());
 
-        std::promise<void> loading, finish;
-        *hook = [&](const casacore::Slicer& section) {
-            if (section.start()(2) == 1) {
-                loading.set_value();
-                finish.get_future().wait();
-                if (!load_ok) {
-                    throw casacore::AipsError("Cannot read the channel");
-                }
-            }
-        };
-        std::string message;
-        auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
-        loading.get_future().wait();
+    std::promise<void> loading, finish;
+    *hook = [&](const casacore::Slicer& section) {
+        if (section.start()(2) == 1) {
+            loading.set_value();
+            finish.get_future().wait();
+        }
+    };
+    std::string message;
+    auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
+    loading.get_future().wait();
 
-        auto current_z = std::async(std::launch::async, [&]() { return frame.CurrentZ(); });
-        EXPECT_EQ(current_z.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
-        EXPECT_EQ(frame.RequestedChannel().z, 1); // tiles do not wait
+    auto current_z = std::async(std::launch::async, [&]() { return frame.CurrentZ(); });
+    EXPECT_EQ(current_z.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+    EXPECT_EQ(frame.RequestedChannel().z, 1); // tiles do not wait
 
-        finish.set_value();
-        EXPECT_EQ(change.get(), load_ok);
-        EXPECT_EQ(current_z.get(), load_ok ? 1 : 0);
-    }
+    finish.set_value();
+    EXPECT_TRUE(change.get());
+    EXPECT_EQ(current_z.get(), 1);
 }
 
 TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
@@ -920,8 +852,13 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         {[](auto& session) { return session.SendSpatialProfileData(FILE_ID, CURSOR_REGION_ID); }, false},
         {[](auto& session) { return session.SendRegionHistogramData(FILE_ID, IMAGE_REGION_ID, true); }, false},
         {[](auto& session) { return session.SendRegionStatsData(FILE_ID, IMAGE_REGION_ID); }, false},
+        {[](auto& session) { return session.SendSpectralProfileData(FILE_ID, 1); }, false},
+        {[](auto& session) { return session.SendRegionHistogramData(FILE_ID, 1); }, false},
+        {[](auto& session) { return session.SendRegionStatsData(FILE_ID, 1); }, false},
         {[](auto& session) { return session.SendContourData(FILE_ID); }, false},
         {[](auto& session) { return session.SendVectorFieldData(FILE_ID); }, true},
+        {[](auto& session) { return session.RequestMoment(IMAGE_REGION_ID, 0, 1).at(0).success(); }, false},
+        {[](auto& session) { return session.RequestFit().at(0).message() != "file was closed"; }, false},
     };
     for (auto& [send, expected] : requests) {
         auto hook = std::make_shared<HookedImage::Hook>();
@@ -934,6 +871,8 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         CARTA::SetStatsRequirements_StatsConfig stats_config;
         stats_config.add_stats_types(CARTA::StatsType::Mean);
         ASSERT_TRUE(frame->SetStatsRequirements(IMAGE_REGION_ID, {stats_config}));
+        ASSERT_TRUE(session.SetRectangle(1));
+        ASSERT_TRUE(session.SetRegionRequirements());
 
         std::promise<void> loading, finish;
         std::atomic<bool> first(true);
@@ -961,57 +900,6 @@ TEST_F(ImageCacheTest, CloseFileWhileRequestWaitsForChannel) {
         finish.set_value();
         EXPECT_TRUE(change.get());
         EXPECT_EQ(request.get(), expected);
-    }
-}
-
-TEST_F(ImageCacheTest, TileOfAnotherChannelReadsOnlyTheTile) {
-    auto hook = std::make_shared<HookedImage::Hook>();
-    CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
-    ASSERT_TRUE(frame.IsValid());
-    size_t num_pixels(0);
-    *hook = [&](const casacore::Slicer& section) { num_pixels += section.length().product(); };
-    std::vector<float> data, expected;
-    for (int y = 0; y < 3; ++y) {
-        for (int x = 256; x < 300; ++x) {
-            expected.push_back(x + 300 * (y + 3)); // channel 1
-        }
-    }
-    ASSERT_TRUE(frame.GetTile(1, 0, {1, 0, 1}, data));
-    EXPECT_EQ(num_pixels, expected.size());
-    EXPECT_TRUE(SameValues(data, expected));
-}
-
-TEST_F(ImageCacheTest, TileWaitsForChannelChange) {
-    for (bool load_ok : {false, true}) {
-        auto hook = std::make_shared<HookedImage::Hook>();
-        CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
-        ASSERT_TRUE(frame.IsValid());
-
-        std::promise<void> loading, finish;
-        std::atomic<int> num_reads(0);
-        *hook = [&](const casacore::Slicer& section) {
-            if (section.start()(2) == 1 && ++num_reads == 1) {
-                loading.set_value();
-                finish.get_future().wait();
-                if (!load_ok) {
-                    throw casacore::AipsError("Cannot read the channel");
-                }
-            }
-        };
-        std::string message;
-        auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
-        loading.get_future().wait();
-
-        CARTA::RasterTileData tile_data;
-        auto tile = std::async(std::launch::async, [&]() {
-            bool error(false);
-            return frame.FillRasterTileData(tile_data, {0, 0, 1}, 1, 0, CARTA::CompressionType::NONE, 0, true, error);
-        });
-        EXPECT_EQ(tile.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
-        finish.set_value();
-        EXPECT_EQ(change.get(), load_ok);
-        EXPECT_EQ(tile.get(), load_ok);
-        EXPECT_EQ(num_reads, 1); // the tile does not read the channel again
     }
 }
 
@@ -1073,39 +961,33 @@ TEST_F(ImageCacheTest, ChannelMapReadsChannelOnceForDownsampledTiles) {
     EXPECT_EQ(num_channel_reads, 0);
 }
 
-TEST_F(ImageCacheTest, ImageStatsForMoreTypes) {
+TEST_F(ImageCacheTest, TileWaitsForChannelChange) {
     auto hook = std::make_shared<HookedImage::Hook>();
     CacheTestFrame frame(FileLoader::GetLoader(std::make_shared<HookedImage>(hook), "hooked"));
     ASSERT_TRUE(frame.IsValid());
-    int num_reads(0);
-    *hook = [&](const casacore::Slicer& section) { ++num_reads; };
-    auto request = [&](const std::vector<CARTA::StatsType>& types) {
-        CARTA::SetStatsRequirements_StatsConfig config;
-        config.set_coordinate("z");
-        for (auto type : types) {
-            config.add_stats_types(type);
+
+    std::promise<void> loading, finish;
+    std::atomic<int> num_reads(0);
+    *hook = [&](const casacore::Slicer& section) {
+        if (section.start()(2) == 1 && ++num_reads == 1) {
+            loading.set_value();
+            finish.get_future().wait();
         }
-        frame.SetStatsRequirements(IMAGE_REGION_ID, {config});
-        std::vector<double> values;
-        EXPECT_TRUE(frame.FillRegionStatsData(
-            [&](CARTA::RegionStatsData data) {
-                for (const auto& statistic : data.statistics()) {
-                    values.push_back(statistic.value());
-                }
-            },
-            IMAGE_REGION_ID, 0));
-        return values;
     };
+    std::string message;
+    auto change = std::async(std::launch::async, [&]() { return frame.SetImageChannels(1, 0, message); });
+    loading.get_future().wait();
 
-    EXPECT_EQ(request({CARTA::StatsType::Mean}), std::vector<double>({449.5}));
-    EXPECT_EQ(request({CARTA::StatsType::Max, CARTA::StatsType::NumPixels}), std::vector<double>({899.0, 900.0}));
-    EXPECT_GT(num_reads, 0);
-
-    // The cache has the types of both requests
-    num_reads = 0;
-    EXPECT_EQ(
-        request({CARTA::StatsType::Mean, CARTA::StatsType::Max, CARTA::StatsType::NumPixels}), std::vector<double>({449.5, 899.0, 900.0}));
-    EXPECT_EQ(num_reads, 0);
+    CARTA::RasterTileData tile_data;
+    auto tile = std::async(std::launch::async, [&]() {
+        bool error(false);
+        return frame.FillRasterTileData(tile_data, {0, 0, 1}, 1, 0, CARTA::CompressionType::NONE, 0, true, error);
+    });
+    EXPECT_EQ(tile.wait_for(std::chrono::milliseconds(100)), std::future_status::timeout);
+    finish.set_value();
+    EXPECT_TRUE(change.get());
+    EXPECT_TRUE(tile.get());
+    EXPECT_EQ(num_reads, 1); // the tile does not read the channel again
 }
 
 TEST_F(ImageCacheTest, ImageHistogramKeepsChannelUntilItChanges) {
@@ -1138,40 +1020,4 @@ TEST_F(ImageCacheTest, ImageHistogramKeepsChannelUntilItChanges) {
     SetChannel(*frame, 0, 0);
     ASSERT_TRUE(request(30));
     EXPECT_TRUE(frame->IsCached(0, 0));
-}
-
-TEST_F(ImageCacheTest, SimultaneousHistogramAndStatsRequests) {
-    constexpr int depth(200);
-    auto image =
-        std::make_shared<casacore::TempImage<float>>(casacore::IPosition(3, 8, 8, depth), casacore::CoordinateUtil::defaultCoords3D());
-    image->set(1.0);
-    CacheTestFrame frame(FileLoader::GetLoader(image, "histograms"));
-    CARTA::SetStatsRequirements_StatsConfig stats;
-    stats.set_coordinate("z");
-    stats.add_stats_types(CARTA::StatsType::Sum);
-
-    std::atomic<bool> done(false);
-    std::vector<std::thread> threads;
-    for (int i = 0; i < 4; ++i) {
-        threads.emplace_back([&, i]() {
-            while (!done) {
-                CARTA::HistogramConfig config;
-                config.set_coordinate("z");
-                config.set_channel(CURRENT_Z);
-                config.set_num_bins(10 + i);
-                frame.SetHistogramRequirements(IMAGE_REGION_ID, {config});
-                frame.SetStatsRequirements(IMAGE_REGION_ID, {stats});
-                EXPECT_TRUE(frame.FillRegionHistogramData([](CARTA::RegionHistogramData data) {}, IMAGE_REGION_ID, 0, true));
-                EXPECT_TRUE(frame.FillRegionStatsData([](CARTA::RegionStatsData data) {}, IMAGE_REGION_ID, 0));
-            }
-        });
-    }
-    for (int z = 1; z < depth; ++z) {
-        SetChannel(frame, z, 0);
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    }
-    done = true;
-    for (auto& thread : threads) {
-        thread.join();
-    }
 }

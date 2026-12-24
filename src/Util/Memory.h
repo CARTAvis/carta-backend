@@ -124,20 +124,4 @@ SharedAlignedDataPtr<T> MakeSharedAlignedDataPtr(size_t size, bool exclude_from_
     return SharedAlignedDataPtr<T>(AllocateAlignedData<T>(size, exclude_from_core_dump), AlignedDataDeleter());
 }
 
-/**
- * @brief Create a shared pointer to an array for data that is not kept in a cache. The values are not initialized.
- *
- * @details The array is not page-aligned. With aligned arrays, glibc could not reuse the memory of the last read, and cube histograms were
- * 50% slower.
- *
- * @tparam T The type of the data in the array managed by the pointer.
- * @param size The size of the array.
- *
- * @return The constructed shared pointer.
- */
-template <typename T>
-std::shared_ptr<T[]> MakeSharedData(size_t size) {
-    return std::shared_ptr<T[]>(new T[size]);
-}
-
 #endif // CARTA_SRC_UTIL_MEMORY_H_

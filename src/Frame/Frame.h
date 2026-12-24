@@ -104,7 +104,7 @@ public:
     size_t Height();    // length of y axis
     size_t Depth();     // length of z axis
     size_t NumStokes(); // if no stokes axis, nstokes=1
-    // Wait while a channel is loaded, because a failed load restores the previous channel
+    // Wait while a channel is loaded, so that the request uses the loaded data and does not read it again
     ImageChannel CurrentChannel();
     int CurrentZ();
     int CurrentStokes();
@@ -155,10 +155,8 @@ public:
     bool SetHistogramRequirements(int region_id, const std::vector<CARTA::HistogramConfig>& configs);
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> region_histogram_callback, int region_id,
         int file_id, bool channel_changed);
-    // Also return the channel data in `channel_data`, if it was read. The current channel then stays in the cache.
-    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats, SharedAlignedDataPtr<float>* channel_data = nullptr);
-    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist,
-        SharedAlignedDataPtr<float> channel = nullptr);
+    bool GetBasicStats(int z, int stokes, BasicStats<float>& stats);
+    bool CalculateHistogram(int region_id, int z, int stokes, int num_bins, const HistogramBounds& bounds, Histogram& hist);
     bool GetCubeHistogramConfig(HistogramConfig& config);
     void CacheCubeStats(int stokes, BasicStats<float>& stats);
     void CacheCubeHistogram(int stokes, Histogram& hist);
@@ -170,8 +168,8 @@ public:
     // Spatial: cursor
     void SetSpatialRequirements(const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& configs);
     bool FillSpatialProfileData(std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
-    bool FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
-        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages, bool is_cursor = false);
+    bool FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatialRequirements_SpatialConfig> configs,
+        std::vector<CARTA::SpatialProfileData>& spatial_profile_messages);
 
     // Spectral: cursor
     bool SetSpectralRequirements(int region_id, const std::vector<CARTA::SetSpectralRequirements_SpectralConfig>& configs);
@@ -201,6 +199,7 @@ public:
     bool GetLoaderPointSpectralData(std::vector<float>& profile, int stokes, CARTA::Point& point);
     bool GetLoaderSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
         const casacore::IPosition& origin, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    void RemoveLoaderSpectralData(int region_id);
 
     // Moments calculation
     bool CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
@@ -284,7 +283,7 @@ protected:
     std::string _open_image_error;
 
     // Trigger job cancellation when false
-    std::atomic<bool> _connected{true};
+    std::atomic<bool> _connected = true;
 
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;
@@ -297,6 +296,7 @@ protected:
     AxesInfo _axes; // X and Y are render axes, Z is depth axis (non-render axis) that is not stokes (if any)
     DimsInfo _dims;
     std::atomic<ImageChannel> _requested_channel;
+    std::atomic<bool> _channel_load_failed = false; // for the requested channel
     std::mutex _channel_mutex; // held while the current channel, channel map, cached channels or contour settings change
 
     // Image settings
@@ -304,8 +304,6 @@ protected:
 
     // Current cursor position
     PointXy _cursor;
-    std::mutex _cursor_mutex; // for _cursor and _cursor_spatial_configs
-    PointXy Cursor();
 
     // Contour settings
     ContourSettings _contour_settings;
@@ -319,9 +317,6 @@ protected:
 
     // Use a shared lock for long time calculations, use an exclusive lock for the object destruction
     mutable std::shared_mutex _active_task_mutex;
-
-    // For the histogram and statistics requirements, and the cache maps. Do not hold it during a calculation.
-    std::mutex _stats_mutex;
 
     // Requirements
     std::vector<HistogramConfig> _image_histogram_configs;

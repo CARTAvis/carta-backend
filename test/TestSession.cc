@@ -13,6 +13,7 @@
 #include "DataStream/Tile.h"
 #include "ImageData/FileLoader.h"
 #include "ImageData/Hdf5Loader.h"
+#include "Session/OnMessageTask.h"
 #include "Session/Session.h"
 
 using namespace carta;
@@ -148,6 +149,14 @@ public:
         message.set_compression_level(0);
         message.set_contour_chunk_size(100000);
         ASSERT_TRUE(_frames.at(FILE_ID)->SetContourParameters(message));
+    }
+
+    // Run the one task that the session manager starts when several requests arrive before it runs
+    void RunSetImageChannelsTask() {
+        ImageChannelTaskTestAndSet(FILE_ID);
+        IncreaseRefCount(); // as for a connected client, so that the task does not delete the session
+        std::unique_ptr<Task> task = std::make_unique<SetImageChannelsTask>(this, FILE_ID);
+        task->execute();
     }
 
     static constexpr int FILE_ID = 1;
@@ -475,4 +484,57 @@ TEST_F(SessionChannelMapTest, EmptyRequestUpdatesCurrentChannel) {
     session.OnSetImageChannels(ChannelRequest(1, false));
 
     EXPECT_EQ(session.CurrentChannel(), 1);
+}
+
+TEST_F(SessionChannelMapTest, ChannelMapRequestKeepsQueuedChannelChange) {
+    // An ordinary channel change, and a channel map request without tiles, which also changes the current channel
+    for (bool channel_map_enabled : {false, true}) {
+        ChannelMapTestSession session;
+
+        auto channel_change = ChannelRequest(5, false);
+        channel_change.set_channel_map_enabled(channel_map_enabled);
+        session.AddToSetChannelQueue(channel_change, 40);
+        session.AddToSetChannelQueue(ChannelRequest(1, true), 41);
+        session.AddToSetChannelQueue(ChannelRequest(2, true), 42);
+
+        // Only the older tile request is replaced
+        auto events = session.TakeFlowControlEvents();
+        ASSERT_EQ(events.size(), 1);
+        EXPECT_EQ(events.front().first.request_id, 41);
+        EXPECT_EQ(events.front().second.status(), CARTA::ChannelMapFlowControl::CANCELLED);
+
+        session.RunSetImageChannelsTask();
+        EXPECT_EQ(session.CurrentChannel(), 5);
+
+        // The tile request completes after the channel change, and does not change the current channel
+        events = session.TakeFlowControlEvents();
+        ASSERT_EQ(events.size(), channel_map_enabled ? 2 : 1);
+        EXPECT_EQ(events.front().first.request_id, channel_map_enabled ? 40 : 42);
+        EXPECT_EQ(events.back().first.request_id, 42);
+        EXPECT_EQ(events.back().second.completed_channel(), 2);
+        EXPECT_EQ(events.back().second.status(), CARTA::ChannelMapFlowControl::COMPLETED);
+
+        // The next request starts a new task
+        EXPECT_FALSE(session.ImageChannelTaskTestAndSet(ChannelMapTestSession::FILE_ID));
+    }
+}
+
+TEST_F(SessionChannelMapTest, ChannelChangeReplacesAllQueuedRequests) {
+    ChannelMapTestSession session;
+
+    auto channel_change = ChannelRequest(5, false);
+    channel_change.set_channel_map_enabled(false);
+    session.AddToSetChannelQueue(channel_change, 40);
+    session.AddToSetChannelQueue(ChannelRequest(2, true), 41);
+    channel_change.set_channel(6);
+    session.AddToSetChannelQueue(channel_change, 42);
+
+    auto events = session.TakeFlowControlEvents();
+    ASSERT_EQ(events.size(), 1);
+    EXPECT_EQ(events.front().first.request_id, 41);
+    EXPECT_EQ(events.front().second.status(), CARTA::ChannelMapFlowControl::CANCELLED);
+
+    session.RunSetImageChannelsTask();
+    EXPECT_EQ(session.CurrentChannel(), 6);
+    EXPECT_TRUE(session.TakeRasterTileData().empty());
 }

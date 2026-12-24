@@ -125,13 +125,8 @@ typename FileLoader::ImageRef FileLoader::GetImage(bool check_data_type) {
 
 void FileLoader::UnlockedCloseImageIfUpdated() {
     // Close image if updated when only the loader owns
-    try {
-        if (_image.use_count() == 1 && ImageUpdated()) {
-            _image->tempClose();
-        }
-    } catch (const casacore::AipsError& err) {
-        // The file may have been deleted
-        spdlog::warn("Cannot check whether the image has changed: {}", err.getMesg());
+    if (_image.use_count() == 1 && ImageUpdated()) {
+        _image->tempClose();
     }
 }
 
@@ -344,10 +339,29 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
     casacore::IPosition end(_image_shape);
     end -= 1; // last position, not length
 
-    SetSlicerAxis(start, end, _axes.x, x_range);
-    SetSlicerAxis(start, end, _axes.y, y_range);
-    SetSlicerAxis(start, end, _axes.z, z_range);
-    SetSlicerAxis(start, end, _axes.stokes, stokes);
+    // Slice x axis
+    if (_axes.x >= 0) {
+        start(_axes.x) = x_range.from;
+        end(_axes.x) = x_range.to;
+    }
+
+    // Slice y axis
+    if (_axes.y >= 0) {
+        start(_axes.y) = y_range.from;
+        end(_axes.y) = y_range.to;
+    }
+
+    // Slice z axis
+    if (_axes.z >= 0) {
+        start(_axes.z) = z_range.from;
+        end(_axes.z) = z_range.to;
+    }
+
+    // Slice stokes axis
+    if (_axes.stokes >= 0) {
+        start(_axes.stokes) = stokes;
+        end(_axes.stokes) = stokes;
+    }
 
     // slicer for image data
     casacore::Slicer section(start, end, casacore::Slicer::endIsLast);
@@ -356,18 +370,31 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
 
 casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) {
     auto source = stokes_slicer.stokes_source;
-    if (source.IsOriginalImage()) {
-        return stokes_slicer.slicer;
-    }
-
-    // Adjust slicer for image computed from this Stokes source
     auto start = stokes_slicer.slicer.start();
     auto end = stokes_slicer.slicer.end();
 
-    SetSlicerAxis(start, end, _axes.x, AxisRange(0, source.x_range.to - source.x_range.from));
-    SetSlicerAxis(start, end, _axes.y, AxisRange(0, source.y_range.to - source.y_range.from));
-    SetSlicerAxis(start, end, _axes.z, AxisRange(0, source.z_range.to - source.z_range.from));
-    SetSlicerAxis(start, end, _axes.stokes, AxisRange(0));
+    // Adjust slicer for image computed from this Stokes source
+    if (!source.IsOriginalImage()) {
+        if (_axes.x >= 0) {
+            start(_axes.x) = 0;
+            end(_axes.x) = source.x_range.to - source.x_range.from;
+        }
+
+        if (_axes.y >= 0) {
+            start(_axes.y) = 0;
+            end(_axes.y) = source.y_range.to - source.y_range.from;
+        }
+
+        if (_axes.z >= 0) {
+            start(_axes.z) = 0;
+            end(_axes.z) = source.z_range.to - source.z_range.from;
+        }
+
+        if (_axes.stokes >= 0) {
+            start(_axes.stokes) = 0;
+            end(_axes.stokes) = 0;
+        }
+    }
     return casacore::Slicer(start, end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
 }
 
@@ -391,8 +418,6 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     } catch (const casacore::AipsError& err) {
         // The image may have been closed, and cannot be opened again
         spdlog::error("Error opening image: {}", err.getMesg());
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory to open the image.");
     }
 
     if (!image) {
@@ -475,8 +500,6 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
         }
     } catch (casacore::AipsError& err) {
         spdlog::error("Error loading image data: {}", err.getMesg());
-    } catch (const std::bad_alloc&) {
-        spdlog::error("Not enough memory to load image data.");
     }
 
     // Release the image pointer
@@ -488,48 +511,58 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
 }
 
 bool FileLoader::GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    return UnlockedGetSubImage(stokes_slicer, sub_image);
+}
+
+bool FileLoader::GetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    return UnlockedGetSubImage(stokes_region, sub_image);
+}
+
+bool FileLoader::GetSubImage(
+    const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image) {
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    return UnlockedGetSubImage(slicer, region, sub_image);
+}
+
+bool FileLoader::UnlockedGetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
     casacore::Slicer slicer = GetLoaderSlicer(stokes_slicer);
 
     // Get the opened casacore image or computed stokes image
-    auto image = GetStokesImage(stokes_source);
+    auto image = UnlockedGetStokesImage(stokes_source);
     if (!image) {
         return false;
     }
 
     // Get SubImage from Slicer
-    // TODO: do we need to lock here to construct the subimage?
-    std::lock_guard<std::mutex> lguard(_image_mutex);
     sub_image = casacore::SubImage<float>(*(image.get()), slicer);
     return true;
 }
 
-bool FileLoader::GetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
+bool FileLoader::UnlockedGetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
     StokesSource stokes_source = stokes_region.stokes_source;
     casacore::LattRegionHolder region = stokes_region.image_region;
 
     // Get the opened casacore image or computed stokes image
-    auto image = GetStokesImage(stokes_source);
+    auto image = UnlockedGetStokesImage(stokes_source);
     if (!image) {
         return false;
     }
 
     // Get SubImage from image region
-    // TODO: do we need to lock here to construct the subimage?
-    std::lock_guard<std::mutex> lguard(_image_mutex);
     sub_image = casacore::SubImage<float>(*(image.get()), region);
     return true;
 }
 
-bool FileLoader::GetSubImage(
+bool FileLoader::UnlockedGetSubImage(
     const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image) {
     auto image = GetImage();
     if (!image) {
         return false;
     }
 
-    std::lock_guard<std::mutex> lguard(_image_mutex);
-    // TODO: do we need to lock here to construct the subimage?
     auto temp_image = casacore::SubImage<float>(*(image.get()), region);
     sub_image = casacore::SubImage<float>(temp_image, slicer);
     return true;
@@ -947,6 +980,10 @@ bool FileLoader::GetRegionSpectralData(int region_id, const AxisRange& z_range, 
     return false;
 }
 
+void FileLoader::RemoveRegionSpectralData(int region_id) {
+    // Implemented in subclasses that keep data for regions
+}
+
 bool FileLoader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
     // Must be implemented in subclasses
     return false;
@@ -1006,6 +1043,13 @@ typename FileLoader::ImageRef FileLoader::GetStokesImage(const StokesSource& sto
     }
 
     std::lock_guard<std::mutex> lguard(_image_mutex);
+    return UnlockedGetStokesImage(stokes_source);
+}
+
+typename FileLoader::ImageRef FileLoader::UnlockedGetStokesImage(const StokesSource& stokes_source) {
+    if (stokes_source.IsOriginalImage()) {
+        return GetImage();
+    }
 
     if (_stokes_source != stokes_source) {
         // compute new stokes image with respect to the channel range

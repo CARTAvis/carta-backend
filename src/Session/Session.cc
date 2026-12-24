@@ -758,7 +758,6 @@ bool Session::OnAddRequiredTiles(
 
 SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels& message, uint32_t request_id) {
     auto file_id(message.file_id());
-    std::lock_guard<std::mutex> set_channel_guard(_set_channel_mutex);
     std::unique_lock<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
         auto frame = _frames.at(file_id);
@@ -766,9 +765,7 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
         // Set new channel and/or stokes
         auto z_target = message.channel();
         auto stokes_target = message.stokes();
-        bool channel_map_data_request =
-            message.channel_map_enabled() && message.has_required_tiles() && !message.required_tiles().tiles().empty();
-        if (channel_map_data_request) {
+        if (IsChannelMapTileRequest(message)) {
             std::string error;
             if (!frame->ValidateImageChannels(z_target, stokes_target, error)) {
                 SendLogEvent(error, {"channels"}, CARTA::ErrorSeverity::ERROR);
@@ -808,10 +805,6 @@ SetImageChannelsResult Session::OnSetImageChannels(const CARTA::SetImageChannels
             UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
         } else if (!err_message.empty()) {
             SendLogEvent(err_message, {"channels"}, CARTA::ErrorSeverity::ERROR);
-            if (z_changed || stokes_changed) {
-                // Region tasks of the restored channel may have stopped early
-                UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
-            }
             return {CARTA::ChannelMapFlowControl::REJECTED, err_message};
         }
 
@@ -2250,7 +2243,6 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
-                            err_message.clear();
                             const auto current = frame->CurrentChannel();
                             if (rounded_z != current.z && frame->SetImageChannels(rounded_z, current.stokes, err_message)) {
                                 // Send image histogram and profiles
@@ -2568,11 +2560,16 @@ void Session::CloseCachedImage(const std::string& directory, const std::string& 
 
 void Session::AddToSetChannelQueue(CARTA::SetImageChannels message, uint32_t request_id) {
     // Image channel mutex has been locked by SessionManager.
-    // Keep only the latest request. Channel map sequencing is managed by the frontend.
+    // Keep only the latest channel change, and only the latest channel map tile request after it. A tile request does not change the
+    // current channel, so it must not replace a channel change. Channel map sequencing is managed by the frontend.
     auto file_id = message.file_id();
+    const bool is_tile_request = IsChannelMapTileRequest(message);
+    std::optional<std::pair<CARTA::SetImageChannels, uint32_t>> channel_change;
     std::pair<CARTA::SetImageChannels, uint32_t> rp;
     while (_set_channel_queues[file_id].try_pop(rp)) {
-        if (rp.first.channel_map_enabled()) {
+        if (is_tile_request && !IsChannelMapTileRequest(rp.first)) {
+            channel_change = rp;
+        } else if (rp.first.channel_map_enabled()) {
             CARTA::ChannelMapFlowControl flow_control;
             flow_control.set_file_id(rp.first.file_id());
             flow_control.set_completed_channel(rp.first.channel());
@@ -2582,5 +2579,8 @@ void Session::AddToSetChannelQueue(CARTA::SetImageChannels message, uint32_t req
         }
     }
 
+    if (channel_change) {
+        _set_channel_queues[file_id].push(*channel_change);
+    }
     _set_channel_queues[file_id].push(std::make_pair(std::move(message), request_id));
 }
