@@ -342,6 +342,31 @@ TEST_F(FileExtInfoLoaderTest, GzFitsStokesCodes) {
     t_session.TestGzFitsEntry(cards("8.0", "1.0"), "Shape", "[2, 2, 2] (RA, DEC, STOKES)");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
+    auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
+    std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");
+    std::string other_beam("HISTORY      Beam RSS cutoff: 0.0");
+    auto get_beam_set = [&](const std::vector<std::string>& history, bool& is_history_beam) {
+        std::vector<std::string> cards = {
+            Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")};
+        cards.insert(cards.end(), history.begin(), history.end());
+        WriteGzFits(path, {{cards, std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+        CompressedFits fits(path.string(), true);
+        EXPECT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+        return fits.GetBeamSet(is_history_beam);
+    };
+
+    bool is_history_beam;
+    EXPECT_TRUE(get_beam_set({other_beam}, is_history_beam).empty());
+    EXPECT_FALSE(is_history_beam);
+
+    auto beam_set = get_beam_set({aips_beam, other_beam}, is_history_beam);
+    EXPECT_TRUE(is_history_beam);
+    ASSERT_EQ(beam_set.nelements(), 1);
+    EXPECT_DOUBLE_EQ(beam_set.getBeam().getMajor("arcsec"), 2.0);
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     auto path = TestRoot() / "data" / "generated" / "beam_column_test.fits.gz";
     std::vector<std::string> image = {

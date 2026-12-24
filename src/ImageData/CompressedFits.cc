@@ -529,7 +529,7 @@ void CompressedFits::SetHistoryBeam(BeamInfo& beam_info) {
 
     // Use *last* beam header which can be parsed into beam info
     std::string bmaj, bmin, bpa;
-    for (size_t i = _history_beam_headers.size() - 1; i >= 0; --i) {
+    for (size_t i = _history_beam_headers.size(); i-- > 0;) {
         if (ParseHistoryBeamHeader(_history_beam_headers[i], bmaj, bmin, bpa)) {
             beam_info.bmaj = bmaj;
             beam_info.bmin = bmin;
