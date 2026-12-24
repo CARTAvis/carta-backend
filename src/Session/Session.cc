@@ -2105,6 +2105,9 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
                     contour_set->set_decimation_factor(pixel_rounding);
                 }
             }
+            if (channel == CURRENT_Z && frame->CurrentZ() != contour_channel) {
+                return; // the image has moved on, and the contours of its new channel must not be mixed with these
+            }
             // Only use deflate compression if contours don't have ZSTD compression
             SendFileEvent(partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, 0, partial_response, compression_level < 1);
         };
@@ -2167,13 +2170,18 @@ void Session::RegionDataStreams(int file_id, int region_id) {
 
 bool Session::SendVectorFieldData(int file_id) {
     if (_frames.count(file_id) && _frames.at(file_id)->IsValid()) {
+        auto frame = _frames.at(file_id);
+        int channel = frame->CurrentZ();
         // Set callback function
         auto callback = [&](CARTA::VectorOverlayTileData& partial_response) {
+            if (frame->CurrentZ() != channel) {
+                return; // the image has moved on, and the tiles of its new channel must not be mixed with these
+            }
             SendFileEvent(file_id, CARTA::EventType::VECTOR_OVERLAY_TILE_DATA, 0, partial_response);
         };
 
         // Do PI/PA calculations
-        if (_frames.at(file_id)->CalculateVectorField(callback)) {
+        if (frame->CalculateVectorField(callback)) {
             return true;
         }
         SendLogEvent("Error processing vector field image", {"vector field"}, CARTA::ErrorSeverity::WARNING);
@@ -2300,14 +2308,19 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
 
             Timer t;
             if (z_changed && offset >= 0 && !animation._matched_frames.empty()) {
-                std::vector<int32_t> file_ids_to_update;
+                std::vector<std::pair<int32_t, int>> file_ids_to_update; // with their new channels
                 // Update z sequentially
                 for (auto& entry : animation._matched_frames) {
                     auto file_id = entry.first;
                     auto& frame_numbers = entry.second;
                     bool is_active_frame = file_id == active_file_id;
+                    // After a stop, the frontend sets the channel of every image. Don't move any of them after that.
+                    std::unique_lock<std::mutex> lock(_frame_mutex);
+                    if (animation._stop_called) {
+                        break;
+                    }
                     if (_frames.count(file_id)) {
-                        auto& frame = _frames.at(file_id);
+                        auto frame = _frames.at(file_id);
                         // Skip out of bounds frames
                         if (!is_active_frame && offset >= frame_numbers.size()) {
                             spdlog::error("Animator: Missing entries in matched frame list for file {}", file_id);
@@ -2324,8 +2337,13 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
                             if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, frame->CurrentStokes(), err_message)) {
                                 // Send image histogram and profiles
                                 // TODO: do we need to send this?
-                                UpdateImageData(file_id, true, z_changed, stokes_changed);
-                                file_ids_to_update.push_back(file_id);
+                                UpdateImageData(file_id, true, z_changed, false);
+                                file_ids_to_update.push_back({file_id, rounded_z});
+                                lock.unlock();
+                                if (stokes_changed) {
+                                    // This can read the whole cube, so it must not hold up closing an image
+                                    SendSpectralProfileData(file_id, CURSOR_REGION_ID, stokes_changed);
+                                }
                             } else {
                                 if (!err_message.empty()) {
                                     SendLogEvent(err_message, {"animation"}, CARTA::ErrorSeverity::ERROR);
@@ -2336,32 +2354,47 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
                         spdlog::error("Animator: Missing matched frame list for file {}", file_id);
                     }
                 }
-                // Calculate and send images, contours and profiles
+                // Calculate and send images, contours and profiles. All images have moved to the new channel, so a stop must not skip any
+                // of them. Only closing an image or the session ends this early.
                 auto num_files = file_ids_to_update.size();
                 for (auto i = 0; i < num_files; i++) {
-                    auto file_id = file_ids_to_update[i];
+                    auto file_id = file_ids_to_update[i].first;
+                    auto new_z = file_ids_to_update[i].second;
                     bool is_active_frame = file_id == active_file_id;
+                    // If the frontend has set another channel since, that sends all data itself
+                    auto channel_replaced = [&]() { return _frames.at(file_id)->CurrentZ() != new_z; };
                     // Send contour data if required. Empty contour data messages are sent if there are no contour levels
-                    if (animation._stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     SendContourData(file_id, is_active_frame);
 
                     // Send vector field data if required
-                    if (animation._stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     SendVectorFieldData(file_id);
 
                     // Send tile data
-                    if (animation._stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
                     }
-                    OnAddRequiredTiles(_frames.at(file_id)->GetAnimationViewSettings(), CURRENT_Z, animation_id);
+                    if (!animation._stop_called) {
+                        OnAddRequiredTiles(_frames.at(file_id)->GetAnimationViewSettings(), CURRENT_Z, animation_id);
+                    }
 
                     // Send region histograms and profiles
-                    if (animation._stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
                 }
@@ -2542,12 +2575,6 @@ void Session::HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message
 void Session::CheckCancelAnimationOnFileClose(int file_id) {
     if (auto animation = std::atomic_load(&_animation_object)) {
         animation->_stop_called = true;
-        animation->CancelExecution();
-    }
-}
-
-void Session::CancelExistingAnimation() {
-    if (auto animation = std::atomic_load(&_animation_object)) {
         animation->CancelExecution();
     }
 }
