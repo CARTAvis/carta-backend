@@ -10,6 +10,7 @@
 #include <iostream>
 
 #include <fitsio.h>
+#include <zlib.h>
 
 #include "Logger/Logger.h"
 #include "ThreadManager/ThreadManager.h"
@@ -17,6 +18,19 @@
 #include "Util/FileSystem.h"
 
 namespace carta {
+
+// Unpacks a gzip file without keeping it, because the size stored in the file can be wrong
+static bool UnpackedSizeExceeds(const std::string& filename, size_t max_size) {
+    std::vector<char> buffer(1024 * 1024);
+    size_t size = 0;
+    int num_read = 0;
+    gzFile file = gzopen(filename.c_str(), "rb");
+    while (size <= max_size && (num_read = gzread(file, buffer.data(), buffer.size())) > 0) {
+        size += num_read;
+    }
+    gzclose(file);
+    return size > max_size;
+}
 
 Table::Table(const std::string& filename, bool header_only) : _valid(false), _filename(filename), _num_rows(0), _available_rows(0) {
     fs::path file_path(filename);
@@ -27,13 +41,18 @@ Table::Table(const std::string& filename, bool header_only) : _valid(false), _fi
     }
 
     auto magic_number = GetMagicNumber(filename);
-    if (magic_number == FITS_MAGIC_NUMBER) {
+    bool is_gz = IsGzMagicNumber(magic_number);
+    if (is_gz && UnpackedSizeExceeds(filename, MAX_UNPACKED_SIZE)) {
+        // cfitsio would unpack the whole file into memory, also if it's a large image
+        _parse_error_message = "Compressed file is too large to open as a table, please unpack it first!";
+    } else if (magic_number == FITS_MAGIC_NUMBER || is_gz) {
         _valid = ConstructFromFITS(header_only);
         _file_type = CARTA::FITSTable;
     } else if (magic_number == XML_MAGIC_NUMBER) {
         _valid = ConstructFromXML(header_only);
         _file_type = CARTA::VOTable;
     } else {
+        _parse_error_message = "Unrecognised table format: expected a FITS table or a VOTable!";
     }
 }
 

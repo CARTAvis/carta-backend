@@ -15,6 +15,7 @@
 #include "TableView.h"
 
 #define MAX_HEADER_SIZE (64 * 1024)
+#define MAX_UNPACKED_SIZE (256 * 1024 * 1024)
 
 namespace carta {
 

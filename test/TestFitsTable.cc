@@ -4,6 +4,8 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 #include <gtest/gtest.h>
+#include <zlib.h>
+#include <fstream>
 #include "CommonTestUtilities.h"
 #include "Table/Table.h"
 
@@ -11,6 +13,14 @@ using namespace carta;
 
 fs::path FitsTables() {
     return TestRoot() / "data" / "tables" / "fits";
+}
+
+static fs::path WriteGzFile(const std::string& name, const std::string& contents) {
+    auto path = TestRoot() / "data" / "generated" / name;
+    gzFile file = gzopen(path.c_str(), "wb");
+    gzwrite(file, contents.data(), contents.size());
+    gzclose(file);
+    return path;
 }
 
 class FitsTableTest : public ::testing::Test {};
@@ -25,6 +35,34 @@ TEST_F(FitsTableTest, ParseIvoaExample) {
     Table table(FitsTables() / "ivoa_example.fits");
     EXPECT_TRUE(table.IsValid());
     EXPECT_EQ(table.NumRows(), 3);
+}
+
+TEST_F(FitsTableTest, ParseGzFile) {
+    std::ifstream file(FitsTables() / "ivoa_example.fits", std::ios::binary);
+    std::string contents((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    auto path = WriteGzFile("table.fits.gz", contents);
+
+    Table header(path, true);
+    EXPECT_TRUE(header.IsValid());
+    EXPECT_EQ(header.AvailableRows(), 3);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    EXPECT_EQ(table.Type(), CARTA::FITSTable);
+    auto names = DataColumn<std::string>::TryCast(table["Name"]);
+    ASSERT_NE(names, nullptr);
+    EXPECT_EQ(names->entries, std::vector<std::string>({"N 224", "N 6744", "N 598"}));
+}
+
+TEST_F(FitsTableTest, UnreadableFilesGiveMessage) {
+    auto text_path = TestRoot() / "data" / "generated" / "text.fits";
+    std::ofstream(text_path) << "not a table";
+
+    for (auto& path : {WriteGzFile("text.fits.gz", "not a table"), text_path}) {
+        Table table(path);
+        EXPECT_FALSE(table.IsValid());
+        EXPECT_FALSE(table.ParseError().empty()) << path;
+    }
 }
 
 TEST_F(FitsTableTest, CorrectFieldCount) {
