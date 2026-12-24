@@ -1898,7 +1898,14 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
         }
 
         casacore::ImageInterface<float>* image = _loader->GetImage().get();
-        const string unit = image->units().getName();
+        string unit = image->units().getName();
+        // Same units as from PolarizationCalculator
+        const int stokes = stokes_region ? stokes_region->stokes_source.stokes : CurrentStokes();
+        if (stokes == CARTA::PolarizationType::PFtotal || stokes == CARTA::PolarizationType::PFlinear) {
+            unit = "%";
+        } else if (stokes == CARTA::PolarizationType::Pangle) {
+            unit = "deg";
+        }
 
         std::vector<CARTA::GaussianComponent> initial_values(
             fitting_request.initial_values().begin(), fitting_request.initial_values().end());

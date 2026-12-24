@@ -351,6 +351,52 @@ TEST_F(ImageFittingTest, FluxUsesBeamOfCurrentPlane) {
     check_flux(1, num_stokes);
 }
 
+TEST_F(ImageFittingTest, NoFluxForPolarizationNotInJy) {
+    // Constant Stokes I and Q, and a source in U and V, in Jy/beam
+    const int size(48);
+    casacore::Array<float> pixels(casacore::IPosition(4, size, size, 4, 1));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size % size) - 24);
+        const int stokes = i / size / size;
+        const double source = exp(-4 * log(2) * (dx * dx + dy * dy) / 64);
+        const double values[] = {10, 5, 2 * source, source};
+        pixel = values[stokes] + 1e-3 * sin(double(i) * i); // the solver needs some noise
+        ++i;
+    }
+    auto image =
+        std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), casacore::CoordinateUtil::defaultCoords4D());
+    casacore::ImageInfo info;
+    info.setRestoringBeam(
+        casacore::GaussianBeam(casacore::Quantity(240, "arcsec"), casacore::Quantity(240, "arcsec"), casacore::Quantity(0, "deg")));
+    image->setImageInfo(info);
+    image->setUnits("Jy/beam");
+    image->put(pixels);
+    Frame frame(0, FileLoader::GetLoader(image, "polarization-test"), "0");
+
+    CARTA::FittingRequest request;
+    *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(24, 24), 1, Message::DoublePoint(8, 7), 0);
+    for (int i = 0; i < 7; ++i) {
+        request.add_fixed_params(false);
+    }
+
+    using Polarization = CARTA::PolarizationType;
+    const std::vector<std::tuple<int, double, int>> cases{{Polarization::Ptotal, 5, 1}, {Polarization::Plinear, 5, 1},
+        {Polarization::PFtotal, 50, 0}, {Polarization::PFlinear, 50, 0}, {Polarization::Pangle, 0, 0}};
+    for (auto [stokes, background, num_fluxes] : cases) {
+        SCOPED_TRACE(stokes);
+        std::string message;
+        frame.SetImageChannels(0, stokes, message);
+        ASSERT_EQ(message, "");
+
+        request.set_offset(background);
+        CARTA::FittingResponse response;
+        GeneratedImage model_image, residual_image;
+        ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+        EXPECT_EQ(response.integrated_flux_values_size(), num_fluxes);
+    }
+}
+
 TEST_F(ImageFittingTest, IntegratedFluxFollowsUnitAndBeam) {
     auto path = FitsImages() / "128_128_gaussian_model_one_component.fits";
     SetInitialValues({1, 64, 64, 20, 20, 10, 135});
