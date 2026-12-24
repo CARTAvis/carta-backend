@@ -70,8 +70,6 @@ bool ImageFitter::FitImage(size_t width, size_t height, float* image, double bea
         fitting_response.set_message("failed to set initial values");
         fitting_response.set_success(success);
 
-        gsl_vector_free(_fit_values);
-        gsl_vector_free(_fit_errors);
         return false;
     }
 
@@ -187,6 +185,11 @@ bool ImageFitter::SetInitialValues(
     }
     _fit_data.initial_values.push_back(std::isnan(background_offset) ? 0 : background_offset);
 
+    if (std::any_of(_fit_data.initial_values.begin(), _fit_data.initial_values.end(), [](double value) { return std::isnan(value); })) {
+        spdlog::debug("Found invalid value in the provided initial values.");
+        return false;
+    }
+
     _fit_data.fit_values_indexes.clear();
     size_t p;
     if (fixed_params.size() != _fit_data.initial_values.size()) {
@@ -195,11 +198,6 @@ bool ImageFitter::SetInitialValues(
         _fit_values = gsl_vector_alloc(p);
         _fit_errors = gsl_vector_alloc(p);
         for (size_t i = 0; i < p - 1; i++) {
-            if (isnan(_fit_data.initial_values[i])) {
-                spdlog::debug("Found invalid value in the provided initial values.");
-                return false;
-            }
-
             _fit_data.fit_values_indexes.push_back(i);
             gsl_vector_set(_fit_values, i, _fit_data.initial_values[i]);
         }
@@ -210,11 +208,6 @@ bool ImageFitter::SetInitialValues(
         _fit_errors = gsl_vector_alloc(p);
         size_t iter = 0;
         for (size_t i = 0; i < fixed_params.size(); i++) {
-            if (isnan(_fit_data.initial_values[i])) {
-                spdlog::debug("Found invalid value in the provided initial values.");
-                return false;
-            }
-
             if (!fixed_params[i]) {
                 _fit_data.fit_values_indexes.push_back(iter);
                 gsl_vector_set(_fit_values, iter, _fit_data.initial_values[i]);
