@@ -17,6 +17,7 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/PagedImage.h>
+#include <fitsio.h>
 #include <hdf5.h>
 
 #include "CommonTestUtilities.h"
@@ -659,6 +660,53 @@ TEST_F(RegionTest, SaveRegionOfUnmaskedImageAsCasaKeepsRegionMask) {
         EXPECT_EQ(saved_image.getMask().tovector(), region_mask.tovector());
     }
     frame.reset();
+    fs::remove_all(folder);
+}
+
+TEST_F(RegionTest, SaveRegionOfImageWithStokesAsThirdAxis) {
+    auto folder = TestRoot() / "data" / "generated" / "save_region_stokes_third";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+
+    // RA, DEC, STOKES, VELO
+    fs::copy_file(FitsImages() / "10x10x1x10.fits", folder / "stokes_velo.fits");
+    // STOKES as the last of three axes
+    fs::copy_file(FitsImages() / "10x10x2_nans.fits", folder / "stokes.fits");
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_open_file(&fptr, (folder / "stokes.fits").c_str(), READWRITE, &status);
+    std::vector<std::string> ctypes = {"RA---SIN", "DEC--SIN", "STOKES"};
+    for (int i = 0; i < 3; ++i) {
+        fits_update_key(fptr, TSTRING, fmt::format("CTYPE{}", i + 1).c_str(), ctypes[i].data(), nullptr, &status);
+    }
+    double one(1.0);
+    fits_update_key(fptr, TDOUBLE, "CRVAL3", &one, nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    const std::vector<std::pair<std::string, casacore::IPosition>> images = {
+        {"stokes_velo.fits", casacore::IPosition(4, 5, 3, 1, 10)}, {"stokes.fits", casacore::IPosition(3, 5, 3, 2)}};
+    for (auto& [name, expected_shape] : images) {
+        std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(folder / name), "0"));
+        ASSERT_TRUE(frame->IsValid()) << name;
+        ASSERT_EQ(frame->StokesAxis(), 2) << name;
+        carta::RegionHandler region_handler;
+        int file_id(0), region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::RECTANGLE, {5, 5, 4, 3}, 0, frame->CoordinateSystem()));
+
+        CARTA::SaveFile save_file;
+        save_file.set_output_file_directory(folder.string());
+        save_file.set_output_file_name("saved_" + name);
+        save_file.set_output_file_type(CARTA::FileType::FITS);
+        save_file.set_rest_freq(NAN);
+        save_file.set_keep_degenerate(true);
+        CARTA::SaveFileAck ack;
+        frame->SaveFile("/", save_file, ack, region_handler.GetRegion(region_id));
+        ASSERT_TRUE(ack.success()) << name << ": " << ack.message();
+
+        Frame saved(0, carta::FileLoader::GetLoader(folder / ("saved_" + name)), "0");
+        EXPECT_EQ(saved.ImageShape(), expected_shape) << name;
+    }
     fs::remove_all(folder);
 }
 
