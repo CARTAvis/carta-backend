@@ -1059,7 +1059,7 @@ void Session::OnSetSpatialRequirements(const CARTA::SetSpatialRequirements& mess
         if (region_id == CURSOR_REGION_ID) {
             _frames.at(file_id)->SetSpatialRequirements(profiles);
             SendSpatialProfileData(file_id, region_id);
-        } else if (_region_handler->SetSpatialRequirements(region_id, file_id, _frames.at(file_id), profiles)) {
+        } else if (_region_handler && _region_handler->SetSpatialRequirements(region_id, file_id, _frames.at(file_id), profiles)) {
             SendSpatialProfileData(file_id, region_id);
         } else {
             string error = fmt::format("Spatial requirements failed for region {}: invalid region id or type", region_id);
@@ -1434,8 +1434,12 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         std::vector<GeneratedImage> collapse_results;
         CARTA::MomentResponse moment_response;
         if (region_id > 0) {
-            _region_handler->CalculateMoments(
-                file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
+            if (_region_handler) {
+                _region_handler->CalculateMoments(
+                    file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
+            } else {
+                moment_response.set_message(fmt::format("Region {} has not been set", region_id));
+            }
         } else {
             StokesRegion stokes_region;
             int z_min(moment_request.spectral_range().min());
@@ -1483,17 +1487,25 @@ void Session::OnSaveFile(const CARTA::SaveFile& save_file, uint32_t request_id) 
             SendLogEvent(error, {"Saving a file"}, CARTA::ErrorSeverity::ERROR);
             save_file_ack.set_success(false);
             save_file_ack.set_message(error);
-        } else if (region_id) {
-            std::shared_ptr<Region> _region = _region_handler->GetRegion(region_id);
-            if (_region) {
-                active_frame->SaveFile(_top_level_folder, save_file, save_file_ack, _region);
-            } else {
-                save_file_ack.set_success(false);
-                save_file_ack.set_message("No region with id {} found.", region_id);
-            }
         } else {
-            // Save full image
-            _frames.at(file_id)->SaveFile(_top_level_folder, save_file, save_file_ack, nullptr);
+            try {
+                if (region_id) {
+                    std::shared_ptr<Region> _region = _region_handler ? _region_handler->GetRegion(region_id) : nullptr;
+                    if (_region) {
+                        active_frame->SaveFile(_top_level_folder, save_file, save_file_ack, _region);
+                    } else {
+                        save_file_ack.set_success(false);
+                        save_file_ack.set_message(fmt::format("No region with id {} found.", region_id));
+                    }
+                } else {
+                    // Save full image
+                    _frames.at(file_id)->SaveFile(_top_level_folder, save_file, save_file_ack, nullptr);
+                }
+            } catch (const fs::filesystem_error& error) {
+                // The text of what() has the full path in it
+                save_file_ack.set_success(false);
+                save_file_ack.set_message(fmt::format("Cannot save image: {}.", error.code().message()));
+            }
         }
 
         // Send response message

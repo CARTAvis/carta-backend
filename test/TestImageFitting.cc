@@ -9,6 +9,9 @@
 
 #include <gtest/gtest.h>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/TempImage.h>
+
 #include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
 #include "ImageFitting/ImageFitter.h"
@@ -83,6 +86,17 @@ public:
         }
     }
 
+    CARTA::FittingResponse FitImageWithBeam(fs::path file_path, double beam_size, std::string unit) {
+        auto loader = carta::FileLoader::GetLoader(file_path);
+        TestFrame frame(0, loader, "0");
+
+        CARTA::FittingResponse fitting_response;
+        carta::ImageFitter image_fitter;
+        EXPECT_TRUE(image_fitter.FitImage(frame.Width(), frame.Height(), frame.GetImageCacheData(), beam_size, unit, _initial_values,
+            _fixed_params, 0.0, CARTA::FittingSolverType::Cholesky, false, false, fitting_response, [](float) {}));
+        return fitting_response;
+    }
+
     void FitImageWithFov(fs::path file_path, int region_id, std::string failed_message = "") {
         auto loader = carta::FileLoader::GetLoader(file_path);
         std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
@@ -108,6 +122,32 @@ public:
 
         // TODO: test generated model/residual images
         CompareResults(fitting_response, success, failed_message);
+    }
+
+    // Expects components in ascending order of the center x
+    void FitWithGeneratedInitialValues(const std::vector<CARTA::GaussianComponent>& expected, float first_pixel) {
+        std::vector<float> image = Gaussian(expected);
+        image[0] = first_pixel;
+
+        double nan = std::numeric_limits<double>::quiet_NaN();
+        auto nan_point = Message::DoublePoint(nan, nan);
+        std::vector<CARTA::GaussianComponent> initial_values(expected.size(), Message::GaussianComponent(nan_point, nan, nan_point, nan));
+        std::vector<bool> fixed_params(6 * expected.size(), false);
+        fixed_params.push_back(true);
+
+        CARTA::FittingResponse fitting_response;
+        carta::ImageFitter image_fitter;
+        EXPECT_TRUE(image_fitter.FitImage(128, 128, image.data(), 0.0, "", initial_values, fixed_params, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, fitting_response, [](float progress) {}));
+
+        std::vector<CARTA::GaussianComponent> results(fitting_response.result_values().begin(), fitting_response.result_values().end());
+        ASSERT_EQ(results.size(), expected.size());
+        std::sort(results.begin(), results.end(), [](const auto& a, const auto& b) { return a.center().x() < b.center().x(); });
+        for (size_t i = 0; i < expected.size(); i++) {
+            EXPECT_NEAR(results[i].center().x(), expected[i].center().x(), 0.1);
+            EXPECT_NEAR(results[i].center().y(), expected[i].center().y(), 0.1);
+            EXPECT_NEAR(results[i].amp(), expected[i].amp(), 0.1);
+        }
     }
 
 private:
@@ -219,6 +259,32 @@ TEST_F(ImageFittingTest, ThreeComponentFitting) {
     FitImage(file_path, "fit did not converge");
 }
 
+TEST_F(ImageFittingTest, FitIgnoresBlankAndInfinitePixels) {
+    auto fwhm = Message::DoublePoint(8, 8);
+    std::vector<CARTA::GaussianComponent> sources = {Message::GaussianComponent(Message::DoublePoint(45, 50), 1, fwhm, 0),
+        Message::GaussianComponent(Message::DoublePoint(62, 88), 1, fwhm, 0),
+        Message::GaussianComponent(Message::DoublePoint(85, 55), 1, fwhm, 0)};
+    const float infinity = std::numeric_limits<float>::infinity();
+    for (float pixel : {std::numeric_limits<float>::quiet_NaN(), infinity, -infinity}) {
+        SCOPED_TRACE(pixel);
+        FitWithGeneratedInitialValues(sources, pixel);
+    }
+}
+
+TEST_F(ImageFittingTest, AllParametersFixed) {
+    SetInitialValues({1, 64, 64, 20, 20, 10, 135});
+    SetFixedParams(std::vector<bool>(7, true));
+    FitImage(FitsImages() / "128_128_gaussian_model_one_component.fits", "all parameters are fixed");
+}
+
+TEST_F(ImageFittingTest, NoComponents) {
+    SetInitialValues({0});
+    for (auto fixed_params : std::vector<std::vector<bool>>{{}, {true}, {false}}) {
+        SetFixedParams(fixed_params);
+        FitImage(FitsImages() / "128_128_gaussian_model_one_component.fits", "no components to fit");
+    }
+}
+
 TEST_F(ImageFittingTest, CenterFixedFitting) {
     auto file_path = FitsImages() / "128_128_gaussian_model_one_component.fits";
     std::vector<float> gaussian_model = {1, 64, 64, 20, 20, 10, 135};
@@ -235,6 +301,141 @@ TEST_F(ImageFittingTest, BackgroundUnfixedFitting) {
     SetInitialValues(gaussian_model);
     SetFixedParams(fixed_params);
     FitImage(path);
+}
+
+TEST_F(ImageFittingTest, FluxUsesBeamOfCurrentPlane) {
+    // The same source of 1 Jy/beam in every plane, in axis order x, y, Stokes, channel
+    const int size(48), num_stokes(4), num_channels(3);
+    const double fwhm(8), pixel_arcsec(60);
+    casacore::Array<float> pixels(casacore::IPosition(4, size, size, num_stokes, num_channels));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size % size) - 24);
+        pixel = exp(-4 * log(2) * (dx * dx + dy * dy) / (fwhm * fwhm));
+        ++i;
+    }
+
+    // Every beam of a table has a different width, in pixels
+    auto beam_width = [](int channel, int stokes) { return 3.0 + channel + 0.25 * stokes; };
+
+    auto check_flux = [&](int beam_channels, int beam_stokes) {
+        casacore::ImageBeamSet beam_set(beam_channels, beam_stokes);
+        for (int channel = 0; channel < beam_channels; ++channel) {
+            for (int stokes = 0; stokes < beam_stokes; ++stokes) {
+                casacore::Quantity width(beam_width(channel, stokes) * pixel_arcsec, "arcsec");
+                beam_set.setBeam(channel, stokes, casacore::GaussianBeam(width, width, casacore::Quantity(0, "deg")));
+            }
+        }
+        // Stokes Q is not at its usual index
+        auto coords = casacore::CoordinateUtil::defaultCoords4D();
+        const casacore::Vector<int> stokes_order(
+            std::vector<int>{casacore::Stokes::V, casacore::Stokes::U, casacore::Stokes::Q, casacore::Stokes::I});
+        coords.replaceCoordinate(casacore::StokesCoordinate(stokes_order), coords.findCoordinate(casacore::Coordinate::STOKES));
+        auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), coords);
+        casacore::ImageInfo info;
+        info.setBeams(beam_set);
+        image->setImageInfo(info);
+        image->setUnits("Jy/beam");
+        image->put(pixels);
+        Frame frame(0, FileLoader::GetLoader(image, "beam-table-test"), "0");
+
+        CARTA::FittingRequest request;
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(23, 23), 1, Message::DoublePoint(7, 7), 0);
+        for (bool fixed : {false, false, false, false, false, false, true}) {
+            request.add_fixed_params(fixed);
+        }
+
+        // Plinear is sqrt(2) times brighter here, and has the beam of Stokes Q
+        const std::vector<std::tuple<int, int, double>> planes{{1, 1, 1.0}, {3, 3, 1.0}, {CARTA::PolarizationType::Plinear, 2, sqrt(2)}};
+        for (auto [stokes, table_stokes, amp] : planes) {
+            for (int channel = 0; channel < num_channels; ++channel) {
+                SCOPED_TRACE(fmt::format("{}x{} beams, channel {}, Stokes {}", beam_channels, beam_stokes, channel, stokes));
+                std::string message;
+                frame.SetImageChannels(channel, stokes, message);
+                ASSERT_EQ(message, "");
+
+                CARTA::FittingResponse response;
+                GeneratedImage model_image, residual_image;
+                ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+                ASSERT_EQ(response.integrated_flux_values_size(), 1);
+                const double width = beam_width(beam_channels > 1 ? channel : 0, beam_stokes > 1 ? table_stokes : 0);
+                EXPECT_NEAR(response.integrated_flux_values(0), amp * fwhm * fwhm / (width * width), 0.01);
+            }
+        }
+    };
+
+    check_flux(num_channels, num_stokes);
+    check_flux(num_channels, 1);
+    check_flux(1, num_stokes);
+}
+
+TEST_F(ImageFittingTest, NoFluxForPolarizationNotInJy) {
+    // Constant Stokes I and Q, and a source in U and V, in Jy/beam
+    const int size(48);
+    casacore::Array<float> pixels(casacore::IPosition(4, size, size, 4, 1));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size % size) - 24);
+        const int stokes = i / size / size;
+        const double source = exp(-4 * log(2) * (dx * dx + dy * dy) / 64);
+        const double values[] = {10, 5, 2 * source, source};
+        pixel = values[stokes] + 1e-3 * sin(double(i) * i); // the solver needs some noise
+        ++i;
+    }
+    auto image =
+        std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), casacore::CoordinateUtil::defaultCoords4D());
+    casacore::ImageInfo info;
+    info.setRestoringBeam(
+        casacore::GaussianBeam(casacore::Quantity(240, "arcsec"), casacore::Quantity(240, "arcsec"), casacore::Quantity(0, "deg")));
+    image->setImageInfo(info);
+    image->setUnits("Jy/beam");
+    image->put(pixels);
+    Frame frame(0, FileLoader::GetLoader(image, "polarization-test"), "0");
+
+    CARTA::FittingRequest request;
+    *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(24, 24), 1, Message::DoublePoint(8, 7), 0);
+    for (int i = 0; i < 7; ++i) {
+        request.add_fixed_params(false);
+    }
+
+    using Polarization = CARTA::PolarizationType;
+    const std::vector<std::tuple<int, double, int>> cases{{Polarization::Ptotal, 5, 1}, {Polarization::Plinear, 5, 1},
+        {Polarization::PFtotal, 50, 0}, {Polarization::PFlinear, 50, 0}, {Polarization::Pangle, 0, 0}};
+    for (auto [stokes, background, num_fluxes] : cases) {
+        SCOPED_TRACE(stokes);
+        std::string message;
+        frame.SetImageChannels(0, stokes, message);
+        ASSERT_EQ(message, "");
+
+        request.set_offset(background);
+        CARTA::FittingResponse response;
+        GeneratedImage model_image, residual_image;
+        ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+        EXPECT_EQ(response.integrated_flux_values_size(), num_fluxes);
+    }
+}
+
+TEST_F(ImageFittingTest, IntegratedFluxFollowsUnitAndBeam) {
+    auto path = FitsImages() / "128_128_gaussian_model_one_component.fits";
+    SetInitialValues({1, 64, 64, 20, 20, 10, 135});
+    SetFixedParams({false, false, false, false, false, false, true});
+    const double volume = M_PI * 20 * 20 * 10 / 4 / log(2);
+    const double beam_size = 5;
+    const double beam_area = M_PI * beam_size * beam_size / 4 / log(2);
+
+    auto expect_flux = [&](double beam_size, std::string unit, double flux) {
+        auto response = FitImageWithBeam(path, beam_size, unit);
+        ASSERT_EQ(response.integrated_flux_values_size(), 1);
+        ASSERT_EQ(response.integrated_flux_errors_size(), 1);
+        EXPECT_NEAR(response.integrated_flux_values(0), flux, flux * 0.01);
+        EXPECT_GT(response.integrated_flux_errors(0), 0);
+    };
+    expect_flux(0, "Jy/pixel", volume);
+    expect_flux(beam_size, "Jy/pixel", volume);
+    expect_flux(beam_size, "Jy/beam", volume / beam_area);
+
+    // the flux is unknown without the beam area, so none is sent
+    EXPECT_EQ(FitImageWithBeam(path, 0, "Jy/beam").integrated_flux_values_size(), 0);
 }
 
 TEST_F(ImageFittingTest, FittingWithFov) {

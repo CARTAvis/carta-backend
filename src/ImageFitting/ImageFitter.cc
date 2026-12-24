@@ -28,6 +28,12 @@ bool ImageFitter::FitImage(size_t width, size_t height, float* image, double bea
     std::vector<CARTA::GaussianComponent>& initial_values, const std::vector<bool>& fixed_params, double background_offset,
     CARTA::FittingSolverType solver, bool create_model_image, bool create_residual_image, CARTA::FittingResponse& fitting_response,
     GeneratorProgressCallback progress_callback, size_t offset_x, size_t offset_y) {
+    if (initial_values.empty()) {
+        fitting_response.set_message("no components to fit");
+        fitting_response.set_success(false);
+        return false;
+    }
+
     bool success = false;
     _fit_data.stop_fitting = false;
     _integrated_flux_values.clear();
@@ -70,12 +76,20 @@ bool ImageFitter::FitImage(size_t width, size_t height, float* image, double bea
         fitting_response.set_message("failed to set initial values");
         fitting_response.set_success(success);
 
-        gsl_vector_free(_fit_values);
-        gsl_vector_free(_fit_errors);
         return false;
     }
 
     success = false;
+
+    // GSL ends the program when there is nothing to fit
+    if (_fdf.p == 0) {
+        fitting_response.set_message("all parameters are fixed");
+        fitting_response.set_success(success);
+
+        gsl_vector_free(_fit_values);
+        gsl_vector_free(_fit_errors);
+        return false;
+    }
 
     // avoid SolveSystem crashes with insufficient data points
     if (_fit_data.n_notnan < _fit_values->size) {
@@ -161,7 +175,7 @@ void ImageFitter::CalculateNanNumAndStd() {
 
     _fit_data.n_notnan = _fit_data.n;
     for (size_t i = 0; i < _fit_data.n; i++) {
-        if (isnan(_fit_data.data[i])) {
+        if (!std::isfinite(_fit_data.data[i])) {
             _fit_data.n_notnan--;
         } else {
             data_notnan.push_back(_fit_data.data[i]);
@@ -187,6 +201,11 @@ bool ImageFitter::SetInitialValues(
     }
     _fit_data.initial_values.push_back(std::isnan(background_offset) ? 0 : background_offset);
 
+    if (std::any_of(_fit_data.initial_values.begin(), _fit_data.initial_values.end(), [](double value) { return std::isnan(value); })) {
+        spdlog::debug("Found invalid value in the provided initial values.");
+        return false;
+    }
+
     _fit_data.fit_values_indexes.clear();
     size_t p;
     if (fixed_params.size() != _fit_data.initial_values.size()) {
@@ -195,11 +214,6 @@ bool ImageFitter::SetInitialValues(
         _fit_values = gsl_vector_alloc(p);
         _fit_errors = gsl_vector_alloc(p);
         for (size_t i = 0; i < p - 1; i++) {
-            if (isnan(_fit_data.initial_values[i])) {
-                spdlog::debug("Found invalid value in the provided initial values.");
-                return false;
-            }
-
             _fit_data.fit_values_indexes.push_back(i);
             gsl_vector_set(_fit_values, i, _fit_data.initial_values[i]);
         }
@@ -210,11 +224,6 @@ bool ImageFitter::SetInitialValues(
         _fit_errors = gsl_vector_alloc(p);
         size_t iter = 0;
         for (size_t i = 0; i < fixed_params.size(); i++) {
-            if (isnan(_fit_data.initial_values[i])) {
-                spdlog::debug("Found invalid value in the provided initial values.");
-                return false;
-            }
-
             if (!fixed_params[i]) {
                 _fit_data.fit_values_indexes.push_back(iter);
                 gsl_vector_set(_fit_values, iter, _fit_data.initial_values[i]);
@@ -301,7 +310,9 @@ int ImageFitter::SolveSystem(CARTA::FittingSolverType solver) {
 }
 
 void ImageFitter::CalculateErrors() {
-    if (_unit == "Jy/beam" || _unit == "Jy/pixel") {
+    // the flux of an image in Jy/beam is unknown without the beam area
+    const bool has_flux = _unit == "Jy/pixel" || (_unit == "Jy/beam" && _beam_size > 0);
+    if (has_flux) {
         _integrated_flux_values.resize(_num_components);
         _integrated_flux_errors.resize(_num_components);
     }
@@ -331,8 +342,8 @@ void ImageFitter::CalculateErrors() {
             const double tmp = fwhm_x * fwhm_y / (fwhm_x * fwhm_x - fwhm_y * fwhm_y);
             pa_err = sqrt(4.0 * tmp * tmp / rho_square_3) * 180.0 / M_PI;
 
-            if (_unit == "Jy/beam") {
-                const double beam = M_PI * _beam_size * _beam_size / 4.0 / log(2.0);
+            if (has_flux) {
+                const double beam = _unit == "Jy/beam" ? M_PI * _beam_size * _beam_size / 4.0 / log(2.0) : 1.0;
                 const double flux = 2 * M_PI * fwhm_x * fwhm_y * SQ_FWHM_TO_SIGMA * amp / beam;
                 _integrated_flux_values[i] = flux;
                 _integrated_flux_errors[i] =
@@ -354,7 +365,7 @@ void ImageFitter::CalculateErrors() {
             const double tmp = fwhm_x * fwhm_y / (fwhm_x * fwhm_x - fwhm_y * fwhm_y);
             pa_err = sqrt(4.0 * tmp * tmp / rho_square) * 180.0 / M_PI;
 
-            if (_unit == "Jy/pixel") {
+            if (has_flux) {
                 const double flux = 2 * M_PI * fwhm_x * fwhm_y * SQ_FWHM_TO_SIGMA * amp;
                 _integrated_flux_values[i] = flux;
                 _integrated_flux_errors[i] = sqrt(flux * flux * 2.0 / rho_square);
@@ -386,7 +397,7 @@ void ImageFitter::CalculateImageData(const gsl_vector* residual) {
             _model_data[i] = _fit_data.data[i] - gsl_vector_get(residual, i);
         }
         if (_create_residual_data) {
-            _residual_data[i] = isnan(_fit_data.data[i]) ? _fit_data.data[i] : gsl_vector_get(residual, i);
+            _residual_data[i] = std::isfinite(_fit_data.data[i]) ? gsl_vector_get(residual, i) : _fit_data.data[i];
         }
     }
 }
@@ -496,7 +507,7 @@ int ImageFitter::FuncF(const gsl_vector* fit_values, void* fit_data, gsl_vector*
 #pragma omp parallel for
         for (size_t i = 0; i < d->n; i++) {
             float data_i = d->data[i] - background_offset;
-            if (!isnan(data_i)) {
+            if (std::isfinite(d->data[i])) {
                 double dx = i % d->width - center_x;
                 double dy = i / d->width - center_y;
                 float data = amp * exp(-(a * dx * dx + dbl_b * dx * dy + c * dy * dy));

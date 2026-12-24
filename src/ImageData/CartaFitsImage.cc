@@ -71,8 +71,8 @@ CartaFitsImage::CartaFitsImage(const CartaFitsImage& other)
 CartaFitsImage::~CartaFitsImage() {
     if (!_is_copy) {
         CloseFile();
-        delete _pixel_mask;
     }
+    delete _pixel_mask;
 }
 
 // Image interface

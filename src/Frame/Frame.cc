@@ -1864,8 +1864,19 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
         if (GetBeams(beams)) {
             CARTA::Beam currentBeam = beams[0];
             if (beams.size() > 1) {
+                int beam_stokes = CurrentStokes();
+                auto coord_sys = CoordinateSystem();
+                if (Stokes::IsComputed(beam_stokes) && coord_sys->hasPolarizationCoordinate()) {
+                    // Same component as the beams of the image from PolarizationCalculator
+                    bool fractional = beam_stokes == CARTA::PolarizationType::PFtotal || beam_stokes == CARTA::PolarizationType::PFlinear;
+                    coord_sys->stokesCoordinate().toPixel(beam_stokes, fractional ? casacore::Stokes::I : casacore::Stokes::Q);
+                }
+                // A beam table with a single channel or Stokes applies to all of them
+                int beam_z = std::min(CurrentZ(), int(beams.back().channel()));
+                beam_stokes = std::min(beam_stokes, int(beams.back().stokes()));
+
                 for (auto beam : beams) {
-                    if (beam.channel() == CurrentZ() && beam.stokes() == CurrentStokes()) {
+                    if (beam.channel() == beam_z && beam.stokes() == beam_stokes) {
                         currentBeam = beam;
                         break;
                     }
@@ -1887,7 +1898,14 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
         }
 
         casacore::ImageInterface<float>* image = _loader->GetImage().get();
-        const string unit = image->units().getName();
+        string unit = image->units().getName();
+        // Same units as from PolarizationCalculator
+        const int stokes = stokes_region ? stokes_region->stokes_source.stokes : CurrentStokes();
+        if (stokes == CARTA::PolarizationType::PFtotal || stokes == CARTA::PolarizationType::PFlinear) {
+            unit = "%";
+        } else if (stokes == CARTA::PolarizationType::Pangle) {
+            unit = "deg";
+        }
 
         std::vector<CARTA::GaussianComponent> initial_values(
             fitting_request.initial_values().begin(), fitting_request.initial_values().end());
@@ -1964,6 +1982,18 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     int file_id(save_file_msg.file_id());
     save_file_ack.set_file_id(file_id);
     std::string message;
+    auto without_root_folder = [&root_folder](std::string text) {
+        // A top-level folder of / hides nothing, and would match every separator
+        if (root_folder.size() > 1) {
+            auto found = text.find(root_folder);
+            while (found != std::string::npos) {
+                text.erase(found, root_folder.size());
+                // Go on after this path, which can have a folder of the same name in it
+                found = text.find(root_folder, text.find_first_of(" \t\n'\"),:", found));
+            }
+        }
+        return text;
+    };
 
     if (output_filename.empty()) {
         message = "Cannot save image with no filename.";
@@ -2012,10 +2042,12 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
     }
 
     double rest_freq(save_file_msg.rest_freq());
-    bool change_rest_freq = !std::isnan(rest_freq);
+    // The frontend leaves the rest frequency out when it knows none, which reads as 0
+    bool change_rest_freq = std::isfinite(rest_freq) && rest_freq > 0;
 
-    // Try to save file from loader (for entire LEL image in CASA format only)
-    if (!region && !change_rest_freq) {
+    // Try to save an entire LEL image as its expression (CASA format only) if the rest frequency is unchanged (NaN).
+    // If it was left out (0) we save the pixels instead, because a saved expression can't be opened from another folder.
+    if (!region && std::isnan(rest_freq)) {
         std::lock_guard<std::mutex> image_lock(_image_mutex);
         if (_loader->SaveFile(output_file_type, output_filename.string(), message)) {
             save_file_ack.set_success(true);
@@ -2055,6 +2087,10 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
             cloned_image.reset(sub_image.cloneII());
             image = cloned_image.get();
             _loader->CloseImageIfUpdated();
+        } else if (change_rest_freq) {
+            // A clone of a PagedImage shares its table, so changing the coordinates of either one changes the file
+            cloned_image.reset(image->imageType() == "PagedImage" ? new casacore::SubImage<float>(*image) : image->cloneII());
+            image = cloned_image.get();
         }
     } else if (image_shape.size() > 2 && image_shape.size() < 5) {
         try {
@@ -2076,9 +2112,8 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
             }
             image = cloned_image.get();
         } catch (const casacore::AipsError& error) {
-            message = error.getMesg();
             save_file_ack.set_success(false);
-            save_file_ack.set_message(message);
+            save_file_ack.set_message(without_root_folder(error.getMesg()));
             return;
         }
     } else {
@@ -2115,21 +2150,10 @@ void Frame::SaveFile(const std::string& root_folder, const CARTA::SaveFile& save
         }
     } catch (const casacore::AipsError& error) {
         message += error.getMesg();
-        save_file_ack.set_success(false);
-        save_file_ack.set_message(message);
-        return;
-    }
-
-    // Remove the root folder from the ack message
-    if (!root_folder.empty()) {
-        std::size_t found = message.find(root_folder);
-        if (found != std::string::npos) {
-            message.replace(found, root_folder.size(), "");
-        }
     }
 
     save_file_ack.set_success(success);
-    save_file_ack.set_message(message);
+    save_file_ack.set_message(without_root_folder(message));
 }
 
 // Export FileLoader::ImageRef image to CASA file
@@ -2163,8 +2187,8 @@ bool Frame::ExportCASAImage(casacore::ImageInterface<casacore::Float>& image, fs
         out_image->setUnits(image.units());
         out_image->putSlice(temp_array, start);
 
-        // Create the mask for region
-        if (image.hasPixelMask()) {
+        // Create the mask, which can come from the region alone
+        if (image.isMasked()) {
             casacore::Array<casacore::Bool> image_mask;
             image.getMaskSlice(image_mask, slice);
             out_image->makeMask("mask0", true, true);
@@ -2233,6 +2257,8 @@ void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& 
     // Clamp channels range
     if (save_file_msg.channels().size() > 0) {
         channels_start = std::min(std::max(save_file_msg.channels(0), 0), channels_max - 1);
+    }
+    if (save_file_msg.channels().size() > 1) {
         channels_end = std::min(std::max(save_file_msg.channels(1), channels_start), channels_max - 1);
     }
 
@@ -2245,7 +2271,11 @@ void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& 
     // Clamp stokes range
     if (save_file_msg.stokes().size() > 0) {
         stokes_start = std::min(std::max(save_file_msg.stokes(0), 0), stokes_max - 1);
+    }
+    if (save_file_msg.stokes().size() > 1) {
         stokes_end = std::min(std::max(save_file_msg.stokes(1), stokes_start), stokes_max - 1);
+    }
+    if (save_file_msg.stokes().size() > 2) {
         stokes_stride = std::round(std::min(std::max(save_file_msg.stokes(2), 1), stokes_max - stokes_start));
     }
 
@@ -2331,23 +2361,11 @@ casacore::Slicer Frame::GetExportRegionSlicer(const CARTA::SaveFile& save_file_m
                 start = casacore::IPosition(3, 0, 0, channels[0]);
                 end = casacore::IPosition(3, region_shape[0] - 1, region_shape[1] - 1, channels[1]);
                 stride = casacore::IPosition(3, 1, 1, channels[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(1, 2),
-                        casacore::LCBox(
-                            casacore::IPosition(1, 0), casacore::IPosition(1, image_shape[2]), casacore::IPosition(1, image_shape[2])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             } else {
                 // Stokes present
                 start = casacore::IPosition(3, 0, 0, stokes[0]);
                 end = casacore::IPosition(3, region_shape[0] - 1, region_shape[1] - 1, stokes[1]);
                 stride = casacore::IPosition(3, 1, 1, stokes[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(1, 2),
-                        casacore::LCBox(
-                            casacore::IPosition(1, 0), casacore::IPosition(1, image_shape[3]), casacore::IPosition(1, image_shape[3])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             }
             break;
         // 4 dimensional cube image
@@ -2357,27 +2375,24 @@ casacore::Slicer Frame::GetExportRegionSlicer(const CARTA::SaveFile& save_file_m
                 start = casacore::IPosition(4, 0, 0, channels[0], stokes[0]);
                 end = casacore::IPosition(4, region_shape[0] - 1, region_shape[1] - 1, channels[1], stokes[1]);
                 stride = casacore::IPosition(4, 1, 1, channels[2], stokes[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(2, 2, 3),
-                        casacore::LCBox(casacore::IPosition(2, 0, 0), casacore::IPosition(2, image_shape[2], image_shape[3]),
-                            casacore::IPosition(2, image_shape[2], image_shape[3])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             } else {
                 // Channels present after stokes
                 start = casacore::IPosition(4, 0, 0, stokes[0], channels[0]);
                 end = casacore::IPosition(4, region_shape[0] - 1, region_shape[1] - 1, stokes[1], channels[1]);
                 stride = casacore::IPosition(4, 1, 1, stokes[2], channels[2]);
-                if (region_shape.size() < image_shape.size()) {
-                    auto region_ext = casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), casacore::IPosition(2, 2, 3),
-                        casacore::LCBox(casacore::IPosition(2, 0, 0), casacore::IPosition(2, image_shape[3], image_shape[2]),
-                            casacore::IPosition(2, image_shape[3], image_shape[2])));
-                    latt_region_holder = LattRegionHolder(region_ext);
-                }
             }
             break;
         default:
             break;
+    }
+
+    if (region_shape.size() < image_shape.size()) {
+        // Extend the 2D region over the other axes, in image order
+        auto num_axes = image_shape.size() - 2;
+        auto lengths = image_shape.getLast(num_axes);
+        casacore::LCBox box(casacore::IPosition(num_axes, 0), lengths, lengths);
+        auto axes = casacore::IPosition::makeAxisPath(image_shape.size()).getLast(num_axes);
+        latt_region_holder = LattRegionHolder(casacore::LCExtension(*latt_region_holder.asLCRegionPtr(), axes, box));
     }
     return casacore::Slicer(start, end, stride, casacore::Slicer::endIsLast);
 }

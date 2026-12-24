@@ -4,6 +4,10 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/coordinates/Coordinates/LinearCoordinate.h>
+#include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
+#include <casacore/images/Images/PagedImage.h>
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
@@ -211,7 +215,26 @@ static std::string Card(std::string keyword, const std::string& value) {
 
 class TestSession : public Session {
 public:
-    TestSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+    TestSession(std::shared_ptr<Frame> frame = nullptr) : Session(nullptr, nullptr, 0, "", nullptr) {
+        if (frame) {
+            _frames[0] = frame;
+        }
+    }
+
+    template <class T>
+    T TakeMessage() {
+        std::pair<std::vector<char>, bool> message;
+        EXPECT_EQ(_out_msgs.size(), 1);
+        EXPECT_TRUE(_out_msgs.try_pop(message));
+        return Message::DecodeMessage<T>(std::string_view(message.first.data(), message.first.size()));
+    }
+
+    CARTA::SaveFileAck SaveFile(const CARTA::SaveFile& save_file) {
+        OnSaveFile(save_file, 0);
+        return TakeMessage<CARTA::SaveFileAck>();
+    }
+
+    using Session::_region_handler;
 
     void TestFileInfo(const std::string& request_filename, const CARTA::FileType& request_file_type, const std::string& request_hdu = "") {
         auto request = FileInfoLoaderTest::FileInfoRequest(MixedImages(), request_filename, request_hdu);
@@ -424,6 +447,148 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     EXPECT_TRUE(save("x.fits"));
     EXPECT_TRUE(fs::exists(tmp / "x.fits"));
     fs::remove_all(tmp);
+}
+
+class SaveRequestTest : public ::testing::Test {
+public:
+    fs::path folder = fs::canonical(fs::temp_directory_path()) / "carta-save-request-test";
+
+    void SetUp() override {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        casacore::PagedImage<float> image(
+            casacore::IPosition(3, 4, 4, 5), casacore::CoordinateUtil::defaultCoords3D(), (folder / "cube.image").string());
+        image.set(1);
+    }
+
+    void TearDown() override {
+        fs::remove_all(folder);
+    }
+
+    CARTA::SaveFileAck Save(CARTA::SaveFile save_file) {
+        save_file.set_output_file_name("copy.fits");
+        save_file.set_output_file_type(CARTA::FileType::FITS);
+        save_file.set_keep_degenerate(true);
+        CARTA::SaveFileAck ack;
+        Frame frame(0, FileLoader::GetLoader((folder / "cube.image").string()), "");
+        frame.SaveFile(folder.string(), save_file, ack, nullptr);
+        return ack;
+    }
+};
+
+TEST_F(SaveRequestTest, RangeWithoutEndGoesToTheLastChannel) {
+    CARTA::SaveFile save_file;
+    save_file.add_channels(3);
+    auto ack = Save(save_file);
+    ASSERT_TRUE(ack.success()) << ack.message();
+
+    auto loader = FileLoader::GetLoader((folder / "copy.fits").string());
+    loader->OpenFile("0");
+    EXPECT_EQ(loader->GetImage()->shape(), casacore::IPosition(3, 4, 4, 2));
+}
+
+TEST_F(SaveRequestTest, UnknownRegionIsRefused) {
+    TestSession session(std::make_shared<Frame>(0, FileLoader::GetLoader((folder / "cube.image").string()), ""));
+    CARTA::SaveFile save_file;
+    save_file.set_region_id(7);
+    EXPECT_EQ(session.SaveFile(save_file).message(), "No region with id 7 found.") << "before the first region";
+
+    session._region_handler = std::make_unique<carta::RegionHandler>();
+    EXPECT_EQ(session.SaveFile(save_file).message(), "No region with id 7 found.");
+}
+
+TEST_F(SaveRequestTest, RegionRequestsBeforeFirstRegionAreRefused) {
+    TestSession session(std::make_shared<Frame>(0, FileLoader::GetLoader((folder / "cube.image").string()), ""));
+    CARTA::MomentRequest moment_request;
+    moment_request.set_region_id(1);
+    session.OnMomentRequest(moment_request, 0);
+    auto response = session.TakeMessage<CARTA::MomentResponse>();
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "Region 1 has not been set");
+
+    CARTA::SetSpatialRequirements spatial_requirements;
+    spatial_requirements.set_region_id(1);
+    session.OnSetSpatialRequirements(spatial_requirements);
+    EXPECT_EQ(session.TakeMessage<CARTA::ErrorData>().message(), "Spatial requirements failed for region 1: invalid region id or type");
+}
+
+TEST_F(SaveRequestTest, ErrorDoesNotShowTheTopLevelFolder) {
+    std::ofstream(folder / "file.txt") << "not a folder";
+    CARTA::SaveFile save_file;
+    save_file.set_output_file_directory("file.txt");
+    auto ack = Save(save_file);
+    EXPECT_FALSE(ack.success());
+    EXPECT_NE(ack.message().find("/file.txt"), std::string::npos) << ack.message();
+    EXPECT_EQ(ack.message().find(folder.string()), std::string::npos) << ack.message();
+
+    // A folder of the same name inside it is still shown
+    auto same_name = folder / folder.relative_path();
+    fs::create_directories(same_name);
+    std::ofstream(same_name / "file.txt") << "not a folder";
+    save_file.set_output_file_directory((folder.relative_path() / "file.txt").string());
+    ack = Save(save_file);
+    EXPECT_NE(ack.message().find(" " + (folder / "file.txt").string()), std::string::npos) << ack.message();
+}
+
+class SaveRestFrequencyTest : public ::testing::Test {
+public:
+    static constexpr double REST_FREQ = 1.42e9;
+    fs::path folder = TestRoot() / "data" / "generated" / "rest_frequency";
+
+    void SetUp() override {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+
+        casacore::LinearCoordinate offset(1);
+        offset.setWorldAxisNames(casacore::Vector<casacore::String>(1, "Offset"));
+        casacore::CoordinateSystem csys;
+        csys.addCoordinate(offset);
+        csys.addCoordinate(casacore::SpectralCoordinate(casacore::MFrequency::LSRK, 1.42e9, 1e5, 0, REST_FREQ));
+        casacore::PagedImage<float> image(casacore::IPosition(2, 10, 10), csys, (folder / "pv.image").string());
+        image.set(1);
+    }
+
+    void TearDown() override {
+        fs::remove_all(folder);
+    }
+
+    void Save(const std::string& source, const std::string& copy, CARTA::FileType type, CARTA::SaveFile save_file = {}) {
+        save_file.set_output_file_name(copy);
+        save_file.set_output_file_type(type);
+        CARTA::SaveFileAck ack;
+        Frame frame(0, FileLoader::GetLoader((folder / source).string()), "");
+        frame.SaveFile(folder.string(), save_file, ack, nullptr);
+        ASSERT_TRUE(ack.success()) << ack.message();
+    }
+
+    double RestFrequency(const std::string& name) {
+        auto loader = FileLoader::GetLoader((folder / name).string());
+        loader->OpenFile("0");
+        return loader->GetImage()->coordinates().spectralCoordinate().restFrequency();
+    }
+};
+
+TEST_F(SaveRestFrequencyTest, NewRestFrequencyIsOnlyInTheCopy) {
+    CARTA::SaveFile save_file;
+    save_file.set_rest_freq(1.3e9);
+    Save("pv.image", "copy.fits", CARTA::FileType::FITS, save_file);
+    EXPECT_DOUBLE_EQ(RestFrequency("copy.fits"), 1.3e9);
+    EXPECT_DOUBLE_EQ(RestFrequency("pv.image"), REST_FREQ);
+}
+
+TEST_F(SaveRestFrequencyTest, LeftOutRestFrequencyIsNotChanged) {
+    Save("pv.image", "copy.fits", CARTA::FileType::FITS);
+    EXPECT_DOUBLE_EQ(RestFrequency("copy.fits"), REST_FREQ);
+}
+
+TEST_F(SaveRestFrequencyTest, ExpressionImageSavedInAnotherFolderCanBeOpened) {
+    std::string message;
+    auto expression = FileLoader::GetLoader("'pv.image' * 2", folder.string());
+    ASSERT_TRUE(expression->SaveFile(CARTA::FileType::CASA, (folder / "expression.image").string(), message)) << message;
+    fs::create_directory(folder / "other");
+
+    Save("expression.image", "other/copy.image", CARTA::FileType::CASA);
+    EXPECT_DOUBLE_EQ(RestFrequency("other/copy.image"), REST_FREQ);
 }
 
 TEST_F(SessionFileInfoTest, FitsFile) {
