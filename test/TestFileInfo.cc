@@ -251,6 +251,7 @@ public:
 
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
+    FRIEND_TEST(FileExtInfoLoaderTest, GzFitsUnsupportedProjection);
 };
 
 TEST_F(FileInfoLoaderTest, CasaFile) {
@@ -326,6 +327,48 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
         "[2, 2] (RA, DEC)");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsUnsupportedProjection) {
+    auto computed_entries = [](const std::string& projection) {
+        auto folder = TestRoot() / "data" / "generated";
+        std::string filename = "projection_test.fits.gz";
+        std::vector<std::string> cards = {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"),
+            Card("NAXIS2", "2"), Card("NAXIS3", "4"), Card("CTYPE1", "'RA---" + projection + "'"), Card("CRVAL1", "150.0"),
+            Card("CDELT1", "-0.001"), Card("CRPIX1", "1.0"), Card("CTYPE2", "'DEC--" + projection + "'"), Card("CRVAL2", "60.0"),
+            Card("CDELT2", "0.001"), Card("CRPIX2", "1.0"), Card("CTYPE3", "'FREQ'"), Card("CRVAL3", "1.0E9"), Card("CDELT3", "1.0E8"),
+            Card("CRPIX3", "1.0"), Card("CUNIT3", "'Hz'"), Card("SPECSYS", "'LSRK'"), Card("RADESYS", "'ICRS'")};
+        WriteGzFits(folder / filename, {{cards, std::string(64, '\0')}});
+
+        TestSession t_session;
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        CARTA::FileInfo file_info;
+        string message;
+        EXPECT_TRUE(t_session.FillExtendedFileInfo(extended_info_map, file_info, folder, filename, "", false, message)) << message;
+
+        std::map<std::string, std::string> entries;
+        for (const auto& [hdu, info] : extended_info_map) {
+            for (const auto& entry : info.computed_entries()) {
+                entries[entry.name()] = entry.value();
+            }
+        }
+        return entries;
+    };
+
+    // Only the sky ranges are missing for a projection that casacore does not support
+    auto expected = computed_entries("SIN");
+    EXPECT_EQ(expected.count("Frequency range"), 1);
+    EXPECT_EQ(expected.erase("RA range"), 1);
+    EXPECT_EQ(expected.erase("DEC range"), 1);
+    expected["Projection"] = "TAN-SIP";
+    EXPECT_EQ(computed_entries("TAN-SIP"), expected);
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsAxisNamesEndInDashes) {
+    TestSession t_session;
+    t_session.TestGzFitsShape({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                  Card("CTYPE1", "'RA---'"), Card("CTYPE2", "'DEC--'")},
+        "[2, 2] (RA, DEC)");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     auto path = TestRoot() / "data" / "generated" / "beam_column_test.fits.gz";
     std::vector<std::string> image = {
@@ -363,6 +406,32 @@ TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     ASSERT_EQ(beam_set.size(), 1);
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMajor("arcsec"), 3.0);
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMinor("arcsec"), 2.0);
+}
+
+TEST_F(FileExtInfoLoaderTest, AxisUnitWithSlash) {
+    auto path = TestRoot() / "data" / "generated" / "axis_unit_test.fits.gz";
+    auto pixel_increment = [&](const std::string& unit1, const std::string& unit2) {
+        WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                Card("CTYPE1", "'VRAD'"), Card("CDELT1", "500.0"), Card("CUNIT1", "'" + unit1 + "'"),
+                                Card("CTYPE2", "'VRAD'"), Card("CDELT2", "500.0"), Card("CUNIT2", "'" + unit2 + "'")},
+                              std::string(16, '\0')}});
+        FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path.string()));
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        std::string message;
+        EXPECT_TRUE(ext_info_loader.FillFitsFileInfoMap(extended_info_map, path.string(), message)) << message;
+        for (const auto& [hdu, extended_info] : extended_info_map) {
+            for (const auto& entry : extended_info.computed_entries()) {
+                if (entry.name() == "Pixel increment") {
+                    return entry.value();
+                }
+            }
+        }
+        return std::string();
+    };
+
+    EXPECT_EQ(pixel_increment("m/s", "km/s"), "500 m/s, 500 km/s");
+    // casacore doesn't know this unit, but the image still has to open
+    EXPECT_EQ(pixel_increment("m/bogus", "km/bogus"), "500 m, 500 km");
 }
 
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {
@@ -423,6 +492,60 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     EXPECT_FALSE(fs::exists(tmp / "x.fits"));
     EXPECT_TRUE(save("x.fits"));
     EXPECT_TRUE(fs::exists(tmp / "x.fits"));
+    fs::remove_all(tmp);
+}
+
+TEST_F(FileExtInfoLoaderTest, SavedOpticalVelocityAxisStaysOptical) {
+    auto tmp = fs::canonical(fs::temp_directory_path()) / "carta-vopt-save-test";
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[] = {4, 4, 100};
+    fits_create_file(&fptr, (tmp / "vopt.fits").c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+    const char* ctypes[] = {"RA---SIN", "DEC--SIN", "VOPT"};
+    const double cdelts[] = {-0.001, 0.001, 1e4};
+    for (int i = 0; i < 3; ++i) {
+        auto axis = std::to_string(i + 1);
+        fits_write_key_str(fptr, ("CTYPE" + axis).c_str(), ctypes[i], nullptr, &status);
+        fits_write_key_dbl(fptr, ("CDELT" + axis).c_str(), cdelts[i], 15, nullptr, &status);
+        fits_write_key_dbl(fptr, ("CRPIX" + axis).c_str(), 1.0, 15, nullptr, &status);
+    }
+    fits_write_key_str(fptr, "CUNIT3", "m/s", nullptr, &status);
+    fits_write_key_dbl(fptr, "RESTFRQ", 1.420405751786e9, 15, nullptr, &status);
+    fits_write_key_str(fptr, "SPECSYS", "LSRK", nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Frame frame(0, FileLoader::GetLoader((tmp / "vopt.fits").string()), "0");
+    for (int first_channel : {0, 50}) {
+        CARTA::SaveFile save_file;
+        save_file.set_output_file_directory(tmp.string());
+        save_file.set_output_file_name("saved.fits");
+        save_file.set_output_file_type(CARTA::FileType::FITS);
+        save_file.set_overwrite(true);
+        save_file.set_rest_freq(NAN);
+        save_file.add_channels(first_channel);
+        save_file.add_channels(99);
+        save_file.add_channels(1);
+        CARTA::SaveFileAck ack;
+        frame.SaveFile("/", save_file, ack, nullptr);
+        ASSERT_TRUE(ack.success()) << ack.message();
+
+        char ctype[FLEN_VALUE];
+        double crval, cdelt, crpix;
+        fits_open_file(&fptr, (tmp / "saved.fits").c_str(), READONLY, &status);
+        fits_read_key(fptr, TSTRING, "CTYPE3", ctype, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CRVAL3", &crval, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CDELT3", &cdelt, nullptr, &status);
+        fits_read_key(fptr, TDOUBLE, "CRPIX3", &crpix, nullptr, &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+        EXPECT_STREQ(ctype, "VOPT");
+        EXPECT_NEAR(crval + (100 - first_channel - crpix) * cdelt, 990000.0, 1.0);
+    }
     fs::remove_all(tmp);
 }
 

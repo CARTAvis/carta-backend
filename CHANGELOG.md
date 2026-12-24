@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
+* Fixed images with velocity in m/s or km/s on the first axis failing to open, and the unit of the velocity step on the second axis (B036).
+* Fixed missing file information for `.fits.gz` images with a projection that casacore does not support, such as TAN-SIP, TPV or NCP (B037).
+* Fixed valid polarization files being refused as a hypercube, depending on the order they were selected in (B038).
+* Fixed crash when clicking a FITS file whose `CTYPE` has nothing after its dashes, such as `RA---` (B044).
+* Fixed cubes with an optical velocity axis (`VOPT`) being saved as FITS, and shown for CASA images, with a radio velocity axis and wrong velocities (B053).
+* Fixed blank pixels of integer images counting as values, and unsigned integer images not opening, in `.fits.gz` and `.fz` files (B055).
+* Fixed scaled 64-bit integer FITS images losing their decimals (B065).
+* Fixed complex images not opening when the name has a minus sign, a space or another special character, or starts with a digit (B068).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

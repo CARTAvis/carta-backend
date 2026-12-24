@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "ImageData/FileLoader.h"
+#include "ImageData/StokesFilesConnector.h"
 #include "src/Frame/Frame.h"
 
 #include "CommonTestUtilities.h"
@@ -39,6 +40,27 @@ TEST_F(FitsImageTest, ExampleFriendTest) {
     std::unique_ptr<TestFrame> frame(new TestFrame(0, loader, "0"));
     EXPECT_TRUE(frame->IsValid());
     EXPECT_TRUE(frame->_open_image_error.empty());
+}
+
+TEST_F(FitsImageTest, HypercubeFilesInAnyOrder) {
+    using CARTA::PolarizationType;
+    auto concat = [](const std::vector<PolarizationType>& types) {
+        CARTA::ConcatStokesFiles message;
+        for (auto type : types) {
+            auto* stokes_file = message.add_stokes_files();
+            stokes_file->set_file("10x10.fits");
+            stokes_file->set_polarization_type(type);
+        }
+        CARTA::ConcatStokesFilesAck response;
+        std::shared_ptr<casacore::ImageConcat<float>> image;
+        std::string name;
+        StokesFilesConnector connector(FitsImages().string());
+        return connector.DoConcat(message, response, image, name);
+    };
+
+    EXPECT_TRUE(concat({PolarizationType::XX, PolarizationType::XY, PolarizationType::YX, PolarizationType::YY}));
+    EXPECT_TRUE(concat({PolarizationType::Q, PolarizationType::U, PolarizationType::I}));
+    EXPECT_FALSE(concat({PolarizationType::I, PolarizationType::Q, PolarizationType::V}));
 }
 
 TEST_F(FitsImageTest, CorrectShape2dImage) {
@@ -135,4 +157,39 @@ TEST_F(FitsImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->Depth(), 5);
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
+}
+
+TEST_F(FitsImageTest, CompressedIntegerPixels) {
+    // The first pixel of the signed image is blank
+    struct IntegerImage {
+        int bitpix;
+        std::vector<int> pixels;
+        std::vector<float> expected;
+    };
+    std::vector<IntegerImage> images = {
+        {SHORT_IMG, {-32768, -5, 0, 32767}, {FLOAT_NAN, -5, 0, 32767}}, {USHORT_IMG, {0, 5, 32768, 65535}, {0, 5, 32768, 65535}}};
+
+    for (auto& [bitpix, pixels, expected] : images) {
+        auto path = (TestRoot() / "data" / "generated" / fmt::format("integer_pixels_{}.fits.gz", bitpix)).string();
+        fitsfile* fptr(nullptr);
+        int status(0);
+        long naxes[] = {2, 2};
+        fits_create_file(&fptr, ("!" + path).c_str(), &status);
+        fits_create_img(fptr, bitpix, 2, naxes, &status);
+        if (bitpix == SHORT_IMG) {
+            int blank(-32768);
+            fits_write_key(fptr, TINT, "BLANK", &blank, nullptr, &status);
+        }
+        fits_write_img(fptr, TINT, 1, pixels.size(), pixels.data(), &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        auto loader = carta::FileLoader::GetLoader(path);
+        loader->OpenFile("0");
+        casacore::IPosition shape(2, 2, 2);
+        casacore::Array<float> data(shape);
+        casacore::Slicer slicer(casacore::IPosition(2, 0, 0), shape);
+        ASSERT_TRUE(loader->GetSlice(data, StokesSlicer(StokesSource(), slicer)));
+        CmpVectors(data.tovector(), expected);
+    }
 }
