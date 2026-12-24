@@ -281,6 +281,21 @@ TEST_F(ProgramSettingsTest, MultipleImagesFromPositional) {
     EXPECT_EQ(settings.files[2], fs::relative(hdf5_image_path, "/"));
 }
 
+TEST_F(ProgramSettingsTest, InvalidFilesDoNotDropOtherImages) {
+    auto casa_image_path = CasaImages() / "noise_10px_10px.im";
+    auto fits_image_path = FitsImages() / "noise_10px_10px.fits";
+    auto missing_path = FitsImages() / "invalid.fits";
+
+    auto settings = SettingsFromVector({"carta_backend", fits_image_path, "/dev/null", missing_path, casa_image_path});
+    ASSERT_EQ(settings.files.size(), 2);
+    EXPECT_EQ(settings.files[0], fs::relative(fits_image_path, "/"));
+    EXPECT_EQ(settings.files[1], fs::relative(casa_image_path, "/"));
+
+    ASSERT_EQ(settings.warning_msgs.size(), 2);
+    EXPECT_NE(settings.warning_msgs[0].find("/dev/null"), std::string::npos);
+    EXPECT_NE(settings.warning_msgs[1].find(missing_path.string()), std::string::npos);
+}
+
 TEST_F(ProgramSettingsTest, ExpectedValuesLongJSON) {
     auto json_string = R"(
     {
