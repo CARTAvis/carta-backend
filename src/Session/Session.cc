@@ -519,7 +519,19 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
             if (loader->IsComplexDataType()) {
                 _loaders.Remove(fullname);
 
-                std::string expression = "AMPLITUDE(" + filename + ")";
+                // casacore splits a name at a colon and drops backslashes, even in quotes
+                std::string expression = "AMPLITUDE(\"";
+                for (char c : filename) {
+                    if (c == '"') {
+                        expression += R"("'"'")"; // quoted strings that touch are one name
+                        continue;
+                    }
+                    if (c == '\\' || c == ':') {
+                        expression += '\\';
+                    }
+                    expression += c;
+                }
+                expression += "\")";
                 bool is_lel_expr(true);
                 auto open_file_message =
                     Message::OpenFile(directory, expression, is_lel_expr, hdu, file_id, support_aips_beam, message.render_mode());
