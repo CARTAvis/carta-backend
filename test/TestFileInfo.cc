@@ -365,6 +365,15 @@ TEST_F(FileExtInfoLoaderTest, GzFitsFrequencyRange) {
     t_session.TestGzFitsEntry(SpectralCubeCards("'FREQ'", "1400000000.0", "1000000.0"), "Frequency range", "[1.4000, 1.4010] (GHz)");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsVelocityWithoutRestFrequency) {
+    TestSession t_session;
+    for (std::string type : {"VRAD", "VOPT", "VELO", "VELO-LSR", "VELO-HEL"}) {
+        SCOPED_TRACE(type);
+        t_session.TestGzFitsEntry(
+            SpectralCubeCards("'" + type + "'", "1000000.0", "10000.0"), "Shape", "[2, 2, 2] (RA, DEC, " + type.substr(0, 4) + ")");
+    }
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
     auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
     std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");

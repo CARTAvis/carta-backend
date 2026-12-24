@@ -1105,7 +1105,10 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         // Make a spectral coordinate (if any) and add it to the coordinate system
         if (calc_spectral_range && axes.spectral >= 0 && axes.spectral < shape.size()) {
             casacore::MFrequency::Types frequency_type;
-            if (casacore::MFrequency::getType(frequency_type, specsys)) {
+            // Velocities can't be converted to frequencies without a rest frequency
+            bool no_conversion = rest_freq == 0 && (spectral_ctype.startsWith("VRAD") || spectral_ctype.startsWith("VOPT") ||
+                                                       spectral_ctype.startsWith("VELO"));
+            if (!no_conversion && casacore::MFrequency::getType(frequency_type, specsys)) {
                 // Convert velocities to frequencies
                 casacore::SpectralCoordinate spectral_coordinate;
                 double fits_offset(1.0); // FITS is one-based
