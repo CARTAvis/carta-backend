@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "FileList/FileExtInfoLoader.h"
+#include "ImageData/CartaFitsImage.h"
 #include "ImageData/FileLoader.h"
 #include "src/Frame/Frame.h"
 
@@ -225,4 +226,32 @@ TEST_F(FitsImageTest, StokesTypesOfOtherHduAreForgotten) {
     int index(-1);
     EXPECT_TRUE(frame.GetStokesTypeIndex("I", index));
     EXPECT_FALSE(frame.GetStokesTypeIndex("Q", index));
+}
+
+TEST_F(FitsImageTest, IntegerMaskReadsOnlySection) {
+    // The file ends after the first of two channels, so reading more than the section fails
+    auto path = fs::temp_directory_path() / "carta-integer-mask-test.fits";
+    for (int bitpix : {BYTE_IMG, SHORT_IMG, LONG_IMG, LONGLONG_IMG}) {
+        fs::remove(path);
+        fitsfile* fptr;
+        int status(0), blank(99);
+        long naxes[] = {100, 100, 2};
+        std::vector<int> pixels(20000, 1);
+        pixels[5 * 100 + 4] = blank;
+        fits_create_diskfile(&fptr, path.c_str(), &status);
+        fits_create_img(fptr, bitpix, 3, naxes, &status);
+        fits_write_key(fptr, TINT, "BLANK", &blank, nullptr, &status);
+        fits_write_img(fptr, TINT, 1, pixels.size(), pixels.data(), &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+        fs::resize_file(path, 2880 + 100 * 100 * bitpix / 8);
+
+        CartaFitsImage image(path.string());
+        casacore::Array<bool> mask;
+        casacore::Slicer section(casacore::IPosition(3, 2, 5, 0), casacore::IPosition(3, 3, 2, 1), casacore::IPosition(3, 2, 1, 1));
+        image.getMaskSlice(mask, section);
+        ASSERT_TRUE(mask.shape().isEqual(casacore::IPosition(3, 3, 2, 1))) << "BITPIX " << bitpix;
+        EXPECT_EQ(mask.tovector(), std::vector<bool>({true, false, true, true, true, true})) << "BITPIX " << bitpix;
+    }
+    fs::remove(path);
 }
