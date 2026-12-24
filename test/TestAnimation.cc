@@ -81,3 +81,16 @@ TEST(AnimationTest, TestMatchedAnimationPlaysItsPolarization) {
     session.PlayFrame();
     EXPECT_EQ(session.ChannelsAndStokes(), (std::vector<int>{3, 2, 4, 0}));
 }
+
+TEST(AnimationTest, TestPolarizationOutsideListStopsAnimation) {
+    for (int stokes : {-1, 4}) {
+        SCOPED_TRACE(stokes);
+        AnimationSession session;
+        CARTA::StartAnimation start;
+        start.set_frame_rate(5);
+        start.mutable_start_frame()->set_stokes(stokes);
+        ASSERT_TRUE(session.BuildAnimationObject(start, 0));
+        session.PlayFrame();
+        EXPECT_FALSE(session.AnimationRunning());
+    }
+}
