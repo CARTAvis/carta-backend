@@ -19,6 +19,7 @@
 #include <casacore/lattices/LRegions/LCBox.h>
 #include <casacore/lattices/LRegions/LCEllipsoid.h>
 #include <casacore/lattices/LRegions/LCExtension.h>
+#include <casacore/lattices/LRegions/LCPixelSet.h>
 #include <casacore/lattices/LRegions/LCPolygon.h>
 #include <casacore/measures/Measures/MCDirection.h>
 
@@ -464,54 +465,25 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
         return lc_region;
     }
 
-    // Convert polygon points to x and y pixel coords in matched image
-    casacore::Vector<casacore::Double> x, y;
-    if (polygon_points.size() == 1) {
-        // Point, ellipse, and rotbox with no distortion have one vector for all points
-        if (!PointsToImagePixels(polygon_points[0], output_csys, x, y)) {
+    // Convert polygon points to x and y pixel coords in matched image. Rectangle and polygon have one vector for each segment.
+    std::vector<casacore::Vector<casacore::Double>> x(polygon_points.size()), y(polygon_points.size());
+    for (size_t i = 0; i < polygon_points.size(); ++i) {
+        if (!PointsToImagePixels(polygon_points[i], output_csys, x[i], y[i])) {
             spdlog::error("Error approximating region as polygon in matched image.");
             return lc_region;
         }
-        if (!is_point && has_distortion) {
-            // if ~horizontal then remove intermediate points to fix kinks
-            RemoveHorizontalPolygonPoints(x, y);
-        }
-    } else {
-        // Rectangle and polygon have one vector for each segment of original rectangle/polygon
-        for (auto& segment : polygon_points) {
-            casacore::Vector<casacore::Double> segment_x, segment_y;
-            if (!PointsToImagePixels(segment, output_csys, segment_x, segment_y)) {
-                spdlog::error("Error approximating region as polygon in matched image.");
-                return lc_region;
-            }
-
-            // If short segment with only starting point, do not fix.
-            if (has_distortion && segment_x.size() > 1) {
-                // If ~horizontal segment, remove intermediate points to fix "kinks" in mask.
-                RemoveHorizontalPolygonPoints(segment_x, segment_y);
-            }
-
-            // Resize x and y to append selected segment points
-            auto old_size = x.size();
-            x.resize(old_size + segment_x.size(), true);
-            y.resize(old_size + segment_y.size(), true);
-            for (auto i = 0; i < segment_x.size(); ++i) {
-                x[old_size + i] = segment_x[i];
-                y[old_size + i] = segment_y[i];
-            }
-        }
     }
 
-    // Use converted pixel points to create LCRegion (LCBox for point, else LCPolygon)
+    // Use converted pixel points to create LCRegion (LCBox for point, else polygon mask)
     try {
         if (is_point) {
             // Point is not a polygon (needs at least 3 points), use LCBox instead with blc, trc = point
             size_t ndim(output_shape.size());
             casacore::Vector<casacore::Float> blc(ndim, 0.0), trc(ndim);
-            blc(0) = x(0);
-            blc(1) = y(0);
-            trc(0) = x(0);
-            trc(1) = y(0);
+            blc(0) = x[0](0);
+            blc(1) = y[0](0);
+            trc(0) = x[0](0);
+            trc(1) = y[0](0);
 
             for (size_t i = 2; i < ndim; ++i) {
                 trc(i) = output_shape(i) - 1;
@@ -522,13 +494,48 @@ std::shared_ptr<casacore::LCRegion> RegionConverter::GetAppliedPolygonRegion(
             // Need 2D shape
             casacore::IPosition keep_axes(2, 0, 1);
             casacore::IPosition region_shape(output_shape.keepAxes(keep_axes));
-            lc_region.reset(new casacore::LCPolygon(x, y, region_shape));
+            lc_region = GetPolygonMaskRegion(x, y, region_shape, has_distortion);
         }
     } catch (const casacore::AipsError& err) {
         spdlog::error("Cannot apply region type {} to file {}: {}", _region_state.type, file_id, err.getMesg());
     }
 
     return lc_region;
+}
+
+std::shared_ptr<casacore::LCRegion> RegionConverter::GetPolygonMaskRegion(std::vector<casacore::Vector<casacore::Double>>& segments_x,
+    std::vector<casacore::Vector<casacore::Double>>& segments_y, const casacore::IPosition& image_shape, bool has_distortion) {
+    // Return mask of the polygon formed by the segments. Throws AipsError if there are no pixels in the polygon.
+    // casacore and ValuesNear treat coordinates as equal when they differ by less than 1 in 100000. Far from the origin, that is more
+    // than the distance between the points of a small polygon, so make the mask closer to the origin and then move it.
+    double min_x(DBL_MAX), min_y(DBL_MAX);
+    for (size_t i = 0; i < segments_x.size(); ++i) {
+        min_x = std::min(min_x, casacore::min(segments_x[i]));
+        min_y = std::min(min_y, casacore::min(segments_y[i]));
+    }
+    casacore::IPosition offset(2);
+    offset(0) = std::clamp(floor(min_x) - POLYGON_MASK_MARGIN, 0.0, image_shape(0) - 1.0);
+    offset(1) = std::clamp(floor(min_y) - POLYGON_MASK_MARGIN, 0.0, image_shape(1) - 1.0);
+
+    std::vector<casacore::Double> x, y;
+    for (size_t i = 0; i < segments_x.size(); ++i) {
+        auto &segment_x(segments_x[i]), &segment_y(segments_y[i]);
+        segment_x -= double(offset(0));
+        segment_y -= double(offset(1));
+
+        // If short segment with only starting point, do not fix.
+        if (has_distortion && segment_x.size() > 1) {
+            // If ~horizontal segment, remove intermediate points to fix "kinks" in mask.
+            RemoveHorizontalPolygonPoints(segment_x, segment_y);
+        }
+        x.insert(x.end(), segment_x.begin(), segment_x.end());
+        y.insert(y.end(), segment_y.begin(), segment_y.end());
+    }
+
+    casacore::LCPolygon polygon(casacore::Vector<casacore::Double>(x), casacore::Vector<casacore::Double>(y), image_shape - offset);
+    auto box = polygon.boundingBox();
+    return std::make_shared<casacore::LCPixelSet>(
+        polygon.getMask().asArray(), casacore::LCBox(box.start() + offset, box.end() + offset, image_shape));
 }
 
 std::vector<std::vector<CARTA::Point>> RegionConverter::GetReferencePolygonPoints(int num_vertices, bool has_distortion) {
