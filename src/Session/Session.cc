@@ -2336,7 +2336,8 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
-                            if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, frame->CurrentStokes(), err_message)) {
+                            int stokes = is_active_frame ? active_frame_stokes : frame->CurrentStokes();
+                            if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, stokes, err_message)) {
                                 // Send image histogram and profiles
                                 // TODO: do we need to send this?
                                 UpdateImageData(file_id, true, z_changed, false);
