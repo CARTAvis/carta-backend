@@ -775,6 +775,14 @@ bool RegionHandler::RegionFileIdsValid(int region_id, int file_id, bool check_an
 bool RegionHandler::CalculateMoments(int file_id, int region_id, const std::shared_ptr<Frame>& frame,
     GeneratorProgressCallback progress_callback, const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response,
     std::vector<GeneratedImage>& collapse_results) {
+    if (RegionSet(region_id, true) && !FrameSet(file_id)) {
+        // Set frame, unless the file is closing. The lock makes DeleteFrame() wait, so that it removes this frame.
+        std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+        if (frame->IsConnected()) {
+            SetFrame(file_id, frame);
+        }
+    }
+
     if (!RegionFileIdsValid(region_id, file_id, true)) {
         return false;
     }
