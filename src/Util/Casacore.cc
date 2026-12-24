@@ -389,6 +389,11 @@ std::string FormatQuantity(const casacore::Quantity& quantity) {
  * @exception casacore::AipsError Caught internally when Casacore unit conversions fail.
  */
 void NormalizeUnit(casacore::String& unit) {
+    // Longer than a FITS card can hold, and the regex and gsub below can crash or freeze on very long text
+    if (unit.size() > 80) {
+        return;
+    }
+
     // Convert unit string to "proper" units according to casacore
     // Fix nonstandard units which pass check
     if (IsGildasUnit(unit)) {
