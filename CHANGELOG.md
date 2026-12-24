@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the first point of contours that start at the top edge of the image being misplaced ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B160).
 * Fixed FITS catalogs that were cut off being opened with zeros for the missing rows (B045).
 * Fixed names in FITS catalogs being shown with leftover characters at their end (B151).
+* Fixed false values in FITS catalogs that are ASCII tables, which are now refused with a message (B352).
+* Fixed unsigned and scaled columns of FITS catalogs showing the integers stored in the file (B077).
+* Fixed catalog filters with a fraction or a very large number picking the wrong rows in integer columns (B092).
+* Fixed empty cells in integer columns of VOTables being shown as 0, except in 64-bit columns (B079).
+* Fixed VOTables with long headers being refused or listed with missing columns in the catalog browser (B111).
+* Fixed the catalog browser not opening folders in the starting folder (B117).
+* Fixed crash when drawing contours with Gaussian smoothing on small images (B084).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
