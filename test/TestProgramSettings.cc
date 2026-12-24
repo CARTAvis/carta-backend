@@ -421,3 +421,8 @@ TEST_F(ProgramSettingsTest, TestFileQueryStringTwoFilesDifferentFolder) {
     auto url_string = carta::HttpServer::GetFileUrlString(files);
     EXPECT_EQ(url_string, fmt::format("files={},{}", fits_file, hdf5_file));
 }
+
+TEST_F(ProgramSettingsTest, TestFileQueryStringTopLevelFolderThenSubfolder) {
+    auto url_string = carta::HttpServer::GetFileUrlString({"a.fits", "sub/b.fits"});
+    EXPECT_EQ(url_string, fmt::format("files=a.fits,{}", SafeStringEscape("sub/b.fits")));
+}

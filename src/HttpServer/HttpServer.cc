@@ -784,14 +784,10 @@ std::string HttpServer::GetFileUrlString(std::vector<std::string> files) {
         return fmt::format("file={}", SafeStringEscape(files[0]));
     } else {
         bool in_common_folder = true;
-        fs::path common_folder;
+        fs::path common_folder = fs::path(files[0]).parent_path();
         std::string url_string;
         for (auto& file : files) {
-            fs::path p(file);
-            auto folder = p.parent_path();
-            if (common_folder.empty()) {
-                common_folder = folder;
-            } else if (folder != common_folder) {
+            if (fs::path(file).parent_path() != common_folder) {
                 in_common_folder = false;
                 break;
             }
