@@ -28,28 +28,14 @@ using namespace carta;
 CartaHdf5Image::CartaHdf5Image(
     const std::string& filename, const std::string& array_name, const std::string& hdu, casacore::MaskSpecifier mask_spec)
     : casacore::ImageInterface<float>(casacore::RegionHandlerHDF5(GetHdf5File, this)),
-      _pixel_mask(nullptr),
       _mask_spec(mask_spec),
       _lattice(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(filename)), array_name, hdu) {
     _shape = _lattice.shape();
-    _pixel_mask = new casacore::ArrayLattice<bool>();
     SetUpImage();
 }
 
 CartaHdf5Image::CartaHdf5Image(const CartaHdf5Image& other)
-    : casacore::ImageInterface<float>(other),
-      _pixel_mask(nullptr),
-      _mask_spec(other._mask_spec),
-      _lattice(other._lattice),
-      _shape(other._shape) {
-    if (other._pixel_mask != nullptr) {
-        _pixel_mask = other._pixel_mask->clone();
-    }
-}
-
-CartaHdf5Image::~CartaHdf5Image() {
-    delete _pixel_mask;
-}
+    : casacore::ImageInterface<float>(other), _mask_spec(other._mask_spec), _lattice(other._lattice), _shape(other._shape) {}
 
 casacore::LatticeBase* CartaHdf5Image::OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec) {
     return new CartaHdf5Image(name, "DATA", "0", spec);
@@ -98,44 +84,11 @@ void CartaHdf5Image::resize(const casacore::TiledShape& newShape) {
 }
 
 casacore::Bool CartaHdf5Image::isMasked() const {
-    return (_pixel_mask != nullptr);
-}
-
-casacore::Bool CartaHdf5Image::hasPixelMask() const {
-    return (_pixel_mask != nullptr);
-}
-
-const casacore::Lattice<bool>& CartaHdf5Image::pixelMask() const {
-    return pixelMask();
-}
-
-casacore::Lattice<bool>& CartaHdf5Image::pixelMask() {
-    if (!hasPixelMask()) {
-        _pixel_mask = new casacore::ArrayLattice<bool>();
-    }
-
-    if (_pixel_mask->shape().empty()) {
-        // get mask for entire image
-        casacore::Array<bool> array_mask;
-        casacore::IPosition start(_shape.size(), 0);
-        casacore::IPosition end(_shape);
-        casacore::Slicer slicer(start, end);
-        doGetMaskSlice(array_mask, slicer);
-        // replace pixel mask
-        delete _pixel_mask;
-        _pixel_mask = new casacore::ArrayLattice<bool>(array_mask);
-    }
-    return *_pixel_mask;
+    return true; // blank pixels are masked by doGetMaskSlice, without a stored pixel mask
 }
 
 casacore::Bool CartaHdf5Image::doGetMaskSlice(casacore::Array<bool>& buffer, const casacore::Slicer& section) {
     // Set buffer to mask for section of image
-    // Slice pixel mask if it is set
-    if (hasPixelMask() && !_pixel_mask->shape().empty()) {
-        return _pixel_mask->getSlice(buffer, section);
-    }
-
-    // Set pixel mask for section only
     // Get section of data
     casacore::SubLattice<float> sublattice(_lattice, section);
     casacore::ArrayLattice<bool> mask_lattice(sublattice.shape());

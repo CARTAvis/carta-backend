@@ -201,6 +201,9 @@ casacore::Lattice<bool>& CartaFitsImage::pixelMask() {
 
     if (!_pixel_mask) {
         SetPixelMask();
+        if (!_pixel_mask) {
+            throw(casacore::AipsError("Cannot read the blank pixels of " + name(true)));
+        }
     }
 
     return *_pixel_mask;
@@ -238,7 +241,7 @@ fitsfile* CartaFitsImage::OpenFile() {
 
         if (status) {
             fits_report_error(stdout, status);
-            char err_text[30];
+            char err_text[FLEN_ERRMSG];
             fits_get_errstatus(status, err_text);
             std::string error(err_text);
             throw(casacore::AipsError("Error opening FITS file: " + error));
@@ -380,6 +383,11 @@ void CartaFitsImage::GetFitsHeaderString(int& nheaders, std::string& hdrstr) {
         CloseFileIfError(1, "Image must be at least 2D.");
     }
 
+    if (naxis > maxdim) {
+        ulock.unlock(); // CloseFile takes the lock
+        CloseFileIfError(1, "Image must be 2D, 3D or 4D.");
+    }
+
     // Set data type and shape
     _bitpix = bitpix;
     _shape.resize(naxis);
@@ -426,28 +434,28 @@ void CartaFitsImage::GetFitsHeaderString(int& nheaders, std::string& hdrstr) {
 
     // Get headers as single string with no exclusions (exclist=nullptr, nexc=0)
     int no_comments(0);
-    char* header[nheaders];
+    char* header(nullptr);
     status = 0;
     if (_is_compressed) {
         // Convert to uncompressed headers
-        fits_convert_hdr2str(fptr, no_comments, nullptr, 0, header, &nheaders, &status);
+        fits_convert_hdr2str(fptr, no_comments, nullptr, 0, &header, &nheaders, &status);
     } else {
-        fits_hdr2str(fptr, no_comments, nullptr, 0, header, &nheaders, &status);
+        fits_hdr2str(fptr, no_comments, nullptr, 0, &header, &nheaders, &status);
     }
     ulock.unlock();
 
     if (status) {
         // Free memory allocated by cfitsio, close file, throw exception
         int free_status(0);
-        fits_free_memory(*header, &free_status);
+        fits_free_memory(header, &free_status);
         CloseFileIfError(status, "Unable to read FITS headers.");
     }
 
-    hdrstr = std::string(header[0]);
+    hdrstr = std::string(header);
 
     // Free memory allocated by cfitsio
     int free_status(0);
-    fits_free_memory(*header, &free_status);
+    fits_free_memory(header, &free_status);
 
     // Done with file setup
     if (!_is_http) {

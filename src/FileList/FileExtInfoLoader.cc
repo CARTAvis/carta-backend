@@ -292,7 +292,7 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
                 slash_pos = remainder.find('/', 0);
 
                 // set value before comment
-                value = remainder.substr(0, slash_pos - 1);
+                value = remainder.substr(0, slash_pos);
                 value.trim();
             }
 
@@ -584,7 +584,7 @@ void FileExtInfoLoader::AddInitialComputedEntries(const std::string& hdu, CARTA:
     // Add computed entries for filename, hdu, data type, shape, and axes
     fs::path filepath(filename);
     std::string filename_nopath = filepath.filename().string();
-    Message::AddComputedEntry(extended_info, "Has Name", filename_nopath);
+    Message::AddComputedEntry(extended_info, "Name", filename_nopath);
 
     if (!hdu.empty()) {
         Message::AddComputedEntry(extended_info, "HDU", hdu);
@@ -610,7 +610,8 @@ void FileExtInfoLoader::AddInitialComputedEntries(const std::string& hdu, CARTA:
                 if (entry_num_value >= 0 && entry_num_value <= 999) { // The FITS standard limits NAXIS to 999
                     shape.resize(entry_num_value);
                 }
-            } else if (StringToInt(entry_name.substr(5), n) && n >= 1 && n <= shape.size()) { // NAXISn (1-based)
+            } else if (entry_name.find_first_not_of("0123456789", 5) == std::string::npos && StringToInt(entry_name.substr(5), n) &&
+                       n >= 1 && n <= shape.size()) { // NAXISn (1-based)
                 shape(n - 1) = entry_num_value;
             }
         } else if (entry_name.find("CTYPE") == 0) {
@@ -1105,7 +1106,10 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         // Make a spectral coordinate (if any) and add it to the coordinate system
         if (calc_spectral_range && axes.spectral >= 0 && axes.spectral < shape.size()) {
             casacore::MFrequency::Types frequency_type;
-            if (casacore::MFrequency::getType(frequency_type, specsys)) {
+            // Velocities can't be converted to frequencies without a rest frequency
+            bool no_conversion = rest_freq == 0 && (spectral_ctype.startsWith("VRAD") || spectral_ctype.startsWith("VOPT") ||
+                                                       spectral_ctype.startsWith("VELO"));
+            if (!no_conversion && casacore::MFrequency::getType(frequency_type, specsys)) {
                 // Convert velocities to frequencies
                 casacore::SpectralCoordinate spectral_coordinate;
                 double fits_offset(1.0); // FITS is one-based
@@ -1135,7 +1139,7 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
                     }
 
                     spectral_coordinate =
-                        casacore::SpectralCoordinate(frequency_type, spectral_crval, spectral_cdelt, spectral_crpix, rest_freq);
+                        casacore::SpectralCoordinate(frequency_type, spectral_crval, spectral_cdelt, spectral_crpix - 1, rest_freq);
                 }
                 coordsys.addCoordinate(spectral_coordinate);
             }
@@ -1333,7 +1337,7 @@ std::string FileExtInfoLoader::ConvertCoordsToDeg(const std::string& type, const
     if (coord.isConform("deg")) {
         coord_deg = (type == "Longitude" && coord.get("deg").getValue() < 0) ? (coord + pi2).get("deg") : coord.get("deg");
     }
-    return fmt::format("{}", coord_deg);
+    return fmt::format("{:.10g} {}", coord_deg.getValue(), coord_deg.getUnit());
 }
 
 std::string FileExtInfoLoader::ConvertIncrementToArcsec(const casacore::Quantity& inc0, const casacore::Quantity& inc1) {
@@ -1541,14 +1545,14 @@ casacore::Vector<casacore::String> FileExtInfoLoader::FitsHeaderStrings(casacore
 
     // Get headers as single string, free memory, close file
     int no_comments(0); // false, get the comments
-    char* header[nkeys];
+    char* header(nullptr);
     status = 0;
-    fits_hdr2str(fptr, no_comments, nullptr, 0, header, &nkeys, &status);
-    std::string header_str = std::string(header[0]);
+    fits_hdr2str(fptr, no_comments, nullptr, 0, &header, &nkeys, &status);
+    std::string header_str(header ? header : "");
 
     // Free memory and close file
     status = 0;
-    fits_free_memory(*header, &status);
+    fits_free_memory(header, &status);
     status = 0;
     fits_close_file(fptr, &status);
 
