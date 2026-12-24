@@ -81,6 +81,8 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
                 region_state = ImportAnnSymbolText(parameters, coord_frame);
             }
         } else if (region == "global") {
+            // Add to the settings of earlier global lines; the later value wins
+            properties.merge(_global_properties);
             _global_properties = properties;
         } else {
             _errors.append(region + " not supported.\n");

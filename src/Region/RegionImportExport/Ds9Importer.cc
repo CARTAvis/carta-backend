@@ -110,7 +110,8 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
     std::vector<std::string> parameters;
     std::unordered_map<std::string, std::string> properties;
     ParseRegionParameters(file_line, parameters, properties);
-    // overwrite defaults
+    // Add to the settings of earlier global lines; the later value wins
+    properties.merge(_global_properties);
     _global_properties = properties;
 }
 

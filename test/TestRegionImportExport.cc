@@ -653,3 +653,15 @@ TEST_F(RegionImportExportTest, Ds9ErrorShowsTheLine) {
         EXPECT_THAT(import_ack.message(), testing::HasSubstr(line));
     }
 }
+
+TEST_F(RegionImportExportTest, SecondGlobalLineAddsToTheFirst) {
+    auto crtf_ack =
+        ImportContents(CARTA::CRTF, "#CRTFv0\nglobal linewidth=3, color=red\nglobal color=yellow\ncircle [[5pix, 5pix], 2pix]\n");
+    auto ds9_ack = ImportContents(CARTA::DS9_REG, "global width=3 color=red\nglobal color=yellow\nimage\ncircle(5,5,2)\n");
+    for (auto& import_ack : {crtf_ack, ds9_ack}) {
+        ASSERT_EQ(import_ack.region_styles_size(), 1) << import_ack.message();
+        auto style = import_ack.region_styles().begin()->second;
+        EXPECT_EQ(style.line_width(), 3);
+        EXPECT_EQ(style.color(), "yellow");
+    }
+}
