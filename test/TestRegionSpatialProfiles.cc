@@ -10,6 +10,7 @@
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Region/Region.h"
+#include "Region/RegionAnalysis/LineBoxRegions.h"
 #include "Region/RegionHandler.h"
 #include "src/Frame/Frame.h"
 
@@ -77,7 +78,7 @@ public:
 
     static bool RegionSpatialProfile(const std::string& image_path, const std::vector<float>& endpoints,
         const std::vector<CARTA::SetSpatialRequirements_SpatialConfig>& spatial_reqs, CARTA::SpatialProfileData& spatial_profile_message,
-        bool is_annotation = false) {
+        bool is_annotation = false, std::string* error = nullptr) {
         auto loader = carta::FileLoader::GetLoader(image_path);
         std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
         carta::RegionHandler region_handler;
@@ -97,7 +98,12 @@ public:
 
         // Get spatial profiles
         return region_handler.FillSpatialProfileData(
-            [&](CARTA::SpatialProfileData profile_message) { spatial_profile_message = profile_message; }, file_id, region_id);
+            [&](CARTA::SpatialProfileData profile_message) { spatial_profile_message = profile_message; }, file_id, region_id,
+            [&](const std::string& message) {
+                if (error) {
+                    *error = message;
+                }
+            });
     }
 
     static std::vector<float> ProfileValues(CARTA::SpatialProfile& profile) {
@@ -270,6 +276,39 @@ TEST_F(RegionSpatialProfileTest, DiagonalLineWithWidthOneUsesOnlyPixelsOnLine) {
     FitsDataReader reader(image_path);
     auto image = reader.ReadRegion({0, 0, 0}, {10, 10, 1});
     EXPECT_NEAR(values[values.size() / 2], (image[33] + image[44] + image[55]) / 3.0f, 1e-5);
+}
+
+TEST_F(RegionSpatialProfileTest, LineFarOutsideImageIsRefused) {
+    auto image_path = FitsImages() / "noise_3d.fits";
+    std::vector<CARTA::SetSpatialRequirements_SpatialConfig> spatial_reqs = {SpatialConfig("x", 0, 0, 0, 1)};
+
+    for (const std::vector<float>& points : {std::vector<float>{0.0, 0.0, 1e18, 0.0}, std::vector<float>{0.0, 0.0, 5.0, 0.0, 1e18, 0.0}}) {
+        CARTA::SpatialProfileData spatial_profile_message;
+        std::string error;
+        EXPECT_FALSE(RegionSpatialProfile(image_path, points, spatial_reqs, spatial_profile_message, false, &error));
+        EXPECT_NE(error.find("Line is too long"), std::string::npos);
+    }
+}
+
+TEST_F(RegionSpatialProfileTest, LineWithTooManyAngularIncrementsIsRefused) {
+    // Boxes are spaced by the increment of the y-axis, which is tiny here, so a line of 50 pixels has 5e10 of them
+    casacore::Matrix<casacore::Double> xform(2, 2, 0.0);
+    xform.diagonal() = 1.0;
+    auto csys = std::make_shared<casacore::CoordinateSystem>();
+    csys->addCoordinate(casacore::DirectionCoordinate(casacore::MDirection::J2000, casacore::Projection::SIN, casacore::Quantity(0, "deg"),
+        casacore::Quantity(0, "deg"), casacore::Quantity(1, "deg"), casacore::Quantity(1e-9, "deg"), xform, 0.0, 0.0));
+
+    for (const auto& type : {CARTA::RegionType::LINE, CARTA::RegionType::POLYLINE}) {
+        std::vector<CARTA::Point> points = {Message::Point(0, 0), Message::Point(50, 0)};
+        if (type == CARTA::RegionType::POLYLINE) {
+            points.push_back(Message::Point(50, 1));
+        }
+        casacore::Quantity increment;
+        std::vector<RegionState> boxes;
+        std::string message;
+        EXPECT_FALSE(LineBoxRegions().GetLineBoxRegions(RegionState(0, type, points, 0.0), csys, 1, increment, boxes, message));
+        EXPECT_NE(message.find("Line is too long"), std::string::npos);
+    }
 }
 
 TEST_F(RegionSpatialProfileTest, FitsPolylineProfile) {

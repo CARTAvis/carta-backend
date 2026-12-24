@@ -34,6 +34,16 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
         return false;
     }
 
+    // One box per pixel along line
+    double pixel_length(0.0);
+    const auto& points = line_region_state.control_points;
+    for (size_t i = 1; i < points.size(); ++i) {
+        pixel_length += std::hypot((double)points[i].x() - points[i - 1].x(), (double)points[i].y() - points[i - 1].y());
+    }
+    if (!CheckNumBoxes(pixel_length, message)) {
+        return false;
+    }
+
     double increment;
     bool regions_complete = GetFixedPixelRegions(line_region_state, line_coord_sys, line_width, increment, region_states);
 
@@ -51,6 +61,14 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
     }
 
     return regions_complete;
+}
+
+bool LineBoxRegions::CheckNumBoxes(double num_boxes, std::string& message) {
+    if (num_boxes <= MAX_NUM_BOXES) {
+        return true;
+    }
+    message = fmt::format("Line is too long: it has {:.3g} points, but at most {:.0f} are supported.", num_boxes, MAX_NUM_BOXES);
+    return false;
 }
 
 bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, std::shared_ptr<casacore::CoordinateSystem> line_coord_sys,
@@ -286,6 +304,9 @@ bool LineBoxRegions::GetFixedAngularRegions(const RegionState& line_region_state
 
         // Number of region profiles determined by increments in line length.
         auto num_increments = line_separation / increment;
+        if (!CheckNumBoxes(num_increments, message)) {
+            return false;
+        }
         int num_offsets = lround(num_increments / 2.0);
         int num_regions = num_offsets * 2;
         if (num_regions == 0) {
@@ -358,6 +379,9 @@ bool LineBoxRegions::GetFixedAngularRegions(const RegionState& line_region_state
             }
 
             // Number of regions in segment is (angular length / increment)
+            if (!CheckNumBoxes(region_states.size() + line_separation / increment, message)) {
+                return false;
+            }
             int num_regions = lround(line_separation / increment);
             if (num_regions == 0) {
                 spdlog::debug("Polyline segment {} is shorter than target increment.", iline);

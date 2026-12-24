@@ -1878,7 +1878,12 @@ bool Session::SendSpatialProfileData(int file_id, int region_id) {
                         data_sent = true;
                     }
                 },
-                file_id, region_id);
+                file_id, region_id,
+                [&](const std::string& error) {
+                    if (region_id != ALL_REGIONS) { // not again for every channel
+                        SendLogEvent(error, {"spatial"}, CARTA::ErrorSeverity::ERROR);
+                    }
+                });
         }
     } else if (region_id == CURSOR_REGION_ID) {
         // Cursor spatial profile
