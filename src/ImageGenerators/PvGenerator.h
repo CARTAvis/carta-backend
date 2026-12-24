@@ -22,11 +22,7 @@ class PvGenerator {
 public:
     enum PositionAxisType { OFFSET, DISTANCE };
 
-    PvGenerator();
-    ~PvGenerator() = default;
-
-    // For PV generator (not preview)
-    void SetFileName(int index, const std::string& filename, bool is_preview = false);
+    static std::string GetPvImageName(const std::string& filename, int index, bool is_preview);
 
     // Create generated PV image from input data.
     // cut_region_type determines position axis as offset from center (line) or distance from beginning (polyline).
@@ -37,8 +33,6 @@ public:
         GeneratedImage& pv_image, std::string& message);
 
 private:
-    void SetPvImageName(const std::string& filename, int index, bool is_preview);
-
     std::shared_ptr<casacore::ImageInterface<casacore::Float>> SetupPvImage(
         const std::shared_ptr<casacore::ImageInterface<float>>& input_image, const std::shared_ptr<casacore::CoordinateSystem>& input_csys,
         casacore::IPosition& pv_shape, const std::string& position_name, const casacore::Quantity& position_increment,
@@ -46,10 +40,6 @@ private:
     casacore::CoordinateSystem GetPvCoordinateSystem(const std::shared_ptr<casacore::CoordinateSystem>& input_csys,
         casacore::IPosition& pv_shape, const std::string& position_name, const casacore::Quantity& position_increment,
         double position_refval, double position_refpix, double spectral_refval, int stokes, bool reverse);
-
-    // GeneratedImage parameters
-    int _file_id;
-    std::string _name;
 };
 
 } // namespace carta

@@ -9,6 +9,7 @@
 #ifndef CARTA_SRC_REGION_REGIONHANDLER_H_
 #define CARTA_SRC_REGION_REGIONHANDLER_H_
 
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -117,12 +118,13 @@ private:
         const std::function<void(std::vector<float>&, casacore::Quantity&)>& spatial_profile_callback);
 
     // Generate box regions to approximate a line with a width, and get mean of each box for z-range for PV image.
-    bool GetLineProfiles(int file_id, int region_id, int width, const AxisRange& z_range, int stokes_index, const std::string& coordinate,
-        std::function<void(float)>& progress_callback, casacore::Matrix<float>& profiles, casacore::Quantity& increment, bool& cancelled,
-        std::string& message, bool reverse = false);
+    bool GetLineProfiles(int file_id, int region_id, int width, const AxisRange& z_range, int stokes_index,
+        const std::atomic<bool>& stopped, std::function<void(float)>& progress_callback, casacore::Matrix<float>& profiles,
+        casacore::Quantity& increment, bool& cancelled, std::string& message, bool reverse = false);
     bool CancelLineProfiles(int region_id, int file_id, RegionState& region_state);
     casacore::Vector<float> GetTemporaryRegionProfile(int file_id, RegionState& region_state,
-        std::shared_ptr<casacore::CoordinateSystem> csys, const AxisRange& z_range, int stokes_index, double& num_pixels);
+        std::shared_ptr<casacore::CoordinateSystem> csys, const AxisRange& z_range, int stokes_index, double& num_pixels,
+        const std::atomic<bool>& stopped);
 
     // Get computed stokes profiles for a region
     using ProfilesMap = std::map<CARTA::StatsType, std::vector<double>>;
@@ -152,7 +154,7 @@ private:
         CARTA::PvResponse& pv_response, GeneratedImage& pv_image);
     bool CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
         std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
-        GeneratedImage& pv_image);
+        GeneratedImage& pv_image, std::unique_lock<std::mutex> profile_lock);
 
     // Regions: key is region_id
     std::unordered_map<int, std::shared_ptr<Region>> _regions;
@@ -178,9 +180,10 @@ private:
         CARTA::StatsType::RMS, CARTA::StatsType::Sigma, CARTA::StatsType::SumSq, CARTA::StatsType::Min, CARTA::StatsType::Max,
         CARTA::StatsType::Extrema, CARTA::StatsType::NumPixels};
 
-    // PV generator, key is file_id.
-    std::unordered_map<int, bool> _stop_pv;      // cancel
+    // PV generator, key is file_id. Mutex for both maps.
+    std::unordered_map<int, std::shared_ptr<std::atomic<bool>>> _stop_pv;
     std::unordered_map<int, int> _pv_name_index; // name suffix for "keep"
+    std::mutex _pv_mutex;
 
     // PV preview, key is preview_id. Mutex to protect cut and cube in use.
     std::unordered_map<int, std::shared_ptr<PvPreviewCut>> _pv_preview_cuts;
