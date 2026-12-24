@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 * Added carta-zarr dependency and settings for reading Zarr images ([#1608](https://github.com/CARTAvis/carta-backend/issues/1608)).
+* Added Zarr file info and headers to the file browser ([#1609](https://github.com/CARTAvis/carta-backend/issues/1609)).
 * Added median, median absolute deviation, first and third quartiles, and interquartile range for image and region statistics and region spectral profiles ([#1421](https://github.com/CARTAvis/carta-backend/issues/1421)).
 
 ### Fixed
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed backend crash and wrong region statistics when several computed Stokes are calculated at the same time.
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
+* Fixed velocity range in file info for images whose spectral coordinate uses the optical convention ([#1731](https://github.com/CARTAvis/carta-backend/issues/1731)).
 * Fixed region export changing the mask used for matched-image statistics.
 
 ### Changed
