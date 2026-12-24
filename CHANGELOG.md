@@ -20,14 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.
-* Fixed regions losing their shape, and image expressions losing the mask of their condition, when saved as CASA images from an image without a mask.
-* Fixed saving a copy of a 2D CASA image with a new rest frequency also changing the original image.
-* Fixed the rest frequency and spectral frame being lost when saving an image with `RESTFREQ` in its header.
-* Fixed saving a region of an image whose polarization axis comes before the frequency axis, or that has no frequency axis.
-* Fixed wrong integrated flux of image fits on computed polarizations, and with beam tables of a single Stokes or channel, in images with multiple beams.
-* Fixed zero integrated flux in image fitting results for Jy/pixel images with a beam, and for Jy/beam images without one, which now show no flux.
-* Fixed image fitting with automatic initial values missing sources when the region or image has blank pixels.
-* Fixed blank Stokes planes or a backend crash when saving non-adjacent Stokes, such as I and U, of a MIRIAD image with a mask.
+* Fixed regions losing their shape, and image expressions losing the mask of their condition, when saved as CASA images from an image without a mask (B005).
+* Fixed saving a copy of a 2D CASA image with a new rest frequency also changing the original image (B009).
+* Fixed the rest frequency and spectral frame being lost when saving an image with `RESTFREQ` in its header (B029).
+* Fixed saving a region of an image whose polarization axis comes before the frequency axis, or that has no frequency axis (B010).
+* Fixed wrong integrated flux of image fits on computed polarizations, and with beam tables of a single Stokes or channel, in images with multiple beams (B023).
+* Fixed zero integrated flux in image fitting results for Jy/pixel images with a beam, and for Jy/beam images without one, which now show no flux (B033).
+* Fixed image fitting with automatic initial values missing sources when the region or image has blank pixels (B008).
+* Fixed a small memory leak in every image fit with automatic initial values (B313).
+* Fixed blank Stokes planes or a backend crash when saving non-adjacent Stokes, such as I and U, of a MIRIAD image with a mask (B325).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
