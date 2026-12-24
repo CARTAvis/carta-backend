@@ -510,3 +510,24 @@ TEST_F(RegionImportExportTest, Ds9GalacticSexagesimalLongitudeIsInDegrees) {
         EXPECT_NEAR(region_info.control_points(0).y(), 5.0, 0.1);
     }
 }
+
+TEST_F(RegionImportExportTest, CrtfKeepsImportedFontStyle) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    for (std::string font_style : {"normal", "bold", "italic", "bold-italic"}) {
+        carta::RegionHandler region_handler;
+        std::string expected = "fontstyle=" + font_style;
+        std::string contents = "#CRTFv0\nann text [[5pix, 5pix], \"A\"], font=Helvetica, " + expected + "\n";
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, CARTA::CRTF, contents, false, import_ack);
+        ASSERT_EQ(import_ack.region_styles_size(), 1);
+
+        std::map<int, CARTA::RegionStyle> region_style_map = {import_ack.region_styles().begin(), import_ack.region_styles().end()};
+        std::string filename;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(0, frame, CARTA::CRTF, CARTA::PIXEL, region_style_map, filename, false, export_ack);
+        auto exported = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+        EXPECT_NE(exported.find(expected + ","), std::string::npos) << exported;
+    }
+}

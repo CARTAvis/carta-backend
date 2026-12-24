@@ -491,7 +491,10 @@ void CrtfExporter::GetFontStyle(
 
         std::unordered_map<std::string, casa::AnnotationBase::FontStyle> font_style_map{{"", casa::AnnotationBase::NORMAL},
             {"Normal", casa::AnnotationBase::NORMAL}, {"Bold", casa::AnnotationBase::BOLD}, {"Italic", casa::AnnotationBase::ITALIC},
-            {"Italic Bold", casa::AnnotationBase::ITALIC_BOLD}};
+            {"Italic Bold", casa::AnnotationBase::ITALIC_BOLD},
+            // Names set by the importers
+            {"normal", casa::AnnotationBase::NORMAL}, {"bold", casa::AnnotationBase::BOLD}, {"italic", casa::AnnotationBase::ITALIC},
+            {"bold_italic", casa::AnnotationBase::ITALIC_BOLD}};
         auto region_style_fontstyle = region_style.annotation_style().font_style();
         if (font_style_map.find(region_style_fontstyle) != font_style_map.end()) {
             font_style = font_style_map[region_style_fontstyle];
