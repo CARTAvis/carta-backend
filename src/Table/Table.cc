@@ -309,9 +309,22 @@ bool Table::ConstructFromFITS(bool header_only) {
     if (_num_rows) {
         // Read entire table into a memory buffer
         auto buffer = std::make_unique<uint8_t[]>(size_bytes);
+        LONGLONG data_start(0);
+        fits_get_hduaddrll(file_ptr, nullptr, &data_start, nullptr, &status);
         fits_read_tblbytes(file_ptr, 1, 1, size_bytes, buffer.get(), &status);
+        bool has_all_rows = data_start + size_bytes <= file_ptr->Fptr->filesize;
         // File is no longer needed after table is read
-        fits_close_file(file_ptr, &status);
+        int close_status(0);
+        fits_close_file(file_ptr, &close_status);
+
+        if (status) {
+            // cfitsio also fails if only the padding after the last row is missing, so read the rows directly
+            std::ifstream file(_filename, std::ios::binary);
+            if (!has_all_rows || !file.seekg(data_start) || !file.read(reinterpret_cast<char*>(buffer.get()), size_bytes)) {
+                _parse_error_message = "Table is incomplete or cannot be read!";
+                return false;
+            }
+        }
 
         // Dynamic schedule of OpenMP division, as some columns will be easier to parse than others
         ThreadManager::ApplyThreadLimit();

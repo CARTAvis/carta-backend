@@ -4,8 +4,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 #include <gtest/gtest.h>
+
+#include <numeric>
+
 #include "CommonTestUtilities.h"
 #include "Table/Table.h"
+#include "Table/TableController.h"
 
 using namespace carta;
 
@@ -446,4 +450,49 @@ TEST_F(FitsTableTest, SecondRowWidthIsIgnored) {
     auto ra_column = DataColumn<double>::TryCast(table["RA"]);
     ASSERT_NE(ra_column, nullptr);
     EXPECT_EQ(ra_column->entries, ra);
+}
+
+TEST_F(FitsTableTest, IncompleteFile) {
+    auto path = TestRoot() / "data" / "generated" / "table_incomplete.fits";
+    const char* names[] = {"RA"};
+    const char* formats[] = {"1D"};
+    std::vector<double> ra(100);
+    std::iota(ra.begin(), ra.end(), 1.5);
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    LONGLONG data_start(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, ra.size(), 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_col(fptr, TDOUBLE, 1, 1, 1, ra.size(), ra.data(), &status);
+    fits_get_hduaddrll(fptr, nullptr, &data_start, nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    // Only the padding after the last row is missing
+    auto table_end = data_start + ra.size() * sizeof(double);
+    ASSERT_GT(fs::file_size(path), table_end);
+    fs::resize_file(path, table_end);
+    Table complete_table(path);
+    ASSERT_TRUE(complete_table.IsValid());
+    EXPECT_EQ(DataColumn<double>::TryCast(complete_table["RA"])->entries, ra);
+
+    fs::resize_file(path, table_end - 1);
+    Table cut_off_table(path);
+    EXPECT_FALSE(cut_off_table.IsValid());
+    EXPECT_FALSE(cut_off_table.ParseError().empty());
+
+    // A client may still ask for rows of the refused catalog, because it isn't told about the failure when a session resumes
+    TableController controller;
+    CARTA::OpenCatalogFile open_request;
+    open_request.set_directory(path.parent_path().string());
+    open_request.set_name(path.filename().string());
+    open_request.set_file_id(1);
+    CARTA::OpenCatalogFileAck open_response;
+    controller.OnOpenFileRequest(open_request, open_response);
+    EXPECT_FALSE(open_response.success());
+    EXPECT_EQ(open_response.message(), cut_off_table.ParseError());
+    CARTA::CatalogFilterRequest filter_request;
+    filter_request.set_file_id(1);
+    EXPECT_NO_THROW(controller.OnFilterRequest(filter_request, [](const CARTA::CatalogFilterResponse&) {}));
 }
