@@ -613,3 +613,97 @@ TEST_F(FitsTableTest, ScaledColumnsShowPhysicalValues) {
         EXPECT_TRUE(std::isnan(null_column->entries[2]));
     }
 }
+
+template <class T>
+std::vector<T> FilteredValues(
+    const std::vector<T>& values, CARTA::ComparisonOperator comparison_operator, double value, double secondary_value = 0) {
+    DataColumn<T> column("column");
+    column.entries = values;
+    IndexList rows;
+    column.FilterIndices(rows, false, comparison_operator, value, secondary_value);
+
+    // The same filter on all rows as a subset
+    IndexList subset(values.size());
+    std::iota(subset.begin(), subset.end(), 0);
+    column.FilterIndices(subset, true, comparison_operator, value, secondary_value);
+    EXPECT_EQ(subset, rows);
+    return column.GetColumnData(true, rows, 0, -1);
+}
+
+TEST_F(FitsTableTest, IntegerFilterWithFraction) {
+    using Values = std::vector<int32_t>;
+    Values values = {-3, -2, 1, 2, 3, 4};
+    EXPECT_EQ(FilteredValues(values, CARTA::Equal, 2.5), Values());
+    EXPECT_EQ(FilteredValues(values, CARTA::NotEqual, 2.5), values);
+    EXPECT_EQ(FilteredValues(values, CARTA::Lesser, 2.5), (Values{-3, -2, 1, 2}));
+    EXPECT_EQ(FilteredValues(values, CARTA::LessorOrEqual, 2.5), (Values{-3, -2, 1, 2}));
+    EXPECT_EQ(FilteredValues(values, CARTA::Greater, 2.5), (Values{3, 4}));
+    EXPECT_EQ(FilteredValues(values, CARTA::GreaterOrEqual, 2.5), (Values{3, 4}));
+    EXPECT_EQ(FilteredValues(values, CARTA::RangeClosed, -2.5, 2.5), (Values{-2, 1, 2}));
+    EXPECT_EQ(FilteredValues(values, CARTA::RangeOpen, -2.5, 2.5), (Values{-2, 1, 2}));
+
+    // Without a fraction, the limit itself counts
+    EXPECT_EQ(FilteredValues(values, CARTA::Equal, 2), (Values{2}));
+    EXPECT_EQ(FilteredValues(values, CARTA::RangeClosed, -2, 3), (Values{-2, 1, 2, 3}));
+    EXPECT_EQ(FilteredValues(values, CARTA::RangeOpen, -2, 3), (Values{1, 2}));
+}
+
+template <class T>
+void TestFilterOutsideRange() {
+    std::vector<T> none;
+    std::vector<T> all = {std::numeric_limits<T>::min(), 5, std::numeric_limits<T>::max()};
+    // The first limit above the range, and one that is far outside it
+    for (double above : {std::ldexp(1.0, std::numeric_limits<T>::digits), 1e30}) {
+        SCOPED_TRACE(above);
+        double below = -above - 1e4;
+        EXPECT_EQ(FilteredValues(all, CARTA::Equal, above), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::NotEqual, above), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::Lesser, above), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::LessorOrEqual, above), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::Greater, above), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::GreaterOrEqual, above), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::Equal, below), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::NotEqual, below), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::Lesser, below), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::LessorOrEqual, below), none);
+        EXPECT_EQ(FilteredValues(all, CARTA::Greater, below), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::GreaterOrEqual, below), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::RangeClosed, below, above), all);
+        EXPECT_EQ(FilteredValues(all, CARTA::RangeOpen, below, above), all);
+    }
+}
+
+TEST_F(FitsTableTest, IntegerFilterOutsideRange) {
+    TestFilterOutsideRange<uint8_t>();
+    TestFilterOutsideRange<int16_t>();
+    TestFilterOutsideRange<uint64_t>();
+}
+
+TEST_F(FitsTableTest, FilterWithNanMatchesNothing) {
+    // The frontend sends NaN for text that it can't parse, such as "> 1,000"
+    double nan = std::numeric_limits<double>::quiet_NaN();
+    std::vector<int32_t> integers = {-3, 0, 5};
+    std::vector<float> floats = {-3, 0, 5};
+    for (auto comparison_operator :
+        {CARTA::Equal, CARTA::Lesser, CARTA::LessorOrEqual, CARTA::Greater, CARTA::GreaterOrEqual, CARTA::RangeClosed, CARTA::RangeOpen}) {
+        SCOPED_TRACE(comparison_operator);
+        EXPECT_TRUE(FilteredValues(integers, comparison_operator, nan, 10).empty());
+        EXPECT_TRUE(FilteredValues(floats, comparison_operator, nan, 10).empty());
+    }
+    EXPECT_EQ(FilteredValues(integers, CARTA::NotEqual, nan), integers);
+    EXPECT_EQ(FilteredValues(floats, CARTA::NotEqual, nan), floats);
+}
+
+TEST_F(FitsTableTest, IntegerFilterKeepsLargeIds) {
+    // These differ by one, but are the same number as double
+    std::vector<int64_t> ids = {9007199254740992, 9007199254740993};
+    EXPECT_EQ(FilteredValues(ids, CARTA::Greater, 9007199254740992.0), (std::vector<int64_t>{9007199254740993}));
+    EXPECT_EQ(FilteredValues(ids, CARTA::Equal, 9007199254740992.0), (std::vector<int64_t>{9007199254740992}));
+}
+
+TEST_F(FitsTableTest, FloatFilterMatchesTypedNumber) {
+    std::vector<float> values = {0.1f, 0.2f, std::numeric_limits<float>::quiet_NaN()};
+    EXPECT_EQ(FilteredValues(values, CARTA::Equal, 0.1), (std::vector<float>{0.1f}));
+    EXPECT_EQ(FilteredValues(values, CARTA::NotEqual, 0.1).size(), 2);
+    EXPECT_EQ(FilteredValues(values, CARTA::LessorOrEqual, 0.2), (std::vector<float>{0.1f, 0.2f}));
+}
