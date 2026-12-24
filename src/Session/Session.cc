@@ -2292,6 +2292,12 @@ void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animati
         try {
             std::string err_message;
             auto active_frame_z = curr_frame.channel();
+            if (curr_frame.stokes() < 0 || curr_frame.stokes() >= animation._stokes_indices.size()) {
+                SendLogEvent(fmt::format("Animation stopped: polarization index {} is not in its list", curr_frame.stokes()), {"animation"},
+                    CARTA::ErrorSeverity::ERROR);
+                animation._stop_called = true;
+                return;
+            }
             auto active_frame_stokes = animation._stokes_indices[curr_frame.stokes()];
 
             if ((animation._context).is_group_execution_cancelled()) {
