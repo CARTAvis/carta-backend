@@ -380,6 +380,13 @@ TEST_F(FileExtInfoLoaderTest, GzFitsNameEntry) {
         "Name", "entry_test.fits.gz");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsAxisKeywordWithLetter) {
+    TestSession t_session;
+    t_session.TestGzFitsEntry(
+        {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"), Card("NAXIS2B", "5")},
+        "Shape", "[2, 2] (NA, NA)");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
     auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
     std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");

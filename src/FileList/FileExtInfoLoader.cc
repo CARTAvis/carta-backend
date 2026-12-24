@@ -610,7 +610,8 @@ void FileExtInfoLoader::AddInitialComputedEntries(const std::string& hdu, CARTA:
                 if (entry_num_value >= 0 && entry_num_value <= 999) { // The FITS standard limits NAXIS to 999
                     shape.resize(entry_num_value);
                 }
-            } else if (StringToInt(entry_name.substr(5), n) && n >= 1 && n <= shape.size()) { // NAXISn (1-based)
+            } else if (entry_name.find_first_not_of("0123456789", 5) == std::string::npos && StringToInt(entry_name.substr(5), n) &&
+                       n >= 1 && n <= shape.size()) { // NAXISn (1-based)
                 shape(n - 1) = entry_num_value;
             }
         } else if (entry_name.find("CTYPE") == 0) {
