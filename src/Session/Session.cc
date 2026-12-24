@@ -1341,6 +1341,7 @@ void Session::OnResumeSession(const CARTA::ResumeSession& message, uint32_t requ
                 if (region_id_info.first == 0) {
                     CARTA::Point cursor = region_id_info.second.control_points(0);
                     CARTA::SetCursor set_cursor_msg;
+                    set_cursor_msg.set_file_id(image.file_id());
                     *set_cursor_msg.mutable_point() = cursor;
                     OnSetCursor(set_cursor_msg, request_id);
                 } else {
@@ -1357,9 +1358,10 @@ void Session::OnResumeSession(const CARTA::ResumeSession& message, uint32_t requ
                 OnSetContourParameters(image.contour_settings(), true);
             }
 
-            // Set vector overlay
-            if (image.vector_overlay_settings().stokes_intensity() >= 0 || image.vector_overlay_settings().stokes_angle() >= 0) {
-                OnSetVectorOverlayParameters(image.vector_overlay_settings(), true);
+            // Set vector overlay. The frontend sends empty settings (smoothing factor 0, file id 0) for an image without one.
+            const auto& vector_overlay = image.vector_overlay_settings();
+            if (vector_overlay.smoothing_factor() > 0 && (vector_overlay.stokes_intensity() >= 0 || vector_overlay.stokes_angle() >= 0)) {
+                OnSetVectorOverlayParameters(vector_overlay, true);
             }
         }
     }
