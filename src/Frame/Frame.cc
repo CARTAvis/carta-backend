@@ -322,7 +322,7 @@ std::unique_ptr<DataWrapper> Frame::GetSlice(const StokesSlicer& stokes_slicer) 
     return nullptr;
 }
 
-bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter) {
+bool Frame::GetRasterData(int z, int stokes, std::vector<float>& image_data, CARTA::ImageBounds& bounds, int mip, bool mean_filter) {
     // apply bounds and downsample image cache
     if (!_valid) {
         return false;
@@ -354,7 +354,7 @@ bool Frame::GetRasterData(int z, std::vector<float>& image_data, CARTA::ImageBou
 
     Timer t;
 
-    auto channel = GetChannel(z, _stokes_index);
+    auto channel = GetChannel(z, stokes);
     if (!channel) {
         return false;
     }
@@ -402,7 +402,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
     int tile_width;
     int tile_height;
 
-    if (GetRasterTileData(z, tile_data_ptr, tile, tile_width, tile_height, error)) {
+    if (GetRasterTileData(z, stokes, tile_data_ptr, tile, tile_width, tile_height, error)) {
         size_t tile_image_data_size = sizeof(float) * tile_data_ptr->size(); // tile image data size in bytes
 
         if (is_current_z && ZStokesChanged(z, stokes)) {
@@ -479,7 +479,7 @@ bool Frame::FillRasterTileData(CARTA::RasterTileData& raster_tile_data, const Ti
 }
 
 bool Frame::GetRasterTileData(
-    int z, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error) {
+    int z, int stokes, std::shared_ptr<std::vector<float>>& tile_data_ptr, const Tile& tile, int& width, int& height, bool& error) {
     int mip = Tile::LayerToMip(tile.layer, _dims.width, _dims.height, TILE_SIZE, TILE_SIZE);
     if (mip == -1) {
         spdlog::error("Invalid tile layer {} for image size {}x{}.", tile.layer, _dims.width, _dims.height);
@@ -500,27 +500,32 @@ bool Frame::GetRasterTileData(
     width = std::ceil((float)req_width / mip);
     height = std::ceil((float)req_height / mip);
 
+    if (req_width <= 0 || req_height <= 0) {
+        return false; // tile is outside the image
+    }
+
     bool loaded_data(0);
 
-    if (mip > 1 && !Stokes::IsComputed(_stokes_index)) {
+    if (mip > 1 && !Stokes::IsComputed(stokes)) {
         // Try to load downsampled tile from mipmap
-        loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, _stokes_index, bounds, mip);
-    } else if (auto cache_tile_ptr = _image_cache->GetTile(z, _stokes_index, mip, bounds.x_min(), bounds.y_min())) {
-        // Try to load tile from tile cache:
-        // Could be a downsampled computed Stokes tile
-        // Could be a full-resolution tile if contours are disabled (so full channel is not loaded)
+        loaded_data = _loader->GetDownsampledRasterData(*tile_data_ptr, z, stokes, bounds, mip);
+    } else if (auto cache_tile_ptr = _image_cache->GetTile(z, stokes, mip, bounds.x_min(), bounds.y_min())) {
+        // The tile cache has full-resolution tiles only, and is not used when contours are enabled
         tile_data_ptr->assign(cache_tile_ptr->begin(), cache_tile_ptr->end());
         loaded_data = true;
     }
 
+    if (!loaded_data && mip == 1 && _loader->UseTileCache() && !_image_cache->HasChannel(z, stokes)) {
+        // Read only this tile, because the full channel may be large
+        auto tile_slicer = GetImageSlicer(
+            AxisRange(bounds.x_min(), bounds.x_max() - 1), AxisRange(bounds.y_min(), bounds.y_max() - 1), AxisRange(z), stokes);
+        tile_data_ptr->resize(tile_slicer.slicer.length().product());
+        return _loader->GetSlice(tile_slicer, tile_data_ptr->data());
+    }
+
     // Fall back to using the full image cache.
     if (!loaded_data) {
-        loaded_data = GetRasterData(z, *tile_data_ptr, bounds, mip, true);
-
-        if (loaded_data && mip > 1 && Stokes::IsComputed(_stokes_index)) {
-            // Try to save the downsampled computed Stokes tile in the cache
-            _image_cache->PutTile(z, _stokes_index, mip, bounds.x_min(), bounds.y_min(), tile_data_ptr);
-        }
+        loaded_data = GetRasterData(z, stokes, *tile_data_ptr, bounds, mip, true);
     }
 
     return loaded_data;
@@ -599,7 +604,7 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int z) {
         // Block averaging
         std::vector<float> raster_data;
         CARTA::ImageBounds image_bounds = Message::ImageBounds(0, _dims.width, 0, _dims.height);
-        if (GetRasterData(z, raster_data, image_bounds, _contour_settings.smoothing_factor, true)) {
+        if (GetRasterData(z, _stokes_index, raster_data, image_bounds, _contour_settings.smoothing_factor, true)) {
             // Perform contouring with an offset based on the block size, and a scale factor equal to block size
             offset = 0;
             scale = _contour_settings.smoothing_factor;
@@ -1018,6 +1023,10 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
     int x, y;
     point.ToIndex(x, y); // convert float to index into image array
 
+    // Another thread can change the current channel, so read it once
+    const int current_z(CurrentZ());
+    const int current_stokes(CurrentStokes());
+
     float cursor_value_with_current_stokes(0.0);
 
     // Get the cursor value with current stokes
@@ -1025,20 +1034,25 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
     {
         // First try full channel (channel cache or tile cache with contours enabled)
         float* channel_data;
-        if (auto cache_lock = _image_cache->GetChannel(_z_index, _stokes_index, channel_data)) {
+        if (auto cache_lock = _image_cache->GetChannel(current_z, current_stokes, channel_data)) {
             cursor_value_with_current_stokes = channel_data[(y * _dims.width) + x];
         } else {
             // Then try full-resolution tile
             int tile_x = tile_index(x);
             int tile_y = tile_index(y);
-            auto tile = _image_cache->GetTile(_z_index, _stokes_index, 1, tile_x, tile_y);
-            auto tile_width = tile_size(tile_x, _dims.width);
-            cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
+            if (auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y)) {
+                auto tile_width = tile_size(tile_x, _dims.width);
+                cursor_value_with_current_stokes = (*tile)[((y - tile_y) * tile_width) + (x - tile_x)];
+            } else if (auto slice = GetSlice(GetImageSlicer(AxisRange(x), AxisRange(y), AxisRange(current_z), current_stokes))) {
+                cursor_value_with_current_stokes = slice->data()[0];
+            } else {
+                return false;
+            }
         }
     }
 
     if (configs.empty()) { // Only send a spatial data message for the cursor value with current stokes
-        auto spatial_profile_message = Message::SpatialProfileData(x, y, CurrentZ(), CurrentStokes(), cursor_value_with_current_stokes);
+        auto spatial_profile_message = Message::SpatialProfileData(x, y, current_z, current_stokes, cursor_value_with_current_stokes);
         spatial_profile_messages.push_back(spatial_profile_message);
         return true;
     }
@@ -1057,21 +1071,21 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
 
     // Get point region spatial profile data with respect to the stokes (key)
     for (auto& [stokes_index, stokes_config] : stokes_configs) {
-        bool is_current_stokes(stokes_index == CurrentStokes());
+        bool is_current_stokes(stokes_index == current_stokes);
         float cursor_value(0.0);
 
         // Get the cursor value with stokes
         if (is_current_stokes) {
             cursor_value = cursor_value_with_current_stokes;
         } else {
-            StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(y), AxisRange(CurrentZ()), stokes_index);
+            StokesSlicer stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(y), AxisRange(current_z), stokes_index);
             if (auto slice = GetSlice(stokes_slicer)) {
                 cursor_value = slice->data()[0];
             }
         }
 
         // set message fields
-        auto spatial_profile_message = Message::SpatialProfileData(x, y, CurrentZ(), stokes_index, cursor_value);
+        auto spatial_profile_message = Message::SpatialProfileData(x, y, current_z, stokes_index, cursor_value);
 
         // add profiles
         std::vector<float> profile;
@@ -1120,7 +1134,7 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                     bounds.set_y_max(end);
                 }
 
-                have_profile = _loader->GetDownsampledRasterData(profile, CurrentZ(), stokes_index, bounds, mip);
+                have_profile = _loader->GetDownsampledRasterData(profile, current_z, stokes_index, bounds, mip);
             } else {
                 if (downsample) { // Round the endpoints if we're going to decimate
                     // These values will be used to resize the decimated data
@@ -1138,7 +1152,7 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                     // Use image cache to return full resolution data or prepare data for decimation
                     // First try full channel cache
                     float* channel_data;
-                    if (auto cache_lock = _image_cache->GetChannel(_z_index, _stokes_index, channel_data)) {
+                    if (auto cache_lock = _image_cache->GetChannel(current_z, current_stokes, channel_data)) {
                         profile.reserve(end - start);
                         if (is_x_profile) {
                             auto x_start = y * _dims.width;
@@ -1155,6 +1169,7 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                         have_profile = true;
                     } else { // Then try full-resolution tiles
                         profile.resize(end - start);
+                        bool have_tiles(true);
 
                         if (is_x_profile) {
                             int tile_y = tile_index(y);
@@ -1166,7 +1181,11 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                                 if (!ignore_interrupt && (tile_index(point.y, CHUNK_SIZE) != tile_index(tile_y, CHUNK_SIZE))) {
                                     return have_profile;
                                 }
-                                auto tile = _image_cache->GetTile(_z_index, _stokes_index, 1, tile_x, tile_y);
+                                auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
+                                if (!tile) {
+                                    have_tiles = false;
+                                    break;
+                                }
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1178,7 +1197,7 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                                 std::copy(tile_start, tile_end, profile_start);
                             }
 
-                            have_profile = true;
+                            have_profile = have_tiles;
                         } else if (is_y_profile) {
                             int tile_x = tile_index(x);
                             bool ignore_interrupt(_ignore_interrupt_Y_mutex.try_lock());
@@ -1189,7 +1208,11 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                                 if (!ignore_interrupt && (tile_index(point.x, CHUNK_SIZE) != tile_index(tile_x, CHUNK_SIZE))) {
                                     return have_profile;
                                 }
-                                auto tile = _image_cache->GetTile(_z_index, _stokes_index, 1, tile_x, tile_y);
+                                auto tile = _image_cache->GetTile(current_z, current_stokes, 1, tile_x, tile_y);
+                                if (!tile) {
+                                    have_tiles = false;
+                                    break;
+                                }
                                 auto tile_width = tile_size(tile_x, _dims.width);
                                 auto tile_height = tile_size(tile_y, _dims.height);
 
@@ -1203,19 +1226,20 @@ bool Frame::FillSpatialProfileData(PointXy& point, std::vector<CARTA::SetSpatial
                                     profile[profile_start + j - tile_start] = (*tile)[(j * tile_width) + (x - tile_x)];
                                 }
                             }
-                            have_profile = true;
+                            have_profile = have_tiles;
                         }
                     }
-                } else { // When required stokes is not the current stokes or the stokes needs to be computed
+                }
+
+                if (!have_profile) { // Required stokes is not the current stokes, or the data is not in the cache
                     // TODO computed current stokes is covered by the tile cache above
                     // TODO all of this should be refactored further; it's a special case of fetching raster data, except that the
                     // downsampling is 1D
-                    profile.reserve(end - start);
                     StokesSlicer stokes_slicer;
                     if (is_x_profile) {
-                        stokes_slicer = GetImageSlicer(AxisRange(start, end - 1), AxisRange(y), AxisRange(CurrentZ()), stokes_index);
+                        stokes_slicer = GetImageSlicer(AxisRange(start, end - 1), AxisRange(y), AxisRange(current_z), stokes_index);
                     } else if (is_y_profile) {
-                        stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(start, end - 1), AxisRange(CurrentZ()), stokes_index);
+                        stokes_slicer = GetImageSlicer(AxisRange(x), AxisRange(start, end - 1), AxisRange(current_z), stokes_index);
                     }
 
                     profile.resize(stokes_slicer.slicer.length().product());
