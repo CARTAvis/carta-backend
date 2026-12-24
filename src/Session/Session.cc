@@ -491,13 +491,13 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
         // Names in the expression are checked from the directory as the client gave it, not from where its symlinks lead
         std::string dir_path;
         if (!GetResolvedFilename(_top_level_folder, directory, "", err_message, &dir_path).empty()) {
-            auto loader = _loaders.Get(filename, dir_path);
+            // Not cached, because the loader cache cannot tell when a file in the expression has changed
+            auto loader = FileLoader::GetLoader(filename, dir_path);
             try {
                 loader->OpenFile(hdu);
                 auto image = loader->GetImage();
                 success = OnOpenFile(file_id, filename, image, &ack);
             } catch (const casacore::AipsError& err) {
-                _loaders.Remove(filename, dir_path);
                 err_message = err.getMesg();
             }
         }

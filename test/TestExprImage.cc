@@ -11,8 +11,31 @@
 #include "ImageData/FileLoader.h"
 #include "Logger/Logger.h"
 #include "Main/ProgramSettings.h"
+#include "Session/Session.h"
 
 using namespace carta;
+
+class ExprSession : public Session {
+public:
+    ExprSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+
+    // Opens the expression, returns its first pixel, and closes it again
+    float FirstPixel(const std::string& directory, const std::string& expr) {
+        CARTA::OpenFile open_message;
+        open_message.set_directory(directory);
+        open_message.set_file(expr);
+        open_message.set_lel_expr(true);
+        if (!OnOpenFile(open_message, 0, true)) {
+            ADD_FAILURE() << expr << " did not open";
+            return NAN;
+        }
+        auto image = _frames.at(0)->GetImage();
+        float value = image->getAt(casacore::IPosition(image->ndim(), 0));
+        image.reset();
+        DeleteFrame(0);
+        return value;
+    }
+};
 
 class ImageExprTest : public ::testing::Test {
 public:
@@ -192,4 +215,17 @@ TEST_F(ImageExprTest, ImageExprInLinkedFolder) {
     EXPECT_NO_THROW(loader->OpenFile(""));
 
     fs::remove_all(link_dir);
+}
+
+TEST_F(ImageExprTest, ReopenedExprReadsChangedFile) {
+    auto folder = TestRoot() / "data" / "generated";
+    auto input_path = folder / "expr_input.fits";
+    ExprSession session;
+
+    for (const auto& name : {"10x10.fits", "noise_10px_10px.fits"}) {
+        fs::remove(input_path);
+        fs::copy_file(FitsImages() / name, input_path);
+        EXPECT_FLOAT_EQ(session.FirstPixel(folder, "'expr_input.fits' + 10"), FitsDataReader(input_path).ReadPointXY(0, 0) + 10) << name;
+    }
+    fs::remove(input_path);
 }
