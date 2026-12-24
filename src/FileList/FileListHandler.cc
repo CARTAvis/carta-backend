@@ -121,41 +121,41 @@ void FileListHandler::GetFileList(CARTA::FileListResponse& file_list_response, c
 
     bool list_all_files(filter_mode == CARTA::AllFiles);
 
-    if (list_all_files) {
-        // Check if input directory is an image
-        std::string message;
-        casacore::String full_path(folder_path.path().absoluteName());
-        auto carta_file_type = FolderImageType(full_path, message);
-
-        if (carta_file_type != CARTA::FileType::UNKNOWN) {
-            // Add image with file info
-            // Directory is path above image
-            casacore::Path image_path(full_path);
-            std::string directory(image_path.dirName());
-            file_list_response.set_directory(directory);
-            // Parent is path above directory
-            casacore::Path dir_path(directory);
-            std::string parent(dir_path.dirName());
-            file_list_response.set_parent(parent);
-            // Image name is base name of image path
-            std::string name_only = image_path.baseName();
-            auto file_info = Message::AddFile(file_list_response, name_only);
-            // Add file info
-            FileInfoLoader info_loader = FileInfoLoader(full_path, carta_file_type);
-            info_loader.FillFileInfo(*file_info);
-            file_list_response.set_success(true);
-            return;
-        } else if (!message.empty()) {
-            // Unsupported image type
-            file_list_response.set_success(false);
-            file_list_response.set_message(message);
-            result_msg = {message, {"file_list"}, CARTA::ErrorSeverity::DEBUG};
-            return;
-        }
-    }
-
-    // Directory is a directory, not image
     try {
+        if (list_all_files) {
+            // Check if input directory is an image
+            std::string message;
+            casacore::String full_path(folder_path.path().absoluteName());
+            auto carta_file_type = FolderImageType(full_path, message);
+
+            if (carta_file_type != CARTA::FileType::UNKNOWN) {
+                // Add image with file info
+                // Directory is path above image
+                casacore::Path image_path(full_path);
+                std::string directory(image_path.dirName());
+                file_list_response.set_directory(directory);
+                // Parent is path above directory
+                casacore::Path dir_path(directory);
+                std::string parent(dir_path.dirName());
+                file_list_response.set_parent(parent);
+                // Image name is base name of image path
+                std::string name_only = image_path.baseName();
+                auto file_info = Message::AddFile(file_list_response, name_only);
+                // Add file info
+                FileInfoLoader info_loader = FileInfoLoader(full_path, carta_file_type);
+                info_loader.FillFileInfo(*file_info);
+                file_list_response.set_success(true);
+                return;
+            } else if (!message.empty()) {
+                // Unsupported image type
+                file_list_response.set_success(false);
+                file_list_response.set_message(message);
+                result_msg = {message, {"file_list"}, CARTA::ErrorSeverity::DEBUG};
+                return;
+            }
+        }
+
+        // Directory is a directory, not image
         // Iterate through directory to generate file list
         casacore::Directory start_dir(folder_path);
         casacore::DirectoryIterator dir_iter(start_dir);
