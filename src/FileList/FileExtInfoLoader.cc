@@ -16,6 +16,7 @@
 
 #include <casacore/casa/Quanta/MVAngle.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
+#include <casacore/coordinates/Coordinates/LinearCoordinate.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
 #include <casacore/images/Images/FITSImage.h>
 #include <casacore/images/Images/ImageFITSConverter.h>
@@ -1089,12 +1090,21 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
             auto xform = compressed_fits->GetTransformMatrix();
             auto proj_type = casacore::Projection::type(projection);
             auto to_rad = M_PI / 180.0;
-            casacore::DirectionCoordinate dir_coord(frame_type, proj_type, disp1_crval * to_rad, disp2_crval * to_rad, disp1_cdelt * to_rad,
-                disp2_cdelt * to_rad, xform, disp1_crpix - 1, disp2_crpix - 1);
-            casacore::Vector<casacore::String> units(2);
-            units = "rad";
-            dir_coord.setWorldAxisUnits(units);
-            coordsys.addCoordinate(dir_coord);
+            try {
+                casacore::DirectionCoordinate dir_coord(frame_type, proj_type, disp1_crval * to_rad, disp2_crval * to_rad,
+                    disp1_cdelt * to_rad, disp2_cdelt * to_rad, xform, disp1_crpix - 1, disp2_crpix - 1);
+                casacore::Vector<casacore::String> units(2);
+                units = "rad";
+                dir_coord.setWorldAxisUnits(units);
+                coordsys.addCoordinate(dir_coord);
+            } catch (const casacore::AipsError& err) {
+                // casacore does not support some projections, such as TAN-SIP
+                spdlog::debug("No direction ranges for compressed FITS: {}", err.getMesg());
+            }
+        }
+        if (coordsys.nCoordinates() == 0) {
+            // Placeholder, so that the spectral and stokes axis numbers match the image shape
+            coordsys.addCoordinate(casacore::LinearCoordinate(2));
         }
 
         // Make a spectral coordinate (if any) and add it to the coordinate system

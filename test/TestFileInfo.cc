@@ -251,6 +251,7 @@ public:
 
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
+    FRIEND_TEST(FileExtInfoLoaderTest, GzFitsUnsupportedProjection);
 };
 
 TEST_F(FileInfoLoaderTest, CasaFile) {
@@ -324,6 +325,41 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
         {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
             Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"), Card("CTYPE1A", "'GLAT-SIN'"), Card("CTYPE2A", "'GLON-SIN'")},
         "[2, 2] (RA, DEC)");
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsUnsupportedProjection) {
+    auto computed_entries = [](const std::string& projection) {
+        auto folder = TestRoot() / "data" / "generated";
+        std::string filename = "projection_test.fits.gz";
+        std::vector<std::string> cards = {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"),
+            Card("NAXIS2", "2"), Card("NAXIS3", "4"), Card("CTYPE1", "'RA---" + projection + "'"), Card("CRVAL1", "150.0"),
+            Card("CDELT1", "-0.001"), Card("CRPIX1", "1.0"), Card("CTYPE2", "'DEC--" + projection + "'"), Card("CRVAL2", "60.0"),
+            Card("CDELT2", "0.001"), Card("CRPIX2", "1.0"), Card("CTYPE3", "'FREQ'"), Card("CRVAL3", "1.0E9"), Card("CDELT3", "1.0E8"),
+            Card("CRPIX3", "1.0"), Card("CUNIT3", "'Hz'"), Card("SPECSYS", "'LSRK'"), Card("RADESYS", "'ICRS'")};
+        WriteGzFits(folder / filename, {{cards, std::string(64, '\0')}});
+
+        TestSession t_session;
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        CARTA::FileInfo file_info;
+        string message;
+        EXPECT_TRUE(t_session.FillExtendedFileInfo(extended_info_map, file_info, folder, filename, "", false, message)) << message;
+
+        std::map<std::string, std::string> entries;
+        for (const auto& [hdu, info] : extended_info_map) {
+            for (const auto& entry : info.computed_entries()) {
+                entries[entry.name()] = entry.value();
+            }
+        }
+        return entries;
+    };
+
+    // Only the sky ranges are missing for a projection that casacore does not support
+    auto expected = computed_entries("SIN");
+    EXPECT_EQ(expected.count("Frequency range"), 1);
+    EXPECT_EQ(expected.erase("RA range"), 1);
+    EXPECT_EQ(expected.erase("DEC range"), 1);
+    expected["Projection"] = "TAN-SIP";
+    EXPECT_EQ(computed_entries("TAN-SIP"), expected);
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
