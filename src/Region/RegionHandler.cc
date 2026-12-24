@@ -964,6 +964,7 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         }
         if (!cube_found) {
             _pv_preview_cubes[preview_id] = std::shared_ptr<PvPreviewCube>(new PvPreviewCube(cube_parameters));
+            _pv_preview_cubes[preview_id]->SetSourceFileName(frame->GetFileName());
         }
 
         // If preview cube changed, then frame for its preview image cube is invalid

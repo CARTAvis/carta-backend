@@ -687,6 +687,7 @@ TEST_F(PvGeneratorTest, PvPreview) {
     region_handler.CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image);
     EXPECT_TRUE(pv_response.success());
     EXPECT_FALSE(pv_response.cancel());
+    EXPECT_EQ(pv_image.name, "noise_3d_pv_preview.fits");
     EXPECT_TRUE(pv_response.has_preview_data());
     auto preview_data = pv_response.preview_data();
     EXPECT_EQ(preview_data.preview_id(), 0);
