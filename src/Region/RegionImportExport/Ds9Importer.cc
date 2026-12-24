@@ -116,6 +116,8 @@ void Ds9Importer::SetGlobals(std::string& file_line) {
 
 RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
     bool is_annotation(file_line[0] == '#');
+    size_t errors_size(_errors.size());
+    const std::string original_line(file_line); // parsing changes file_line
 
     // Parse region definition into parameters and properties
     std::vector<std::string> parameters;
@@ -178,12 +180,9 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
         std::vector<std::string> unsupported_regions{"projection", "annulus", "panda", "epanda", "bpanda", "composite"};
         if (std::find(unsupported_regions.begin(), unsupported_regions.end(), region_name) != unsupported_regions.end()) {
             _errors.append("DS9 " + region_name + " region not supported.\n");
-        } else {
-            bool is_annulus = (region_name == "ellipse" || region_name == "box") && parameters.size() > 6;
-            if (!is_annulus) { // error already appended
-                _errors.append("Invalid DS9 region syntax: " + region_name + "\n");
-            }
         }
+        // Show the line, after a more specific error if there is one
+        _errors.append((_errors.size() == errors_size ? "Invalid DS9 region syntax: " : "In line: ") + original_line + "\n");
     }
 
     return region_properties;

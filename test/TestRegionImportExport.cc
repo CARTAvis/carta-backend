@@ -645,3 +645,11 @@ TEST_F(RegionImportExportTest, Ds9CompositeKeepsAllShapes) {
     ASSERT_EQ(text_ack.region_styles_size(), 1);
     EXPECT_EQ(text_ack.region_styles().begin()->second.annotation_style().text_label0(), "a || b");
 }
+
+TEST_F(RegionImportExportTest, Ds9ErrorShowsTheLine) {
+    for (std::string line : {"circle(7,3) # color=red", "circle(4,abc,2)", " - box(5,5,4,2,0)", "blob(1,2)", "annulus(5,5,1,2)"}) {
+        auto import_ack = ImportContents(CARTA::DS9_REG, "image\ncircle(5,5,2)\n" + line + "\n");
+        EXPECT_EQ(import_ack.regions_size(), 1) << line;
+        EXPECT_THAT(import_ack.message(), testing::HasSubstr(line));
+    }
+}
