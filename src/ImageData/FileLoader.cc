@@ -125,8 +125,16 @@ typename FileLoader::ImageRef FileLoader::GetImage(bool check_data_type) {
 
 void FileLoader::CloseImageIfUpdated() {
     // Close image if updated when only the loader owns
-    if (_image.use_count() == 1 && ImageUpdated()) {
-        _image->tempClose();
+    try {
+        if (_image.use_count() == 1 && ImageUpdated()) {
+            _image->tempClose();
+        }
+    } catch (const casacore::AipsError& err) {
+        // The file is gone. Keep the image open, and warn only once.
+        if (_modify_time != 0) {
+            spdlog::warn("Cannot check whether {} has changed: {}", _filename, err.getMesg());
+            _modify_time = 0;
+        }
     }
 }
 
