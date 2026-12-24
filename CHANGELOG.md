@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed crash when a save request has an incomplete channel or Stokes range.
 * Fixed crash when saving to a path that the file system refuses, such as a name that is too long or a folder without access.
 * Fixed the full server path being shown in some errors of a failed save.
+* Fixed broken error message or crash when saving a region that doesn't exist (B359).
 * Fixed image fits of fractional polarization and polarization angle reporting an integrated flux in Jy.
 * Fixed image fitting failing when the region or image has an infinite pixel (B120).
 * Fixed crash when fitting with every parameter fixed, or without any components.
