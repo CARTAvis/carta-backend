@@ -710,3 +710,43 @@ TEST_F(PvGeneratorTest, PvPreviewRegionSwitchedToMatchedImage) {
     EXPECT_FALSE(expected.preview_data().image_data().empty());
     EXPECT_EQ(switched.preview_data().image_data(), expected.preview_data().image_data());
 }
+
+TEST_F(PvGeneratorTest, PvPreviewRegionOnePixelWideOrHigh) {
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10 image
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    auto csys = frame->CoordinateSystem();
+
+    auto get_preview = [&](std::vector<float> endpoints, float region_width, float region_height) {
+        carta::RegionHandler region_handler;
+        int file_id(0), cut_id(-1), preview_region_id(-1);
+        SetPvCut(region_handler, file_id, cut_id, endpoints, csys);
+        RegionState preview_region(
+            file_id, CARTA::RegionType::RECTANGLE, {Message::Point(5, 5), Message::Point(region_width, region_height)}, 0.0);
+        region_handler.SetRegion(preview_region_id, preview_region, csys);
+
+        auto pv_request = PvGeneratorTest::PvRequest(file_id, cut_id, 1, 0, 9);
+        auto preview_settings = pv_request.mutable_preview_settings();
+        preview_settings->set_region_id(preview_region_id);
+        preview_settings->set_rebin_xy(1);
+        preview_settings->set_rebin_z(1);
+        preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+
+        auto progress_callback = [&](float progress) {};
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image);
+        EXPECT_TRUE(pv_response.success());
+        return pv_response.preview_data().image_data();
+    };
+
+    // A region that only just contains the cut gives the same preview as a wider one
+    std::vector<float> vertical_cut = {5, 2, 5, 8};
+    auto expected_vertical = get_preview(vertical_cut, 3, 9);
+    EXPECT_FALSE(expected_vertical.empty());
+    EXPECT_TRUE(get_preview(vertical_cut, 1, 9) == expected_vertical);
+
+    std::vector<float> horizontal_cut = {2, 5, 8, 5};
+    auto expected_horizontal = get_preview(horizontal_cut, 9, 3);
+    EXPECT_FALSE(expected_horizontal.empty());
+    EXPECT_TRUE(get_preview(horizontal_cut, 9, 1) == expected_horizontal);
+}
