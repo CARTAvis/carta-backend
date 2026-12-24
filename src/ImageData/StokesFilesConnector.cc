@@ -249,10 +249,9 @@ bool StokesFilesConnector::OpenStokesFiles(const CARTA::ConcatStokesFiles& messa
     if (message.stokes_files_size() > 2) {
         int delt = 0;
         int stokes_fits_value = 0;
-        for (int i = 0; i < message.stokes_files_size(); ++i) {
-            int new_stokes_value = message.stokes_files(i).polarization_type();
+        for (const auto& loader_entry : _loaders) { // files are joined in this order, not in the order of the message
             int new_stokes_fits_value;
-            if (Stokes::ConvertFits(new_stokes_value, new_stokes_fits_value)) {
+            if (Stokes::ConvertFits(loader_entry.first, new_stokes_fits_value)) {
                 if (stokes_fits_value != 0) {
                     if (delt == 0) {
                         delt = new_stokes_fits_value - stokes_fits_value;

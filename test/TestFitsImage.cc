@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include "ImageData/FileLoader.h"
+#include "ImageData/StokesFilesConnector.h"
 #include "src/Frame/Frame.h"
 
 #include "CommonTestUtilities.h"
@@ -39,6 +40,27 @@ TEST_F(FitsImageTest, ExampleFriendTest) {
     std::unique_ptr<TestFrame> frame(new TestFrame(0, loader, "0"));
     EXPECT_TRUE(frame->IsValid());
     EXPECT_TRUE(frame->_open_image_error.empty());
+}
+
+TEST_F(FitsImageTest, HypercubeFilesInAnyOrder) {
+    using CARTA::PolarizationType;
+    auto concat = [](const std::vector<PolarizationType>& types) {
+        CARTA::ConcatStokesFiles message;
+        for (auto type : types) {
+            auto* stokes_file = message.add_stokes_files();
+            stokes_file->set_file("10x10.fits");
+            stokes_file->set_polarization_type(type);
+        }
+        CARTA::ConcatStokesFilesAck response;
+        std::shared_ptr<casacore::ImageConcat<float>> image;
+        std::string name;
+        StokesFilesConnector connector(FitsImages().string());
+        return connector.DoConcat(message, response, image, name);
+    };
+
+    EXPECT_TRUE(concat({PolarizationType::XX, PolarizationType::XY, PolarizationType::YX, PolarizationType::YY}));
+    EXPECT_TRUE(concat({PolarizationType::Q, PolarizationType::U, PolarizationType::I}));
+    EXPECT_FALSE(concat({PolarizationType::I, PolarizationType::Q, PolarizationType::V}));
 }
 
 TEST_F(FitsImageTest, CorrectShape2dImage) {
