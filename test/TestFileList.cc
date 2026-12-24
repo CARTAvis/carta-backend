@@ -8,6 +8,8 @@
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileListHandler.h"
+#include "Main/ProgramSettings.h"
+#include "Table/TableController.h"
 #include "Util/Message.h"
 
 using namespace carta;
@@ -196,4 +198,38 @@ TEST_F(FileListTest, TestFilterModes) {
     auto request4 = FileListTest::FileListRequest("data/images/mix/M17_SWex_unit.image", CARTA::FileListFilterMode::AllFiles);
     response = RequestFileList(TestRoot(), "", request4);
     TestFileListResponse(response, 1, 0);
+}
+
+TEST_F(FileListTest, CatalogFoldersInStartingFolder) {
+    auto top_level_folder = TestRoot() / "data" / "generated" / "catalog_folders";
+    fs::create_directories(top_level_folder / "start" / "tables");
+    fs::create_directories(top_level_folder / "tables");
+
+    auto& settings = ProgramSettings::GetInstance();
+    auto default_top_level_folder = settings.top_level_folder;
+    auto default_starting_folder = settings.starting_folder;
+    settings.top_level_folder = top_level_folder.string();
+
+    auto list_folder = [](const std::string& directory) {
+        CARTA::CatalogListRequest request;
+        request.set_directory(directory);
+        CARTA::CatalogListResponse response;
+        TableController().OnFileListRequest(request, response);
+        return response.success() ? response.directory() : "refused";
+    };
+
+    settings.starting_folder = (top_level_folder / "start").string();
+    EXPECT_EQ(list_folder("$BASE"), "start");
+    EXPECT_EQ(list_folder("$BASE/tables"), "start/tables");
+    EXPECT_EQ(list_folder("$BASE/.."), "");
+    EXPECT_EQ(list_folder("$BASE/../.."), "refused");
+    EXPECT_EQ(list_folder("$BASEX"), "refused");
+    EXPECT_EQ(list_folder("start/tables"), "start/tables");
+
+    settings.starting_folder = settings.top_level_folder;
+    EXPECT_EQ(list_folder("$BASE"), "");
+    EXPECT_EQ(list_folder("$BASE/tables"), "tables");
+
+    settings.top_level_folder = default_top_level_folder;
+    settings.starting_folder = default_starting_folder;
 }

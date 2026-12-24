@@ -53,6 +53,7 @@ protected:
     void ApplyFilter(const CARTA::FilterConfig& filter_config, TableView& view);
     static bool FilterParamsChanged(const std::vector<CARTA::FilterConfig>& filter_configs, std::string sort_column,
         CARTA::SortingType sorting_type, const TableViewCache& cached_config);
+    std::string ResolveStartingFolder(const std::string& directory) const;
     fs::path GetPath(std::string directory, std::string name = "");
     std::unordered_map<int, Table> _tables;
     std::unordered_map<int, TableViewCache> _view_cache;
