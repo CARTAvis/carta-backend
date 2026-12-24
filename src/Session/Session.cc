@@ -1059,7 +1059,7 @@ void Session::OnSetSpatialRequirements(const CARTA::SetSpatialRequirements& mess
         if (region_id == CURSOR_REGION_ID) {
             _frames.at(file_id)->SetSpatialRequirements(profiles);
             SendSpatialProfileData(file_id, region_id);
-        } else if (_region_handler->SetSpatialRequirements(region_id, file_id, _frames.at(file_id), profiles)) {
+        } else if (_region_handler && _region_handler->SetSpatialRequirements(region_id, file_id, _frames.at(file_id), profiles)) {
             SendSpatialProfileData(file_id, region_id);
         } else {
             string error = fmt::format("Spatial requirements failed for region {}: invalid region id or type", region_id);
@@ -1434,8 +1434,12 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         std::vector<GeneratedImage> collapse_results;
         CARTA::MomentResponse moment_response;
         if (region_id > 0) {
-            _region_handler->CalculateMoments(
-                file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
+            if (_region_handler) {
+                _region_handler->CalculateMoments(
+                    file_id, region_id, frame, progress_callback, moment_request, moment_response, collapse_results);
+            } else {
+                moment_response.set_message(fmt::format("Region {} has not been set", region_id));
+            }
         } else {
             StokesRegion stokes_region;
             int z_min(moment_request.spectral_range().min());

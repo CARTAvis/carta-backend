@@ -221,12 +221,17 @@ public:
         }
     }
 
-    CARTA::SaveFileAck SaveFile(const CARTA::SaveFile& save_file) {
-        _out_msgs.clear();
-        OnSaveFile(save_file, 0);
+    template <class T>
+    T TakeMessage() {
         std::pair<std::vector<char>, bool> message;
-        _out_msgs.try_pop(message);
-        return Message::DecodeMessage<CARTA::SaveFileAck>(std::string_view(message.first.data(), message.first.size()));
+        EXPECT_EQ(_out_msgs.size(), 1);
+        EXPECT_TRUE(_out_msgs.try_pop(message));
+        return Message::DecodeMessage<T>(std::string_view(message.first.data(), message.first.size()));
+    }
+
+    CARTA::SaveFileAck SaveFile(const CARTA::SaveFile& save_file) {
+        OnSaveFile(save_file, 0);
+        return TakeMessage<CARTA::SaveFileAck>();
     }
 
     using Session::_region_handler;
@@ -490,6 +495,21 @@ TEST_F(SaveRequestTest, UnknownRegionIsRefused) {
 
     session._region_handler = std::make_unique<carta::RegionHandler>();
     EXPECT_EQ(session.SaveFile(save_file).message(), "No region with id 7 found.");
+}
+
+TEST_F(SaveRequestTest, RegionRequestsBeforeFirstRegionAreRefused) {
+    TestSession session(std::make_shared<Frame>(0, FileLoader::GetLoader((folder / "cube.image").string()), ""));
+    CARTA::MomentRequest moment_request;
+    moment_request.set_region_id(1);
+    session.OnMomentRequest(moment_request, 0);
+    auto response = session.TakeMessage<CARTA::MomentResponse>();
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "Region 1 has not been set");
+
+    CARTA::SetSpatialRequirements spatial_requirements;
+    spatial_requirements.set_region_id(1);
+    session.OnSetSpatialRequirements(spatial_requirements);
+    EXPECT_EQ(session.TakeMessage<CARTA::ErrorData>().message(), "Spatial requirements failed for region 1: invalid region id or type");
 }
 
 TEST_F(SaveRequestTest, ErrorDoesNotShowTheTopLevelFolder) {
