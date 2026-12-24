@@ -253,6 +253,19 @@ public:
         }
     }
 
+    void TestGzFitsNumberOutOfRange() {
+        auto folder = TestRoot() / "data" / "generated";
+        std::string filename = "out_of_range_test.fits.gz";
+        WriteGzFits(folder / filename, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"),
+                                             Card("NAXIS2", "2"), Card("NAXIS3", "99999999999")},
+                                           std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        CARTA::FileInfo file_info;
+        string message;
+        EXPECT_FALSE(FillExtendedFileInfo(extended_info_map, file_info, folder, filename, "", false, message));
+        EXPECT_FALSE(message.empty());
+    }
+
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
 };
@@ -328,6 +341,11 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
         {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
             Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"), Card("CTYPE1A", "'GLAT-SIN'"), Card("CTYPE2A", "'GLON-SIN'")},
         "[2, 2] (RA, DEC)");
+}
+
+TEST_F(SessionFileInfoTest, NumberOutOfRangeIsAnError) {
+    TestSession t_session;
+    t_session.TestGzFitsNumberOutOfRange();
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {

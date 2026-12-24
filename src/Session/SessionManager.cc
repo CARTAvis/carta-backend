@@ -222,6 +222,10 @@ void SessionManager::OnMessage(WSType* ws, std::string_view sv_message, uWS::OpC
             std::string error = fmt::format("Error parsing {} message", CARTA::EventType_Name(event_type));
             spdlog::error(error);
             session->SendLogEvent(error, {"event"}, CARTA::ErrorSeverity::ERROR);
+        } catch (const std::exception& e) {
+            std::string error = fmt::format("Error handling {} message: {}", CARTA::EventType_Name(event_type), e.what());
+            spdlog::error(error);
+            session->SendLogEvent(error, {"event"}, CARTA::ErrorSeverity::ERROR);
         }
     } else if (op_code == uWS::OpCode::TEXT) {
         if (sv_message == "PING") {
