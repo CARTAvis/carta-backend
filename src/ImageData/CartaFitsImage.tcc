@@ -37,7 +37,6 @@ bool CartaFitsImage::GetDataSubset(int datatype, const casacore::Slicer& section
 
     // cfitsio params
     int anynul(0);
-    T* null_val(nullptr);
     int status(0);
 
     std::unique_lock<std::mutex> ulock(_fptr_mutex);
@@ -48,22 +47,6 @@ bool CartaFitsImage::GetDataSubset(int datatype, const casacore::Slicer& section
     }
 
     switch (datatype) {
-        case 8: {
-            fits_read_subset(fptr, TBYTE, start.data(), end.data(), inc.data(), &null_val, tmp_buffer.data(), &anynul, &status);
-            break;
-        }
-        case 16: {
-            fits_read_subset(fptr, TSHORT, start.data(), end.data(), inc.data(), &null_val, tmp_buffer.data(), &anynul, &status);
-            break;
-        }
-        case 32: {
-            fits_read_subset(fptr, TINT, start.data(), end.data(), inc.data(), &null_val, tmp_buffer.data(), &anynul, &status);
-            break;
-        }
-        case 64: {
-            fits_read_subset(fptr, TLONGLONG, start.data(), end.data(), inc.data(), &null_val, tmp_buffer.data(), &anynul, &status);
-            break;
-        }
         case -32: {
             float fnull_val(FLOAT_NAN);
             fits_read_subset(fptr, TFLOAT, start.data(), end.data(), inc.data(), &fnull_val, tmp_buffer.data(), &anynul, &status);
