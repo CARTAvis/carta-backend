@@ -30,8 +30,8 @@ std::unique_ptr<Column> Column::FromField(const pugi::xml_node& field) {
 
     if (type_string == "char" || type_string == "unicodeChar") {
         column = std::make_unique<DataColumn<std::string>>(name);
-    } else if (!array_size_string.empty()) {
-        // Can't support array-based column types other than char
+    } else if (!array_size_string.empty() && array_size_string != "1") {
+        // Can't support array-based column types other than char. An array of one value is read like a scalar
         column = std::make_unique<Column>(name);
     } else if (type_string == "int") {
         column = std::make_unique<DataColumn<int32_t>>(name);
