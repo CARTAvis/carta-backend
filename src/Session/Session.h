@@ -125,16 +125,13 @@ public:
     SessionContext& AnimationContext() {
         return _animation_context;
     }
-    void CancelAnimation() {
-        _animation_object->CancelExecution();
-    }
     bool BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id);
     bool ExecuteAnimationFrame();
-    void ExecuteAnimationFrameInner(int animation_id);
-    void StopAnimation(int file_id, const ::CARTA::AnimationFrame& frame);
+    void ExecuteAnimationFrameInner(AnimationObject& animation, int animation_id);
+    void StopAnimation();
     void HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message);
     int CurrentFlowWindowSize() {
-        return _animation_object->CurrentFlowWindowSize();
+        return std::atomic_load(&_animation_object)->CurrentFlowWindowSize();
     }
     void CancelExistingAnimation();
     void CheckCancelAnimationOnFileClose(int file_id);
@@ -176,13 +173,11 @@ public:
         return _base_context;
     }
     void SetWaitingTask(bool set_wait) {
-        _animation_object->_waiting_flow_event = set_wait;
-    }
-    bool WaitingFlowEvent() {
-        return _animation_object->_waiting_flow_event;
+        std::atomic_load(&_animation_object)->_waiting_flow_event = set_wait;
     }
     bool AnimationRunning() {
-        return _animation_object && !_animation_object->_stop_called;
+        auto animation = std::atomic_load(&_animation_object);
+        return animation && !animation->_stop_called;
     }
     int CalculateAnimationFlowWindow();
 
@@ -316,8 +311,8 @@ protected:
     // Handler for region creation, import/export, requirements, and data
     std::unique_ptr<RegionHandler> _region_handler;
 
-    // State for animation functions.
-    std::unique_ptr<AnimationObject> _animation_object;
+    // State for animation functions. A worker thread replaces it while other threads use it, so only use it through std::atomic_load/store.
+    std::shared_ptr<AnimationObject> _animation_object;
     volatile bool _animation_active;
 
     // Individual stokes files connector
