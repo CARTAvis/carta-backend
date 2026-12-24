@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -31,6 +32,10 @@ public:
     virtual void SetEmpty(size_t index) {};
     virtual void FillFromBuffer(const uint8_t* ptr, int num_rows, size_t stride) {};
     virtual void Resize(size_t capacity) {};
+    // Called once all rows are set. Returns a copy that shows empty cells as NaN, or nullptr if there are none or the column can't tell
+    virtual std::unique_ptr<Column> WithEmptyCells() {
+        return nullptr;
+    }
     virtual size_t NumEntries() const {
         return 0;
     }

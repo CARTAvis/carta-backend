@@ -5,6 +5,9 @@
 */
 
 #include <gtest/gtest.h>
+
+#include <fstream>
+
 #include "CommonTestUtilities.h"
 #include "Table/Table.h"
 
@@ -423,4 +426,90 @@ TEST_F(VoTableTest, CorrectScalarData) {
     EXPECT_FLOAT_EQ(scalar2_vals[0], 2.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[1], 4.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[2], 6.0f);
+}
+
+TEST_F(VoTableTest, EmptyIntegerCells) {
+    auto path = TestRoot() / "data" / "generated" / "table_empty_cells.xml";
+    std::string fields;
+    for (std::string type : {"unsignedByte", "short", "int"}) {
+        fields += fmt::format(
+            R"(<FIELD name="{0}" ID="{0}_id" datatype="{0}" unit="m" ucd="meta.id"><DESCRIPTION>About {0}</DESCRIPTION></FIELD>)", type);
+        fields += fmt::format(R"(<FIELD name="{0}_null" datatype="{0}"><VALUES null="99"/></FIELD>)", type);
+        fields += fmt::format(R"(<FIELD name="{0}_full" datatype="{0}"><VALUES null=""/></FIELD>)", type);
+    }
+    fields += R"(<FIELD name="last" datatype="int"/>)";
+    std::string rows;
+    // A row with values, one with empty cells, one with a blank cell, and one that ends before the last column
+    for (std::string cells : {"<TD>7</TD><TD>8</TD><TD>0</TD>", "<TD/><TD>99</TD><TD>5</TD>", "<TD> </TD><TD/><TD>6</TD>"}) {
+        rows += "<TR>" + cells + cells + cells + (rows.empty() ? "<TD>4</TD>" : "") + "</TR>";
+    }
+    std::ofstream(path) << "<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE>" << fields << "<DATA><TABLEDATA>" << rows
+                        << "</TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>";
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto expect_empty_after = [&](const std::string& name, double first_value) {
+        SCOPED_TRACE(name);
+        auto column = DataColumn<double>::TryCast(table[name]);
+        ASSERT_NE(column, nullptr);
+        ASSERT_EQ(column->entries.size(), 3);
+        EXPECT_EQ(column->entries[0], first_value);
+        EXPECT_TRUE(std::isnan(column->entries[1]));
+        EXPECT_TRUE(std::isnan(column->entries[2]));
+    };
+    for (std::string type : {"unsignedByte", "short", "int"}) {
+        expect_empty_after(type, 7);
+        expect_empty_after(type + "_null", 8);
+        EXPECT_EQ(table.GetColumnById(type + "_id"), table.GetColumnByName(type));
+        EXPECT_EQ(table[type]->unit, "m");
+        EXPECT_EQ(table[type]->ucd, "meta.id");
+        EXPECT_EQ(table[type]->description, "About " + type);
+    }
+    expect_empty_after("last", 4);
+
+    // Columns without empty cells keep their type
+    auto byte_column = DataColumn<uint8_t>::TryCast(table["unsignedByte_full"]);
+    auto short_column = DataColumn<int16_t>::TryCast(table["short_full"]);
+    auto int_column = DataColumn<int32_t>::TryCast(table["int_full"]);
+    ASSERT_TRUE(byte_column && short_column && int_column);
+    EXPECT_EQ(byte_column->entries, (std::vector<uint8_t>{0, 5, 6}));
+    EXPECT_EQ(short_column->entries, (std::vector<int16_t>{0, 5, 6}));
+    EXPECT_EQ(int_column->entries, (std::vector<int32_t>{0, 5, 6}));
+}
+
+TEST_F(VoTableTest, LongHeaderListsAllColumns) {
+    auto path = TestRoot() / "data" / "generated" / "long_header.xml";
+    std::string start("<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"first\" datatype=\"int\"/><!-- <DATA> ");
+    std::string end("--><!-- <DATA > --><DESCRIPTION><![CDATA[<DATA/>]]></DESCRIPTION><FIELD name=\"last\" datatype=\"int\"/>");
+
+    // The header is read in blocks of 64 KB: the tag lies across the first two, starts the second, or is further on
+    for (size_t data_position : {65536 - 3, 65536, 500000}) {
+        for (std::string data_tag : {"<DATA>", "<DATA >", "<DATA\n>"}) {
+            // The information has to come from the header alone, so the data can't be parsed
+            std::ofstream(path) << start << std::string(data_position - start.size() - end.size(), 'x') << end << data_tag << "<<<<<<<<";
+            Table table(path.string(), true);
+            EXPECT_TRUE(table.IsValid()) << data_position << data_tag << table.ParseError();
+            EXPECT_EQ(table.NumColumns(), 2) << data_position << data_tag;
+        }
+    }
+}
+
+TEST_F(VoTableTest, BrokenXmlHasMessage) {
+    auto path = TestRoot() / "data" / "generated" / "broken.xml";
+    std::ofstream(path)
+        << "<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"a\" datatype=int/><DATA></DATA></TABLE></RESOURCE></VOTABLE>";
+    for (bool header_only : {true, false}) {
+        Table table(path.string(), header_only);
+        EXPECT_FALSE(table.IsValid());
+        EXPECT_FALSE(table.ParseError().empty());
+    }
+}
+
+TEST_F(VoTableTest, FailOnHeaderWithoutEnd) {
+    auto path = TestRoot() / "data" / "generated" / "endless_header.xml";
+    std::ofstream(path) << "<?xml version=\"1.0\"?><VOTABLE><RESOURCE><TABLE><FIELD name=\"a\" datatype=\"int\"/><!--"
+                        << std::string(MAX_HEADER_SIZE, 'x') << "--></TABLE></RESOURCE></VOTABLE>";
+    Table table(path.string(), true);
+    EXPECT_FALSE(table.IsValid());
+    EXPECT_FALSE(table.ParseError().empty());
 }

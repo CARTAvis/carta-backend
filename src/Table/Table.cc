@@ -37,26 +37,52 @@ Table::Table(const std::string& filename, bool header_only) : _valid(false), _fi
     }
 }
 
+// Finds the <DATA> tag, but not in comments and CDATA sections. If there is none yet, position is set to where the search has to go on
+// once more text has been added.
+static size_t FindDataTag(const std::string& text, size_t& position) {
+    const std::string comment("<!--"), cdata("<![CDATA["), data_tag("<DATA");
+    while ((position = text.find('<', position)) != std::string::npos) {
+        if (text.size() - position < cdata.size()) {
+            return std::string::npos;
+        }
+        size_t next(position + 1);
+        if (text.compare(position, comment.size(), comment) == 0) {
+            next = text.find("-->", position + comment.size());
+        } else if (text.compare(position, cdata.size(), cdata) == 0) {
+            next = text.find("]]>", position + cdata.size());
+        } else if (text.compare(position, data_tag.size(), data_tag) == 0 &&
+                   std::string("> /\t\r\n").find(text[position + data_tag.size()]) != std::string::npos) {
+            return position;
+        }
+        if (next == std::string::npos) {
+            return std::string::npos;
+        }
+        position = next;
+    }
+    position = text.size();
+    return std::string::npos;
+}
+
 std::string Table::GetHeader(const std::string& filename) {
     std::ifstream in(filename);
     std::string header_string;
 
-    if (!in.good()) {
-        return header_string;
-    }
+    std::string block(HEADER_BLOCK_SIZE, 0);
+    size_t position(0);
 
-    // Measure entire file size to ensure we don't read past EOF
-    in.seekg(0, std::ios_base::end);
-    size_t header_size = std::min(size_t(in.tellg()), size_t(MAX_HEADER_SIZE));
-    header_string.resize(header_size);
-    in.seekg(0, std::ios_base::beg);
-    in.read(&header_string[0], header_string.size());
-    in.close();
+    while (header_string.size() < MAX_HEADER_SIZE) {
+        in.read(block.data(), block.size());
+        if (in.gcount() == 0) {
+            break;
+        }
+        header_string.append(block, 0, in.gcount());
 
-    // Resize to exclude the start of the <DATA> tag
-    auto data_index = header_string.find("<DATA>");
-    if (data_index != std::string::npos) {
-        header_string.resize(data_index);
+        // Resize to exclude the start of the <DATA> tag
+        auto data_index = FindDataTag(header_string, position);
+        if (data_index != std::string::npos) {
+            header_string.resize(data_index);
+            break;
+        }
     }
     return header_string;
 }
@@ -64,18 +90,24 @@ std::string Table::GetHeader(const std::string& filename) {
 bool Table::ConstructFromXML(bool header_only) {
     pugi::xml_document doc;
 
-    // read the first 64K only and construct a header from this
+    // read only as far as the data and construct a header from this
     if (header_only) {
         std::string header_string = GetHeader(_filename);
+        if (header_string.size() >= MAX_HEADER_SIZE) {
+            _parse_error_message = fmt::format("No XML element DATA in the first {} MB!", MAX_HEADER_SIZE / (1024 * 1024));
+            return false;
+        }
         auto result = doc.load_string(header_string.c_str(), pugi::parse_default | pugi::parse_fragment);
         if (!result && result.status != pugi::status_end_element_mismatch) {
             spdlog::error(result.description());
+            _parse_error_message = fmt::format("Cannot parse XML: {}", result.description());
             return false;
         }
     } else {
         auto result = doc.load_file(_filename.c_str(), pugi::parse_default | pugi::parse_embed_pcdata);
         if (!result) {
             spdlog::error(result.description());
+            _parse_error_message = fmt::format("Cannot parse XML: {}", result.description());
             return false;
         }
     }
@@ -245,6 +277,19 @@ bool Table::PopulateRows(const pugi::xml_node& table) {
         }
     }
 
+    for (auto& column : _columns) {
+        if (auto new_column = column->WithEmptyCells()) {
+            for (auto* column_map : {&_column_name_map, &_column_id_map}) {
+                for (auto& [key, mapped_column] : *column_map) {
+                    if (mapped_column == column.get()) {
+                        mapped_column = new_column.get();
+                    }
+                }
+            }
+            column = std::move(new_column);
+        }
+    }
+
     return true;
 }
 
@@ -261,6 +306,12 @@ bool Table::ConstructFromFITS(bool header_only) {
         status = 0;
         fits_close_file(file_ptr, &status);
         _parse_error_message = "File does not contain a FITS table!";
+        return false;
+    }
+    if (hdu_type == ASCII_TBL) {
+        // Its values are text, but the columns are read as binary numbers
+        _parse_error_message = "ASCII FITS tables are not supported, please use a binary FITS table or a VOTable!";
+        fits_close_file(file_ptr, &status);
         return false;
     }
 
