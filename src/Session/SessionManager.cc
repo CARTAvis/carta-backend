@@ -150,11 +150,6 @@ void SessionManager::OnConnect(WSType* ws) {
 void SessionManager::OnDisconnect(WSType* ws, int code, std::string_view message) {
     spdlog::debug("WebSocket closed with code {} and message '{}'.", code, message);
 
-    // Skip server-forced disconnects
-    if (code == 4003) {
-        return;
-    }
-
     // Get the Session object
     uint32_t session_id = static_cast<PerSocketData*>(ws->getUserData())->session_id;
 
