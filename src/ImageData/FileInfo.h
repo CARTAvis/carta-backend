@@ -27,7 +27,7 @@ struct ImageStats {
 
     std::vector<float> percentiles;
     std::vector<float> percentile_ranks;
-    std::vector<int> histogram_bins;
+    std::vector<int64_t> histogram_bins;
 
     bool valid = false;
     // Remove this check when we drop support for the old schema.
