@@ -2250,6 +2250,8 @@ void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& 
     // Clamp channels range
     if (save_file_msg.channels().size() > 0) {
         channels_start = std::min(std::max(save_file_msg.channels(0), 0), channels_max - 1);
+    }
+    if (save_file_msg.channels().size() > 1) {
         channels_end = std::min(std::max(save_file_msg.channels(1), channels_start), channels_max - 1);
     }
 
@@ -2262,7 +2264,11 @@ void Frame::ValidateChannelStokes(std::vector<int>& channels, std::vector<int>& 
     // Clamp stokes range
     if (save_file_msg.stokes().size() > 0) {
         stokes_start = std::min(std::max(save_file_msg.stokes(0), 0), stokes_max - 1);
+    }
+    if (save_file_msg.stokes().size() > 1) {
         stokes_end = std::min(std::max(save_file_msg.stokes(1), stokes_start), stokes_max - 1);
+    }
+    if (save_file_msg.stokes().size() > 2) {
         stokes_stride = std::round(std::min(std::max(save_file_msg.stokes(2), 1), stokes_max - stokes_start));
     }
 

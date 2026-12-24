@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/coordinates/Coordinates/LinearCoordinate.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
 #include <casacore/images/Images/PagedImage.h>
@@ -427,6 +428,44 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     EXPECT_TRUE(save("x.fits"));
     EXPECT_TRUE(fs::exists(tmp / "x.fits"));
     fs::remove_all(tmp);
+}
+
+class SaveRequestTest : public ::testing::Test {
+public:
+    fs::path folder = fs::canonical(fs::temp_directory_path()) / "carta-save-request-test";
+
+    void SetUp() override {
+        fs::remove_all(folder);
+        fs::create_directories(folder);
+        casacore::PagedImage<float> image(
+            casacore::IPosition(3, 4, 4, 5), casacore::CoordinateUtil::defaultCoords3D(), (folder / "cube.image").string());
+        image.set(1);
+    }
+
+    void TearDown() override {
+        fs::remove_all(folder);
+    }
+
+    CARTA::SaveFileAck Save(CARTA::SaveFile save_file) {
+        save_file.set_output_file_name("copy.fits");
+        save_file.set_output_file_type(CARTA::FileType::FITS);
+        save_file.set_keep_degenerate(true);
+        CARTA::SaveFileAck ack;
+        Frame frame(0, FileLoader::GetLoader((folder / "cube.image").string()), "");
+        frame.SaveFile(folder.string(), save_file, ack, nullptr);
+        return ack;
+    }
+};
+
+TEST_F(SaveRequestTest, RangeWithoutEndGoesToTheLastChannel) {
+    CARTA::SaveFile save_file;
+    save_file.add_channels(3);
+    auto ack = Save(save_file);
+    ASSERT_TRUE(ack.success()) << ack.message();
+
+    auto loader = FileLoader::GetLoader((folder / "copy.fits").string());
+    loader->OpenFile("0");
+    EXPECT_EQ(loader->GetImage()->shape(), casacore::IPosition(3, 4, 4, 2));
 }
 
 class SaveRestFrequencyTest : public ::testing::Test {
