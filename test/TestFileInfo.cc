@@ -6,6 +6,7 @@
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <hdf5.h>
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -253,12 +254,20 @@ public:
         }
     }
 
-    void TestGzFitsNumberOutOfRange() {
+    void TestNumberOutOfRange() {
         auto folder = TestRoot() / "data" / "generated";
-        std::string filename = "out_of_range_test.fits.gz";
-        WriteGzFits(folder / filename, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"),
-                                             Card("NAXIS2", "2"), Card("NAXIS3", "99999999999")},
-                                           std::string(16, '\0')}});
+        std::string filename = "out_of_range_test.hdf5";
+        fs::copy_file(Hdf5Images() / "10x10.hdf5", folder / filename, fs::copy_options::overwrite_existing);
+        fs::permissions(folder / filename, fs::perms::owner_write, fs::perm_options::add);
+
+        // The number in the name of a mipmap says how much smaller it is
+        hid_t file = H5Fopen((folder / filename).c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+        hid_t create_groups = H5Pcreate(H5P_LINK_CREATE);
+        H5Pset_create_intermediate_group(create_groups, 1);
+        EXPECT_GE(H5Lcreate_hard(file, "0/DATA", file, "0/MipMaps/DATA/DATA_XY_99999999999", create_groups, H5P_DEFAULT), 0);
+        H5Pclose(create_groups);
+        H5Fclose(file);
+
         std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
         CARTA::FileInfo file_info;
         string message;
@@ -345,7 +354,7 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
 
 TEST_F(SessionFileInfoTest, NumberOutOfRangeIsAnError) {
     TestSession t_session;
-    t_session.TestGzFitsNumberOutOfRange();
+    t_session.TestNumberOutOfRange();
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {

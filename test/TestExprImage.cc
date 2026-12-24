@@ -8,6 +8,9 @@
 #include <casacore/lattices/Lattices/PagedArray.h>
 #include <gtest/gtest.h>
 
+#include <chrono>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/CartaHdf5Image.h"
 #include "ImageData/FileLoader.h"
@@ -20,6 +23,12 @@ using namespace carta;
 class ExprSession : public Session {
 public:
     ExprSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+    ~ExprSession() {
+        // Opening an image queues a statistics task, which uses the session until it is deleted
+        while (GetRefCount() > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
 
     // Opens the expression, returns its first pixel, and closes it again
     float FirstPixel(const std::string& directory, const std::string& expr) {
