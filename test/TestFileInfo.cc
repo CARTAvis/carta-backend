@@ -329,6 +329,14 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
         "Shape", "[2, 2] (RA, DEC)");
 }
 
+TEST_F(FileExtInfoLoaderTest, GzFitsInvalidStokesLength) {
+    TestSession t_session;
+    t_session.TestGzFitsEntry({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                  Card("NAXIS3", "-1"), Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"),
+                                  Card("CTYPE3", "'STOKES'"), Card("CRPIX3", "1.0"), Card("CRVAL3", "1.0"), Card("CDELT3", "1.0")},
+        "Shape", "[2, 2, -1] (RA, DEC, STOKES)");
+}
+
 TEST_F(FileExtInfoLoaderTest, GzFitsStokesCodes) {
     auto cards = [](const std::string& crval, const std::string& cdelt) {
         return std::vector<std::string>{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"),

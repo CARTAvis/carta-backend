@@ -1142,7 +1142,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         }
 
         // Make a stokes coordinate (if any) and add it to the coordinate system
-        if (calc_stokes_range && axes.stokes >= 0 && axes.stokes < shape.size()) {
+        // A longer axis than there are Stokes types would repeat some, which StokesCoordinate refuses
+        if (calc_stokes_range && axes.stokes >= 0 && axes.stokes < shape.size() && shape[axes.stokes] > 0 &&
+            shape[axes.stokes] <= casacore::Stokes::NumberOfTypes) {
             if (stokes_crpix != 1) { // Get the stokes type for the first pixel
                 stokes_crval -= stokes_cdelt * (stokes_crpix - 1);
             }
