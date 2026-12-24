@@ -159,7 +159,11 @@ int main(int argc, char* argv[]) {
                     // normalize prefix by stripping leading and trailing slashes, and adding a single leading slash
                     std::regex normalized_prefix("^/*(.*?)/*$");
                     url_prefix = std::regex_replace(url_prefix, normalized_prefix, "/$1");
-                    spdlog::info("Using custom HTTP URL prefix '{}'.", url_prefix);
+                    if (url_prefix == "/") {
+                        url_prefix = "";
+                    } else {
+                        spdlog::info("Using custom HTTP URL prefix '{}'.", url_prefix);
+                    }
                 }
             }
 
