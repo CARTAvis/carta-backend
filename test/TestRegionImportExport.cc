@@ -547,3 +547,17 @@ TEST_F(RegionImportExportTest, Ds9PixelSuffixCountsFromOne) {
         EXPECT_NEAR(region_info.control_points(1).x(), 2.0, 1e-4); // sizes are not shifted
     }
 }
+
+TEST_F(RegionImportExportTest, Ds9RegionNameContainsGlobal) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    std::string contents = "global color=yellow width=3\nimage\ncircle(6,6,2) # width=7 text={global mean}\ncircle(6,6,2) # text={noise}\n";
+
+    CARTA::ImportRegionAck import_ack;
+    region_handler.ImportRegion(0, frame, CARTA::DS9_REG, contents, false, import_ack);
+    ASSERT_EQ(import_ack.region_styles_size(), 2);
+    for (const auto& [region_id, style] : import_ack.region_styles()) {
+        EXPECT_EQ(style.line_width(), style.name() == "noise" ? 3 : 7);
+    }
+}

@@ -50,7 +50,9 @@ void Ds9Importer::SetFileLineRegions(std::vector<std::string>& file_lines) {
             continue;
         }
 
-        if (line.find("global") != std::string::npos) {
+        std::string first_word;
+        std::istringstream(line) >> first_word;
+        if (first_word == "global") {
             SetGlobals(line);
             continue;
         }
