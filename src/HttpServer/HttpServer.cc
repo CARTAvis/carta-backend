@@ -174,7 +174,7 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
         file.seekg(0, std::ios::beg);
 
         std::vector<char> buffer(size);
-        if (size && file.read(buffer.data(), size)) {
+        if (size == 0 || file.read(buffer.data(), size)) {
             res->writeStatus(HTTP_200);
 
             if (gzip_compressed) {

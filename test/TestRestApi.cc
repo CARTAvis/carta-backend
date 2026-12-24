@@ -967,3 +967,12 @@ TEST_F(RestApiTest, CompressedFrontendFileHasTypeOfOriginal) {
     EXPECT_NE(headers.find("Content-Encoding: gzip"), std::string::npos) << headers;
     EXPECT_NE(headers.find("Content-Type: application/wasm"), std::string::npos) << headers;
 }
+
+TEST_F(RestApiTest, EmptyFrontendFileIsServed) {
+    WriteFrontendFile("index.html", "page");
+    WriteFrontendFile("empty.css", "");
+
+    auto headers = GetFrontendHeaders("/empty.css");
+    EXPECT_EQ(headers.substr(0, 12), "HTTP/1.1 200");
+    EXPECT_NE(headers.find("Content-Length: 0"), std::string::npos) << headers;
+}
