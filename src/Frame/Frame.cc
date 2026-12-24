@@ -1236,7 +1236,7 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
             if (downsample && _loader->HasMip(2) && !Stokes::IsComputed(stokes_index)) { // Use a mipmap dataset to return downsampled data
                 while (!_loader->HasMip(mip)) {
-                    mip /= 2;
+                    mip = std::max(mip / 2, 2); // halving may skip 2, which is always available here
                 }
 
                 // Select the bounds of data to downsample so that it contains the requested row or column

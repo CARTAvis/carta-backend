@@ -276,9 +276,9 @@ TEST_F(CursorSpatialProfileTest, LowResHdf5ProfileLowerMipAvailable) {
     std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
     Hdf5DataReader reader(path);
 
-    // mip 4 is requested, but the file only has a dataset for mip 2
+    // mips 4 and 3 are requested, but the file only has a dataset for mip 2
     std::vector<CARTA::SetSpatialRequirements_SpatialConfig> profiles = {
-        CursorSpatialProfileTest::SpatialConfig("x", 0, 0, 4), CursorSpatialProfileTest::SpatialConfig("y", 0, 0, 4)};
+        CursorSpatialProfileTest::SpatialConfig("x", 0, 0, 4), CursorSpatialProfileTest::SpatialConfig("y", 0, 0, 3)};
     frame->SetSpatialRequirements(profiles);
     frame->SetCursor(50, 50);
 
