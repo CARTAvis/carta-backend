@@ -264,6 +264,10 @@ TEST(NormalizeUnitTest, NormalizeCommonUnits) {
     unit = "DEGREE";
     NormalizeUnit(unit);
     EXPECT_EQ(unit, "deg");
+
+    unit = "DEGREES";
+    NormalizeUnit(unit);
+    EXPECT_EQ(unit, "deg");
 }
 
 TEST(UtilTest, CheckGildasUnit) {

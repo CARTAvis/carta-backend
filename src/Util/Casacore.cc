@@ -407,6 +407,7 @@ void NormalizeUnit(casacore::String& unit) {
     unit.gsub("beam-1.Jy", "Jy/beam");
     unit.gsub("beam^-1 Jy", "Jy/beam");
     unit.gsub("Pixel", "pixel");
+    unit.gsub("DEGREES", "deg");
     unit.gsub("DEGREE", "deg");
     unit.gsub("\"", "");
 
