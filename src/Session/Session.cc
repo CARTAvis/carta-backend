@@ -556,7 +556,9 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                 // TODO: Determine these dynamically. For now, this is hard-coded for all HDF5 features.
                 if (file_info.type() == CARTA::FileType::HDF5) {
                     feature_flags |= CARTA::FileFeatureFlags::ROTATED_DATASET;
-                    feature_flags |= CARTA::FileFeatureFlags::CUBE_HISTOGRAMS;
+                    if (loader->GetImageStats(0, ALL_Z).valid) {
+                        feature_flags |= CARTA::FileFeatureFlags::CUBE_HISTOGRAMS;
+                    }
                     feature_flags |= CARTA::FileFeatureFlags::CHANNEL_HISTOGRAMS;
                     if (has_mipmaps) {
                         feature_flags |= CARTA::FileFeatureFlags::MIP_DATASET;

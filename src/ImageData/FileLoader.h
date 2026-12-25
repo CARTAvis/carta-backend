@@ -199,12 +199,12 @@ protected:
     // Return stats data as a casacore::Array of type casacore::Double or casacore::Int64
     virtual std::unique_ptr<casacore::ArrayBase> GetStatsData(FileInfo::Data ds);
 
-    // Functions for loading individual types of statistics
-    virtual void LoadStats2DBasic(FileInfo::Data ds);
-    virtual void LoadStats2DHist();
+    // Functions for loading individual types of statistics. They return false if the data is missing or has another shape.
+    virtual bool LoadStats2DBasic(FileInfo::Data ds);
+    virtual bool LoadStats2DHist();
     virtual void LoadStats2DPercent();
-    virtual void LoadStats3DBasic(FileInfo::Data ds);
-    virtual void LoadStats3DHist();
+    virtual bool LoadStats3DBasic(FileInfo::Data ds);
+    virtual bool LoadStats3DHist();
     virtual void LoadStats3DPercent();
 
     // Flux density of a sum of 1, so that flux density = sum * factor. The factor follows the image unit, as in

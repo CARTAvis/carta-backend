@@ -48,6 +48,62 @@ public:
         group.unlink(name);
         group.createDataSet(name, type, data_space).write(values.data(), H5::PredType::NATIVE_DOUBLE);
     }
+
+    // Compares the statistics and the histogram of each plane with the pixels in the file
+    static void CheckPlaneStatistics(const std::string& path) {
+        auto loader = carta::FileLoader::GetLoader(path);
+        Frame frame(0, loader, "0");
+        ASSERT_TRUE(frame.IsValid());
+        Hdf5DataReader reader(path);
+        hsize_t width = frame.Width();
+        hsize_t height = frame.Height();
+
+        CARTA::SetStatsRequirements_StatsConfig stats_config;
+        stats_config.set_coordinate("z");
+        for (auto type : {CARTA::StatsType::NumPixels, CARTA::StatsType::Sum, CARTA::StatsType::Min, CARTA::StatsType::Max}) {
+            stats_config.add_stats_types(type);
+        }
+        frame.SetStatsRequirements(IMAGE_REGION_ID, {stats_config});
+
+        for (hsize_t stokes = 0; stokes < frame.NumStokes(); ++stokes) {
+            for (hsize_t z = 0; z < frame.Depth(); ++z) {
+                SCOPED_TRACE("stokes " + std::to_string(stokes) + " channel " + std::to_string(z));
+                std::string message;
+                frame.SetImageChannels(z, stokes, message);
+
+                hsize_t axis2 = frame.StokesAxis() == 2 ? stokes : z;
+                hsize_t axis3 = frame.StokesAxis() == 2 ? z : stokes;
+                double count(0), sum(0), min(INFINITY), max(-INFINITY);
+                for (double value : reader.ReadRegion({0, 0, axis2, axis3}, {width, height, axis2 + 1, axis3 + 1})) {
+                    if (std::isfinite(value)) {
+                        ++count;
+                        sum += value;
+                        min = std::min(min, value);
+                        max = std::max(max, value);
+                    }
+                }
+
+                std::map<CARTA::StatsType, double> stats;
+                auto stats_callback = [&](CARTA::RegionStatsData data) {
+                    for (auto& value : data.statistics()) {
+                        stats[value.stats_type()] = value.value();
+                    }
+                };
+                ASSERT_TRUE(frame.FillRegionStatsData(stats_callback, IMAGE_REGION_ID, 0));
+                EXPECT_EQ(stats[CARTA::StatsType::NumPixels], count);
+                EXPECT_NEAR(stats[CARTA::StatsType::Sum], sum, 1e-3 * count);
+                EXPECT_FLOAT_EQ(stats[CARTA::StatsType::Min], min);
+                EXPECT_FLOAT_EQ(stats[CARTA::StatsType::Max], max);
+
+                CARTA::Histogram histogram;
+                auto histogram_callback = [&](CARTA::RegionHistogramData data) { histogram = data.histograms(); };
+                ASSERT_TRUE(frame.FillRegionHistogramData(histogram_callback, IMAGE_REGION_ID, 0, true));
+                EXPECT_EQ(std::accumulate(histogram.bins().begin(), histogram.bins().end(), 0.0), count);
+                EXPECT_NEAR(histogram.mean(), sum / count, 1e-3);
+                EXPECT_NEAR(histogram.first_bin_center() - histogram.bin_width() / 2, min, 1e-3);
+            }
+        }
+    }
 };
 
 TEST_F(Hdf5ImageTest, BasicLoadingTest) {
@@ -225,4 +281,32 @@ TEST_F(Hdf5ImageTest, StatisticsKeepDoublePrecision) {
     auto loader = carta::FileLoader::GetLoader(path);
     Frame frame(0, loader, "0");
     EXPECT_NEAR(loader->GetImageStats(0, 0).basic_stats[CARTA::StatsType::Sigma], 0.1, 0.001);
+}
+
+TEST_F(Hdf5ImageTest, StatisticsOfStokesBeforeFrequency) {
+    CheckPlaneStatistics(Hdf5Images() / "10x10x2x5.hdf5");
+
+    // With as many channels as Stokes the stored statistics have the right shape but the wrong order
+    CheckPlaneStatistics(ChangedImage("1000x1000x2x2_nans.hdf5", "stokes_before_frequency.hdf5", [](H5::Group& group) {
+        for (auto [name, value] : {std::pair("CTYPE1", "RA---SIN"), {"CTYPE2", "DEC--SIN"}, {"CTYPE3", "STOKES"}, {"CTYPE4", "FREQ"}}) {
+            H5::StrType type(H5::PredType::C_S1, 9);
+            group.createAttribute(name, type, H5::DataSpace()).write(type, std::string(value));
+        }
+    }));
+}
+
+TEST_F(Hdf5ImageTest, MissingStatistics) {
+    for (std::string name : {"MIN", "MAX", "SUM", "SUM_SQ", "NAN_COUNT", "HISTOGRAM"}) {
+        SCOPED_TRACE(name);
+        auto path = ChangedImage("noise_iquv.hdf5", "missing_" + name + ".hdf5", [&](H5::Group& group) {
+            group.unlink("Statistics/XY/" + name);
+            group.unlink("Statistics/XYZ/" + name);
+        });
+        CheckPlaneStatistics(path);
+
+        // The cube histogram is calculated if this isn't valid
+        auto loader = carta::FileLoader::GetLoader(path);
+        Frame frame(0, loader, "0");
+        EXPECT_FALSE(loader->GetImageStats(0, ALL_Z).valid);
+    }
 }
