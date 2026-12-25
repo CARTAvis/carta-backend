@@ -38,6 +38,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the history of moment images of a whole image naming a region that covers only a quarter of it (B155).
 * Fixed wrong values and crashes when a cursor or point region profile is requested beyond the edge of the image (B344).
 * Fixed missing profiles and PV images of lines that start beyond the edge of an all-sky map (B167).
+* Fixed crash and refused HDF5 images when the rotated copy or a mipmap in the file cannot be used (B349).
+* Fixed crash and wrong values when HDF5 images store their statistics in another number type (B350).
+* Fixed zero or wrong statistics and empty histograms for HDF5 images whose stored statistics are incomplete or have Stokes before frequency (B093).
+* Fixed backend crash when previewing a PV image of a cube with frequency as its first or second axis (B085).
+* Fixed blank last row in PV previews when the last channels do not fill a rebinning bin (B103).
+* Fixed failed moment requests with the median coordinate and an excluded range across zero, and added a warning when the median coordinate is left out (B118).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
