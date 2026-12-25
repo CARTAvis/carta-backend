@@ -110,6 +110,10 @@ static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stat
     // Use ImageStatistics to fill statistics values according to type;
     // template type matches image type
     casacore::ImageStatistics<float> image_stats(cancellable_image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
+    // Computed images have NaN pixels without a mask, so count only finite values.
+    const casacore::Vector<float> finite_values(
+        std::vector<float>{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::max()});
+    image_stats.setInExCludeRange(finite_values, casacore::Vector<float>());
 
     size_t result_size(1); // expected size of returned vector per stat
     if (per_channel) {     // get stats per xy plane
@@ -148,9 +152,14 @@ static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stat
     casacore::Array<casacore::Double> num_points;
     if (needs_num_points) {
         image_stats.getStatistic(num_points, casacore::LatticeStatsBase::NPTS);
+        if (num_points.empty() && !image.shape().empty()) {
+            // casacore has no results at all without valid pixels, but computed polarizations need the NaN values
+            num_points.resize(casacore::IPosition(1, result_size));
+            num_points = 0.0;
+        }
     }
 
-    if (!image.shape().empty() && (!needs_num_points || !num_points.empty())) {
+    if (!image.shape().empty()) {
         std::vector<double> dbl_result;           // return value in stats_value map
         casacore::Array<casacore::Double> result; // ImageStatistics result
 
@@ -258,6 +267,9 @@ static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stat
                 }
                 case CARTA::StatsType::FluxDensity: {
                     ComputeFluxDensity(image, image_stats, dbl_result);
+                    if (dbl_result.size() != result_size) {
+                        dbl_result.clear(); // only blank channels have a value if the unit has no conversion or the beam is missing
+                    }
                     break;
                 }
                 default: {
@@ -347,6 +359,9 @@ void GetPositionStats(const casacore::ImageInterface<float>& image, casacore::Im
             const casacore::IPosition blc(image.region().slicer().start());
             casacore::IPosition min_pos, max_pos;
             image_stats.getMinMaxPos(min_pos, max_pos);
+            if (min_pos.empty() || max_pos.empty()) {
+                break; // no valid pixels
+            }
 
             if (carta_stats_type == CARTA::StatsType::MinPos) {
                 int_result = (blc + min_pos).asStdVector();

@@ -526,6 +526,69 @@ TEST_F(RegionStatsTest, TestQuantilesPerChannelIgnoreInvalidPixels) {
     EXPECT_DOUBLE_EQ(results.at(CARTA::StatsType::MedAbsDevMed)[0], 1.0);
 }
 
+TEST_F(RegionStatsTest, TestBasicStatisticsIgnoreInvalidPixelsWithoutMask) {
+    // PV, residual and computed images have blank pixels but no mask. The second channel is all blank.
+    casacore::TempImage<float> image(casacore::TiledShape(casacore::IPosition(3, 3, 2, 2)), casacore::CoordinateUtil::defaultCoords3D());
+    casacore::Array<float> pixels(image.shape(), FLOAT_NAN);
+    pixels(casacore::IPosition(3, 1, 0, 0)) = 1.0;
+    pixels(casacore::IPosition(3, 2, 0, 0)) = std::numeric_limits<float>::infinity();
+    pixels(casacore::IPosition(3, 0, 1, 0)) = 2.0;
+    pixels(casacore::IPosition(3, 1, 1, 0)) = 6.0;
+    image.put(pixels);
+    ASSERT_FALSE(image.isMasked());
+
+    const std::map<CARTA::StatsType, double> expected = {{CARTA::StatsType::NumPixels, 3}, {CARTA::StatsType::Sum, 9},
+        {CARTA::StatsType::Mean, 3}, {CARTA::StatsType::RMS, std::sqrt(41.0 / 3)}, {CARTA::StatsType::Sigma, std::sqrt(7.0)},
+        {CARTA::StatsType::SumSq, 41}, {CARTA::StatsType::Min, 1}, {CARTA::StatsType::Max, 6}, {CARTA::StatsType::Extrema, 6}};
+    std::vector<CARTA::StatsType> requested;
+    for (const auto& [type, value] : expected) {
+        requested.push_back(type);
+    }
+    for (bool per_channel : {false, true}) {
+        SCOPED_TRACE(per_channel ? "per channel" : "whole image");
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        ASSERT_TRUE(CalcStatsValues(results, requested, image, per_channel));
+        for (const auto& [type, value] : expected) {
+            SCOPED_TRACE(CARTA::StatsType_Name(type));
+            ASSERT_EQ(results[type].size(), per_channel ? 2 : 1);
+            EXPECT_DOUBLE_EQ(results[type][0], value);
+            if (per_channel && type == CARTA::StatsType::NumPixels) {
+                EXPECT_EQ(results[type][1], 0);
+            } else if (per_channel) {
+                EXPECT_TRUE(std::isnan(results[type][1]));
+            }
+        }
+    }
+}
+
+TEST_F(RegionStatsTest, TestNoExtremePositionsWithoutValidPixels) {
+    // Nothing catches an exception in the statistics task, so it would end the backend
+    casacore::TempImage<float> image(casacore::TiledShape(casacore::IPosition(2, 3, 3)), casacore::CoordinateUtil::defaultCoords2D());
+    image.set(FLOAT_NAN);
+    std::map<CARTA::StatsType, std::vector<double>> results;
+    ASSERT_TRUE(CalcStatsValues(results, {CARTA::StatsType::MinPos, CARTA::StatsType::MaxPos}, image, false));
+    for (auto type : {CARTA::StatsType::MinPos, CARTA::StatsType::MaxPos}) {
+        ASSERT_EQ(results[type].size(), 1);
+        EXPECT_TRUE(std::isnan(results[type][0]));
+    }
+}
+
+TEST_F(RegionStatsTest, TestFluxDensityHasOneValuePerChannel) {
+    // Computed polarization profiles combine these values by channel. A blank channel was the only one with a value here.
+    casacore::TempImage<float> image(casacore::TiledShape(casacore::IPosition(3, 3, 3, 2)), casacore::CoordinateUtil::defaultCoords3D());
+    casacore::Array<float> pixels(image.shape(), 1.0F);
+    pixels(casacore::IPosition(3, 0), casacore::IPosition(3, 2, 2, 0)) = FLOAT_NAN;
+    image.put(pixels);
+    for (const std::string unit : {"Jy/beam", "K.km/s"}) { // no beam, and no conversion
+        SCOPED_TRACE(unit);
+        image.setUnits(casacore::Unit(unit));
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        ASSERT_TRUE(CalcStatsValues(results, {CARTA::StatsType::FluxDensity}, image, true));
+        ASSERT_EQ(results[CARTA::StatsType::FluxDensity].size(), 2);
+        EXPECT_TRUE(std::isnan(results[CARTA::StatsType::FluxDensity][1]));
+    }
+}
+
 TEST_F(RegionStatsTest, TestImageQuantilesCachedTogether) {
     auto loader = FileLoader::GetLoader(FitsImages() / "noise_3d.fits");
     StatsCacheFrame frame(0, loader, "0");
