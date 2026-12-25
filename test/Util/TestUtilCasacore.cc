@@ -4,6 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/casa/System/AppInfo.h>
 #include <gtest/gtest.h>
 #include <filesystem>
 #include <fstream>
@@ -285,4 +286,10 @@ TEST(UtilTest, FolderImageType) {
     // Image folders have folder image type
     EXPECT_EQ(FolderImageType((pwd / "mix/M17_SWex_unit.image").string(), message), CARTA::FileType::CASA);
     EXPECT_EQ(FolderImageType((pwd / "mix/M17_SWex_unit.miriad").string(), message), CARTA::FileType::MIRIAD);
+}
+
+TEST(UtilTest, TemporaryImagesArePrivate) {
+    UsePrivateWorkDirectory();
+    fs::path temporary_image(casacore::AppInfo::workFileName(0, "TempLattice"));
+    EXPECT_EQ(fs::status(temporary_image.parent_path()).permissions(), fs::perms::owner_all);
 }

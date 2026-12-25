@@ -29,6 +29,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed crash when loading a hypercube if one of its files is no longer an image (B329).
 * Fixed high memory use when listing region files in a folder with a large mask image; region files over 100 MB are no longer previewed or imported (B331).
 * Fixed backend exiting for all users when a request throws an unexpected error, such as for a number out of range in a file header (B319).
+* Fixed requests for frontend files showing which folders exist outside the frontend folder (B345).
+* Fixed the missing content type of compressed frontend files, which kept the page at its start screen in WebKit (B183).
+* Fixed empty frontend files being answered with status 500 (B306).
+* Fixed the frontend not being served, or the backend exiting on macOS, with a plus sign in `--http_url_prefix` (B180).
+* Fixed crash when a client sends a message type that the backend does not handle (B047).
+* Fixed crash, or an answer going to the wrong script, when a script stops waiting while another one has sent a request (B336).
+* Fixed sessions not being removed when a connection closes with code 4003, which could also end the backend (B366).
+* Fixed the backend starting without access control when `CARTA_AUTH_TOKEN` is set but empty (B338).
+* Fixed file lists and images never loading when `event_thread_count` is below 1 (B064).
+* Fixed the backend exiting when the starting folder is missing and outside the top-level folder (B182).
+* Fixed crash when opening a MIRIAD image with a mask and very long rows (B362).
+* Fixed `--browser` using a file or folder with the browser's name in the launch folder instead of the installed browser on Linux (B337).
+* Fixed a zombie process being left behind by `--browser` on Linux (B304).
+* Fixed the backend sometimes reporting that the frontend is accessible when it has none (B299).
+* Fixed large temporary images being readable by other users of the computer (B340).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

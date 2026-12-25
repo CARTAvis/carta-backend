@@ -8,6 +8,7 @@
 
 #include <signal.h>
 #include <stdio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <queue>
 #include <sstream>
@@ -58,14 +59,12 @@ void WebBrowser::ParseCmd() {
 #else
     std::istringstream isstream(_cmd);
     std::copy(std::istream_iterator<std::string>(isstream), std::istream_iterator<std::string>(), std::back_inserter(_args));
-    fs::path path(_args[0]);
     std::error_code error_code;
 
-    if (!fs::exists(path, error_code)) {
-        path = SearchPath(_args[0]);
-    }
+    // Like a shell, look up a name without a slash only in PATH, never in the working directory
+    fs::path path = _args[0].find('/') == std::string::npos ? SearchPath(_args[0]) : fs::path(_args[0]);
 
-    _path_exists = !path.empty();
+    _path_exists = fs::exists(path, error_code);
     _args[0] = path.string();
 #endif
 }
@@ -134,6 +133,8 @@ void WebBrowser::OpenBrowser() {
         spdlog::warn("WebBrowser: Failed to fork a new process. CARTA can't start with the required settings in --browser.");
         _exit(0);
     }
+    // the first child ends at once
+    waitpid(pid, nullptr, 0);
 #endif
 }
 

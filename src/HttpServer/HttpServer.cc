@@ -126,9 +126,9 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     std::string url(req->getUrl());
     fs::path path = _http_root_folder;
 
-    // Trim prefix and any number of slashes before and after it
-    std::regex prefix(fmt::format("^/*{}/*", _url_prefix));
-    url = std::regex_replace(url, prefix, "");
+    // Trim the prefix, which every URL routed here starts with, and any number of slashes after it
+    url.erase(0, _url_prefix.size());
+    url.erase(0, url.find_first_not_of('/'));
 
     if (url.empty()) {
         path /= "index.html";
@@ -137,7 +137,12 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     }
 
     std::error_code error_code;
-    auto relative_path = fs::relative(path, _http_root_folder, error_code).string();
+    std::string relative_path;
+
+    // Do not look up paths with "..", because the status would show which folders exist outside the HTTP root folder
+    if (url.find("..") == std::string::npos) {
+        relative_path = fs::relative(path, _http_root_folder, error_code).string();
+    }
 
     // Prevent serving of any files outside the HTTP root folder
     if (error_code || !relative_path.size() || relative_path.find("..") != std::string::npos) {
@@ -169,13 +174,13 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
         file.seekg(0, std::ios::beg);
 
         std::vector<char> buffer(size);
-        if (size && file.read(buffer.data(), size)) {
+        if (size == 0 || file.read(buffer.data(), size)) {
             res->writeStatus(HTTP_200);
 
             if (gzip_compressed) {
                 res->writeHeader("Content-Encoding", "gzip");
             }
-            auto extension = path.extension();
+            auto extension = (gzip_compressed ? path.stem() : path).extension();
             auto it = MimeTypes.find(extension.string());
             if (it != MimeTypes.end()) {
                 auto val = it->second;
@@ -860,10 +865,8 @@ void HttpServer::HandleScriptingAction(Res* res, Req* req) {
             return;
         }
 
-        res->onAborted([this, session_id, res]() {
-            OnScriptingAbort(session_id, _scripting_request_id);
-            res->writeStatus(HTTP_500)->end();
-        });
+        res->onAborted(
+            [this, session_id, scripting_request_id = _scripting_request_id]() { OnScriptingAbort(session_id, scripting_request_id); });
     });
 }
 
