@@ -773,6 +773,38 @@ TEST_P(FluxDensityImageStatsTest, HDF5MatchesFITS) {
     }
 }
 
+TEST_F(RegionStatsTest, TestNoFluxDensityForPvImage) {
+    // The pixels of a PV image have no area on the sky. Only a sum of Jy/pixel doesn't need one.
+    casacore::Matrix<double> pc(2, 2, 0.0);
+    pc.diagonal() = 1.0;
+    casacore::Vector<casacore::String> names(2, "Offset"), units(2, "arcsec");
+    names(1) = "Frequency";
+    units(1) = "Hz";
+    casacore::CoordinateSystem coords;
+    coords.addCoordinate(casacore::LinearCoordinate(
+        names, units, casacore::Vector<double>(2, 0.0), casacore::Vector<double>(2, 1.0), pc, casacore::Vector<double>(2, 0.0)));
+    casacore::TempImage<float> image(casacore::TiledShape(casacore::IPosition(2, 4, 4)), coords);
+    image.set(1.0);
+    casacore::ImageInfo info;
+    info.setRestoringBeam(
+        casacore::GaussianBeam(casacore::Quantity(5, "arcsec"), casacore::Quantity(4, "arcsec"), casacore::Quantity(0, "deg")));
+    image.setImageInfo(info);
+
+    for (const std::string unit : {"Jy/beam", "Jy/sr", "Jy/arcsec2", "K", "Jy/pixel"}) {
+        SCOPED_TRACE(unit);
+        image.setUnits(casacore::Unit(unit));
+        std::map<CARTA::StatsType, std::vector<double>> results;
+        ASSERT_TRUE(CalcStatsValues(results, {CARTA::StatsType::FluxDensity}, image, false));
+        ASSERT_EQ(results[CARTA::StatsType::FluxDensity].size(), 1);
+        const double flux = results[CARTA::StatsType::FluxDensity][0];
+        if (unit == "Jy/pixel") {
+            EXPECT_DOUBLE_EQ(flux, 16);
+        } else {
+            EXPECT_TRUE(std::isnan(flux)) << flux;
+        }
+    }
+}
+
 TEST_F(RegionStatsTest, TestQuantileStatisticsReadLargeImageInTiles) {
     // The quantiles need several passes over the data. Holding a large image in memory for them used several times its size,
     // so they read it a tile at a time, as the basic statistics do.

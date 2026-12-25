@@ -1887,13 +1887,17 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
                 casacore::Vector<casacore::Double> increments(CoordinateSystem()->increment());
                 casacore::Vector<casacore::String> world_units = CoordinateSystem()->worldAxisUnits();
                 casacore::Quantity bmaj(currentBeam.major_axis(), casacore::Unit("arcsec"));
-                bmaj.convert(world_units(0));
                 casacore::Quantity bmin(currentBeam.minor_axis(), casacore::Unit("arcsec"));
-                bmin.convert(world_units(1));
-                double bmaj_pix = fabs(bmaj.getValue() / increments(0));
-                double bmin_pix = fabs(bmin.getValue() / increments(1));
 
-                beam_size = sqrt(bmaj_pix * bmin_pix);
+                // The beam has no size in pixels if an axis is not an angle, as in a PV image
+                if (bmaj.isConform(world_units(0)) && bmin.isConform(world_units(1))) {
+                    bmaj.convert(world_units(0));
+                    bmin.convert(world_units(1));
+                    double bmaj_pix = fabs(bmaj.getValue() / increments(0));
+                    double bmin_pix = fabs(bmin.getValue() / increments(1));
+
+                    beam_size = sqrt(bmaj_pix * bmin_pix);
+                }
             }
         }
 

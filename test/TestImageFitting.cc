@@ -488,6 +488,52 @@ TEST_F(ImageFittingTest, NoFluxForPolarizationNotInJy) {
     }
 }
 
+TEST_F(ImageFittingTest, NoFluxForPvImage) {
+    // The beam area can't be compared with a pixel of angle times frequency
+    const int size(48);
+    casacore::Array<float> pixels(casacore::IPosition(2, size, size));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size) - 24);
+        pixel = exp(-4 * log(2) * (dx * dx + dy * dy) / 64);
+        ++i;
+    }
+    casacore::Matrix<double> pc(2, 2, 0.0);
+    pc.diagonal() = 1.0;
+
+    for (bool reverse : {false, true}) {
+        SCOPED_TRACE(reverse ? "frequency on x" : "frequency on y");
+        casacore::Vector<casacore::String> names(2, "Offset"), units(2, "arcsec");
+        casacore::Vector<double> increments(2, 1.0);
+        const int spectral_axis(reverse ? 0 : 1);
+        names(spectral_axis) = "Frequency";
+        units(spectral_axis) = "Hz";
+        increments(spectral_axis) = 5e4;
+        casacore::CoordinateSystem coords;
+        coords.addCoordinate(
+            casacore::LinearCoordinate(names, units, casacore::Vector<double>(2, 0.0), increments, pc, casacore::Vector<double>(2, 0.0)));
+        auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), coords);
+        casacore::ImageInfo info;
+        info.setRestoringBeam(
+            casacore::GaussianBeam(casacore::Quantity(5, "arcsec"), casacore::Quantity(4, "arcsec"), casacore::Quantity(0, "deg")));
+        image->setImageInfo(info);
+        image->setUnits("Jy/beam");
+        image->put(pixels);
+        Frame frame(0, FileLoader::GetLoader(image, "pv-test"), "0");
+
+        CARTA::FittingRequest request;
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(23, 23), 1, Message::DoublePoint(7, 7), 0);
+        for (bool fixed : {false, false, false, false, false, false, true}) {
+            request.add_fixed_params(fixed);
+        }
+        CARTA::FittingResponse response;
+        GeneratedImage model_image, residual_image;
+        ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+        EXPECT_NEAR(response.result_values(0).amp(), 1, 0.01);
+        EXPECT_EQ(response.integrated_flux_values_size(), 0);
+    }
+}
+
 TEST_F(ImageFittingTest, IntegratedFluxFollowsUnitAndBeam) {
     auto path = FitsImages() / "128_128_gaussian_model_one_component.fits";
     SetInitialValues({1, 64, 64, 20, 20, 10, 135});

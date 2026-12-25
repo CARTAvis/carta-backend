@@ -437,6 +437,11 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
     if (!per_pixel) {
         auto increments = image.coordinates().increment();
         auto units = image.coordinates().worldAxisUnits();
+        // Quantity::get does not throw for other units, such as the frequency of a PV image
+        if (!casacore::Quantity(1.0, units[0]).isConform("rad") || !casacore::Quantity(1.0, units[1]).isConform("rad")) {
+            spdlog::warn("Cannot compute flux density for image axes that are not angles.");
+            return false;
+        }
         area_unit = casacore::Quantity(1.0, units[0]) * casacore::Quantity(1.0, units[1]);
         pixel_area = casacore::Quantity(std::fabs(increments[0] * increments[1]), area_unit.getUnit());
     }
