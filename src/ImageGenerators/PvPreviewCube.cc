@@ -25,7 +25,6 @@ namespace carta {
 PvPreviewCube::PvPreviewCube(const PreviewCubeParameters& parameters)
     : _cube_parameters(parameters),
       _origin(casacore::IPosition(2, 0, 0)),
-      _apply_mask(false),
       _stop_cube(false),
       _cancel_message("PV image preview cancelled.") {}
 
@@ -58,12 +57,8 @@ void PvPreviewCube::SetPreviewRegionOrigin(const casacore::IPosition& origin) {
     _origin = origin;
 }
 
-std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
-    GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage() {
     // Returns cached preview image; nullptr if not set
-    if (_preview_image && !CubeLoaded()) {
-        LoadCubeData(progress_callback, cancel, message);
-    }
     return _preview_image;
 }
 
@@ -74,22 +69,10 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
     // Returns false if sub_image not set, preview image fails, or cancelled.
     cancel = false;
 
-    if (_preview_image) {
-        // Image already created, load data if cancelled
-        if (!CubeLoaded()) {
-            LoadCubeData(progress_callback, cancel, message);
-        }
-        return _preview_image;
-    }
-
     if (sub_image.ndim() == 0) {
         message = "Preview region failed.";
         return _preview_image;
     }
-
-    // For data access, instead of RebinImage (too slow)
-    _preview_subimage = sub_image;
-    _apply_mask = apply_mask && sub_image.isMasked();
 
     if (DoRebin()) {
         try {
@@ -125,7 +108,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
         _preview_image.reset(new casacore::SubImage<float>(sub_image));
     }
 
-    LoadCubeData(progress_callback, cancel, message);
+    LoadCubeData(sub_image, apply_mask && sub_image.isMasked(), progress_callback, cancel, message);
     return _preview_image;
 }
 
@@ -201,21 +184,26 @@ bool PvPreviewCube::DoRebin() {
     return _cube_parameters.rebin_xy > 1 || _cube_parameters.rebin_z > 1;
 }
 
-void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+void PvPreviewCube::LoadCubeData(casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback,
+    bool& cancel, std::string& message) {
     try {
-        ReadCubeData(progress_callback, cancel);
+        ReadCubeData(sub_image, apply_mask, progress_callback, cancel);
         if (cancel) {
             message = _cancel_message;
         }
     } catch (const casacore::AipsError& err) {
         spdlog::error("Loading PV preview cube failed: {}", err.getMesg());
         message = "PV preview failed: the image file may be incomplete or have changed.";
-        // Without a preview image, the next request reads the image again
+    }
+
+    if (!CubeLoaded()) {
+        // The next request opens the image again: this one may have a part in its cache that could not be read
         _preview_image.reset();
     }
 }
 
-void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bool& cancel) {
+void PvPreviewCube::ReadCubeData(
+    casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback, bool& cancel) {
     // Cache preview image data in memory
     // First check if user cancelled.
     if (_stop_cube) {
@@ -226,8 +214,8 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
 
     Timer t;
     if (DoRebin()) {
-        int spectral_axis(_preview_subimage.coordinates().spectralAxisNumber());
-        auto subimage_shape = _preview_subimage.shape();
+        int spectral_axis(sub_image.coordinates().spectralAxisNumber());
+        auto subimage_shape = sub_image.shape();
 
         // Dimensions
         auto width = subimage_shape(0);
@@ -280,11 +268,11 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
                 casacore::Array<float> data;
                 start(spectral_axis) = ichan + rebin_chan;
                 casacore::Slicer channel_slicer(start, length);
-                _preview_subimage.getSlice(data, channel_slicer, true);
+                sub_image.getSlice(data, channel_slicer, true);
                 data.unique(); // contiguous, and not shared with the image
-                if (_apply_mask) {
+                if (apply_mask) {
                     casacore::Array<bool> mask;
-                    _preview_subimage.getMaskSlice(mask, channel_slicer, true);
+                    sub_image.getMaskSlice(mask, channel_slicer, true);
                     data(!mask) = FLOAT_NAN;
                 }
                 const float* channel_data = data.data();
@@ -328,19 +316,19 @@ void PvPreviewCube::ReadCubeData(GeneratorProgressCallback progress_callback, bo
         // No progress updates for each channel, but should be quick
         progress_callback(0.1);
         // Remove only the polarization axis: x, y and channel are needed even if their length is 1
-        auto cube_shape = _preview_subimage.shape();
+        auto cube_shape = sub_image.shape();
         if (cube_shape.size() == 4) {
-            int stokes_axis = _preview_subimage.coordinates().polarizationAxisNumber();
+            int stokes_axis = sub_image.coordinates().polarizationAxisNumber();
             if (stokes_axis < 0) {
-                stokes_axis = _preview_subimage.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
+                stokes_axis = sub_image.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
             }
             cube_shape = cube_shape.removeAxes(casacore::IPosition(1, stokes_axis));
         }
         // Reference avoids a second copy of the cube
-        auto data = _preview_subimage.get();
-        if (_apply_mask) {
+        auto data = sub_image.get();
+        if (apply_mask) {
             data.unique(); // it may share the image's pixels
-            data(!_preview_subimage.getMask()) = FLOAT_NAN;
+            data(!sub_image.getMask()) = FLOAT_NAN;
         }
         _cube_data.reference(data.reform(cube_shape));
         spdlog::performance("PV preview cube data (no rebin) loaded in {:.3f} ms", t.Elapsed().ms());
