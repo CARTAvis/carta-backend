@@ -467,7 +467,8 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
                     } else if (flux_unit.contains("sr-1") || per_unit == "sr") {
                         double pixel_area_sr = pixel_area.get("sr").getValue();
                         result.push_back(sum * pixel_area_sr);
-                    } else if (flux_unit.contains("arcsec-2") || per_unit == "arcsec2" || (flux_unit == "K" && per_unit.empty())) {
+                    } else if (flux_unit.contains("arcsec-2") || per_unit == "arcsec2" ||
+                               (per_unit.empty() && (flux_unit == "K" || flux_unit == "mK" || flux_unit == "uK"))) {
                         double pixel_area_arcsec2 = pixel_area.get("arcsec2").getValue();
                         result.push_back(sum * pixel_area_arcsec2);
                     }
