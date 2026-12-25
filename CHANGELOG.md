@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed image fits of fractional polarization and polarization angle reporting an integrated flux in Jy.
 * Fixed image fitting failing when the region or image has an infinite pixel (B120).
 * Fixed crash when fitting with every parameter fixed, or without any components.
+* Fixed image fitting failing when more than half of the pixels have the same value, such as zeros around a mosaic (B110).
+* Fixed image fitting with a free background giving a flux several times too large, and negative widths (B076).
+* Fixed NaN statistics for PV, residual and computed images with blank pixels (B105).
+* Fixed the flux of fits and the flux density of PV images being far too large (B095).
+* Fixed missing flux density for images in mK and uK (B107).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
