@@ -947,10 +947,10 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     auto preview_cut = _pv_preview_cuts.at(preview_id);
     pv_cut_lock.unlock();
 
-    auto preview_frame_id = GetPvPreviewFrameId(preview_id);
-    bool preview_frame_set = GetFrame(preview_frame_id) != nullptr;
-
+    // The preview frame is only set or erased together with its cube, with this lock
     std::unique_lock pv_cube_lock(_pv_cube_mutex);
+    auto preview_frame_id = GetPvPreviewFrameId(preview_id);
+    auto preview_frame = GetFrame(preview_frame_id);
     if (_pv_preview_cubes.find(preview_id) == _pv_preview_cubes.end() ||
         !_pv_preview_cubes.at(preview_id)->HasSameParameters(cube_parameters)) {
         // Preview cube changed, see if set for another preview ID
@@ -968,7 +968,7 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         }
 
         // If preview cube changed, then frame for its preview image cube is invalid
-        preview_frame_set = false;
+        preview_frame.reset();
         EraseFrame(preview_frame_id);
     }
 
@@ -978,32 +978,38 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
 
     // Set frame for preview image if needed
     Timer t;
-    if (!preview_frame_set || !preview_cube_loaded) {
+    if (!preview_frame || !preview_cube_loaded) {
         // Create or get cached preview image from PvPreviewCube. Progress callback for loading cube data if needed.
         bool cancel(false);
         std::string message;
         // Load one preview at a time, and do not collide with line spatial profile (coord sys copy crash)
         std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
         auto sub_image = std::make_unique<casacore::SubImage<float>>();
+        auto is_current_cube = [&] {
+            auto cube = _pv_preview_cubes.find(preview_id);
+            return cube != _pv_preview_cubes.end() && cube->second == preview_cube;
+        };
         auto preview_failed = [&] {
             if (!cancel) {
                 // Close the image before another preview uses it: casacore keeps a part that could not be read in its cache
                 sub_image.reset();
                 frame->CloseImage();
                 pv_cube_lock.lock();
-                auto cube = _pv_preview_cubes.find(preview_id);
-                if (cube != _pv_preview_cubes.end() && cube->second == preview_cube) {
-                    _pv_preview_cubes.erase(cube);
+                bool remove_preview = is_current_cube();
+                if (remove_preview) {
+                    _pv_preview_cubes.erase(preview_id);
                 }
                 pv_cube_lock.unlock();
                 profile_lock.unlock(); // a preview update locks _pv_cut_mutex first
 
-                // Remove the cut with its queue, unless a newer request replaced it
+                // Remove the cut with its queue, unless a newer request uses or replaced it
                 pv_cut_lock.lock();
+                pv_cube_lock.lock();
                 auto cut = _pv_preview_cuts.find(preview_id);
-                if (cut != _pv_preview_cuts.end() && cut->second == preview_cut) {
+                if (remove_preview && !_pv_preview_cubes.count(preview_id) && cut != _pv_preview_cuts.end() && cut->second == preview_cut) {
                     _pv_preview_cuts.erase(cut);
                 }
+                pv_cube_lock.unlock();
                 pv_cut_lock.unlock();
             }
             pv_response.set_cancel(cancel);
@@ -1013,8 +1019,7 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
 
         // The preview may have failed, or been closed or replaced, while this request waited
         pv_cube_lock.lock();
-        auto current_cube = _pv_preview_cubes.find(preview_id);
-        bool is_closed = current_cube == _pv_preview_cubes.end() || current_cube->second != preview_cube;
+        bool is_closed = !is_current_cube();
         pv_cube_lock.unlock();
         if (is_closed) {
             message = "PV preview was closed.";
@@ -1073,25 +1078,35 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         auto preview_loader = FileLoader::GetLoader(preview_image, "");
         auto preview_session_id(-1);
         bool load_image_cache(false); // the cube has the data
-        auto preview_frame = std::make_shared<Frame>(preview_session_id, preview_loader, "", DEFAULT_Z, load_image_cache);
+        preview_frame = std::make_shared<Frame>(preview_session_id, preview_loader, "", DEFAULT_Z, load_image_cache);
 
         if (!preview_frame->IsValid()) {
             message = "Failed to load image from preview settings.";
             return preview_failed();
         }
 
-        SetFrame(preview_frame_id, preview_frame);
+        // The preview may also have been closed or replaced during the load
+        pv_cube_lock.lock();
+        is_closed = !is_current_cube();
+        if (!is_closed) {
+            SetFrame(preview_frame_id, preview_frame);
+        }
+        pv_cube_lock.unlock();
+        if (is_closed) {
+            message = "PV preview was closed.";
+            return preview_failed();
+        }
     }
     spdlog::performance("PV preview cube and frame in {:.3f} ms", t.Elapsed().ms());
 
     bool quick_update(false);
     return CalculatePvPreviewImage(
-        preview_frame_id, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
+        preview_frame, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
 }
 
-bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
-    std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
-    GeneratedImage& pv_image) {
+bool RegionHandler::CalculatePvPreviewImage(std::shared_ptr<Frame> preview_frame, int preview_id, bool quick_update,
+    std::shared_ptr<PvPreviewCut> preview_cut, std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback,
+    CARTA::PvResponse& pv_response, GeneratedImage& pv_image) {
     // Calculate PV preview data using pv cut RegionState (in source image) and PvPreviewCube.
     // This method is the entry point for pv preview updates, where only the pv cut changed.
     // Get initial parameters to ensure cube did not change
@@ -1154,12 +1169,8 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 
     // Set new pv cut region in preview image.
     int preview_cut_id(TEMP_REGION_ID);
+    int frame_id = GetPvPreviewFrameId(preview_id);
     auto preview_cut_state = preview_cube->GetPvCutRegion(source_region_state, frame_id);
-    auto preview_frame = GetFrame(frame_id);
-    if (!preview_frame) {
-        pv_response.set_message("PV preview was closed.");
-        return false;
-    }
     auto preview_frame_csys = preview_frame->CoordinateSystem();
     if (!SetRegion(preview_cut_id, preview_cut_state, preview_frame_csys)) {
         pv_response.set_message("Failed to set line region in preview cube.");
@@ -1426,10 +1437,10 @@ bool RegionHandler::UpdatePvPreviewImage(
                 return preview_updated;
             }
             auto preview_cube = _pv_preview_cubes.at(preview_id);
+            auto preview_frame = GetFrame(GetPvPreviewFrameId(preview_id));
             pv_cube_lock.unlock();
 
-            auto frame_id = GetPvPreviewFrameId(preview_id);
-            if (!GetFrame(frame_id)) {
+            if (!preview_frame) {
                 spdlog::debug("No preview cube frame found");
                 return preview_updated;
             }
@@ -1441,7 +1452,7 @@ bool RegionHandler::UpdatePvPreviewImage(
                 CARTA::PvResponse pv_response;
                 GeneratedImage pv_image;
                 preview_updated = CalculatePvPreviewImage(
-                    frame_id, preview_id, no_histogram, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
+                    preview_frame, preview_id, no_histogram, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
                 cb(pv_response, pv_image);
             } else {
                 spdlog::debug("PV preview {} failed: cube data not loaded or no preview regions queued", preview_id);
