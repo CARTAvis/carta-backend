@@ -26,6 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed spatial profiles of computed Stokes being drawn several times too wide on large HDF5 images when zoomed out (B032).
 * Fixed region moments returning nothing when no other widget had used a region of the image (B035).
 * Fixed wrong values or a backend crash in PV previews with a preview region one pixel wide or high (B332).
+* Fixed backend crash when previewing a PV image of an incomplete or overwritten FITS file, and missing error message for a failed region spectral profile (B051).
+* Fixed masked pixels showing in PV previews (B056).
+* Fixed PV previews of matched images being cut from the wrong place (B052).
+* Fixed blank pixels being counted in the histogram of compressed PV previews (B147).
+* Fixed missing image name in the name of PV previews (B288).
+* Fixed backend crash when a line is moved or a PV preview is requested again while the preview is loading (B083).
+* Fixed PV previews staying refused after the image file could not be read once (B165).
+* Fixed blank PV preview after cancelling another preview with the same settings (B310).
+* Fixed moments with another rest frequency locking and changing a CASA image, which could leave a wrong rest frequency in it ([#1787](https://github.com/CARTAvis/carta-backend/issues/1787), B054).
+* Fixed the history of moment images of a whole image naming a region that covers only a quarter of it (B155).
+* Fixed wrong values and crashes when a cursor or point region profile is requested beyond the edge of the image (B344).
+* Fixed missing profiles and PV images of lines that start beyond the edge of an all-sky map (B167).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
