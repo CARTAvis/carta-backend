@@ -912,3 +912,58 @@ TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
         EXPECT_EQ(std::accumulate(bins.begin(), bins.end(), 0), 4 * 3); // 4 positions, 3 channels
     }
 }
+
+TEST_F(PvGeneratorTest, PvPreviewOfOtherAxisOrders) {
+    // The first two axes are shown as x and y, also if one of them is frequency. Pixels have the value 100 z + x.
+    for (auto order : {casacore::IPosition(3, 2, 0, 1), casacore::IPosition(3, 0, 2, 1)}) { // FREQ, RA, DEC and RA, FREQ, DEC
+        SCOPED_TRACE(order.toString());
+        auto path = TestRoot() / "data" / "generated" / fmt::format("preview_axes_{}.image", order[0]);
+        {
+            std::shared_ptr<casacore::ImageInterface<float>> source;
+            ASSERT_TRUE(OpenImage(source, FitsImages() / "noise_3d.fits")); // RA, DEC, FREQ
+            auto csys = source->coordinates();
+            casacore::Vector<casacore::Int> axes(order.asVector());
+            csys.transpose(axes, axes);
+            casacore::PagedImage<float> image(casacore::IPosition(3, 12, 10, 8), csys, path.string());
+            for (int z = 0; z < 8; ++z) {
+                for (int x = 0; x < 12; ++x) {
+                    image.putSlice(
+                        casacore::Array<float>(casacore::IPosition(3, 1, 10, 1), 100.0f * z + x), casacore::IPosition(3, x, 0, z));
+                }
+            }
+        }
+        std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
+        carta::RegionHandler region_handler;
+        int cut_id(-1);
+        std::vector<float> endpoints = {8.0, 5.0, 2.0, 5.0};
+        SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+        // The preview has the values of the full PV image
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        ASSERT_TRUE(region_handler.CalculatePvImage(PvRequest(0, cut_id, 1, 0, 7), frame, [](float) {}, pv_response, pv_image));
+        auto expected = pv_image.image->get().tovector();
+        ASSERT_EQ(expected.size() % 8, 0);
+        size_t width = expected.size() / 8;
+        EXPECT_GT(width, 4);
+        CmpVectors<float>(GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 7, 1), frame), expected, 1e-3);
+
+        std::vector<float> expected_rebin_z;
+        for (int z = 0; z < 8; z += 2) {
+            for (size_t x = 0; x < width; ++x) {
+                expected_rebin_z.push_back((expected[z * width + x] + expected[(z + 1) * width + x]) / 2);
+            }
+        }
+        CmpVectors<float>(GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 7, 2), frame), expected_rebin_z, 1e-3);
+
+        auto rebin_xy_request = PvPreviewRequest(0, cut_id, 1, 7, 1);
+        rebin_xy_request.mutable_preview_settings()->set_rebin_xy(2);
+        auto rebin_xy_values = GetPreviewValues(region_handler, rebin_xy_request, frame);
+        ASSERT_FALSE(rebin_xy_values.empty());
+        ASSERT_EQ(rebin_xy_values.size() % 8, 0);
+        width = rebin_xy_values.size() / 8;
+        for (size_t i = 0; i < rebin_xy_values.size(); ++i) {
+            EXPECT_EQ(std::floor(rebin_xy_values[i] / 100), i / width);
+        }
+    }
+}
