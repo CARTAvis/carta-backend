@@ -715,6 +715,73 @@ static fs::path WideSwizzledImage() {
     return path;
 }
 
+// An HDF5 image with swizzled data or a mipmap that the loader cannot use must open, and give the profiles of the image itself
+TEST_F(RegionSpectralProfileTest, UnusableSwizzledDataOrMipMap) {
+    const std::string swizzled_name("SwizzledData/ZYXW"), mip_name("MipMaps/DATA/DATA_XY_2");
+    const std::vector<hsize_t> swizzled_dims = {4, 10, 10, 5}, mip_dims = {4, 5, 5, 5};
+    auto add_dataset = [](H5::Group& group, const std::string& name, const H5::PredType& type, const std::vector<hsize_t>& dims) {
+        group.createDataSet(name, type, H5::DataSpace(dims.size(), dims.data()));
+    };
+    auto add_broken_link = [](H5::Group& group, const std::string& name) { group.link(H5G_LINK_SOFT, "/0/missing", name); };
+
+    std::vector<std::pair<std::string, std::function<void(H5::Group&)>>> cases = {
+        {"swizzled_type", [&](H5::Group& group) { add_dataset(group, swizzled_name, H5::PredType::NATIVE_DOUBLE, swizzled_dims); }},
+        {"swizzled_link", [&](H5::Group& group) { add_broken_link(group, swizzled_name); }},
+        {"swizzled_shape", [&](H5::Group& group) { add_dataset(group, swizzled_name, H5::PredType::NATIVE_FLOAT, {4, 5, 10, 5}); }},
+        {"mip_type", [&](H5::Group& group) { add_dataset(group, mip_name, H5::PredType::NATIVE_DOUBLE, mip_dims); }},
+        {"mip_shape", [&](H5::Group& group) { add_dataset(group, mip_name, H5::PredType::NATIVE_FLOAT, {4, 5, 5, 4}); }},
+        {"mip_link", [&](H5::Group& group) { add_broken_link(group, mip_name); }},
+        // The tiles that need the broken mipmap can only be made if the others aren't used either
+        {"one_mip_of_two", [&](H5::Group& group) {
+             add_dataset(group, mip_name, H5::PredType::NATIVE_FLOAT, mip_dims);
+             add_broken_link(group, "MipMaps/DATA/DATA_XY_4");
+         }}};
+
+    for (auto& [name, change] : cases) {
+        SCOPED_TRACE(name);
+        auto path = TestRoot() / "data" / "generated" / fmt::format("unusable_{}.hdf5", name);
+        fs::copy_file(Hdf5Images() / "noise_iquv.hdf5", path, fs::copy_options::overwrite_existing);
+        {
+            H5::H5File file(path, H5F_ACC_RDWR);
+            auto group = file.openGroup("0");
+            group.unlink(swizzled_name);
+            group.createGroup("MipMaps").createGroup("DATA");
+            change(group);
+        }
+
+        auto loader = carta::FileLoader::GetLoader(path);
+        std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+        ASSERT_TRUE(frame->IsValid()) << frame->GetErrorMessage();
+        EXPECT_FALSE(loader->HasMip(2));
+
+        Hdf5DataReader reader(path);
+        CARTA::SetSpectralRequirements_SpectralConfig config;
+        config.set_coordinate("z");
+        config.add_stats_types(CARTA::StatsType::Mean);
+
+        CARTA::SpectralProfileData cursor_data;
+        frame->SetCursor(5, 7);
+        ASSERT_TRUE(frame->SetSpectralRequirements(CURSOR_REGION_ID, {config}));
+        ASSERT_TRUE(frame->FillSpectralProfileData([&](CARTA::SpectralProfileData data) { cursor_data = data; }, CURSOR_REGION_ID, false));
+        CmpVectors<float>(GetSpectralProfileValues<float>(cursor_data.profiles(0)), reader.ReadRegion({5, 7, 0, 0}, {6, 8, 5, 1}));
+
+        carta::RegionHandler region_handler;
+        int region_id(-1);
+        CARTA::SpectralProfileData region_data;
+        ASSERT_TRUE(SetRegion(region_handler, 0, region_id, {0, 0, 0, 3, 3, 3, 3, 0}, frame->CoordinateSystem(), false));
+        ASSERT_TRUE(region_handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+        ASSERT_TRUE(
+            region_handler.FillSpectralProfileData([&](CARTA::SpectralProfileData data) { region_data = data; }, region_id, 0, false));
+        EXPECT_EQ(region_data.progress(), 1.0);
+        auto means = GetSpectralProfileValues<double>(region_data.profiles(0));
+        ASSERT_EQ(means.size(), 5);
+        for (hsize_t z = 0; z < means.size(); ++z) {
+            auto pixels = reader.ReadRegion({0, 0, z, 0}, {4, 4, z + 1, 1});
+            EXPECT_NEAR(means[z], std::accumulate(pixels.begin(), pixels.end(), 0.0) / 16, 1e-6) << "channel " << z;
+        }
+    }
+}
+
 // The results must be those of the new region, also when it has the bounding box and the id of the old region
 TEST_F(RegionSpectralProfileTest, NewRegionWithSameBoundingBox) {
     const std::vector<float> square = {0, 0, 9, 0, 9, 9, 0, 9};

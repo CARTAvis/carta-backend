@@ -359,13 +359,12 @@ bool Frame::SetImageChannels(int new_z, int new_stokes, std::string& message) {
                 if (!(_use_tile_cache && _loader->HasMip(2)) || Stokes::IsComputed(_stokes_index)) {
                     // Reload the full channel cache for loaders which use it
                     FillImageCache();
-                } else {
-                    // Don't reload the full channel cache here because we may not need it
+                }
+                // Otherwise don't reload the full channel cache here because we may not need it
 
-                    if (_use_tile_cache) {
-                        // invalidate / clear the full resolution tile cache
-                        _tile_cache.Reset(_z_index, _stokes_index);
-                    }
+                if (_use_tile_cache && !Stokes::IsComputed(_stokes_index)) {
+                    // invalidate / clear the full resolution tile cache, which profiles use even if the image cache is filled
+                    _tile_cache.Reset(_z_index, _stokes_index);
                 }
 
                 updated = true;

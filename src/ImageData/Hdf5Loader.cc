@@ -33,11 +33,29 @@ void Hdf5Loader::AllocateImage(const std::string& hdu) {
         _coord_sys = std::shared_ptr<casacore::CoordinateSystem>(static_cast<casacore::CoordinateSystem*>(_image->coordinates().clone()));
         _data_type = hdf5_image->internalDataType();
 
-        // Load swizzled image lattice
+        // Load swizzled image lattice and mips. If one cannot be used, the image is read instead.
+        _swizzled_image.reset();
+        _mipmaps.clear();
+        auto open_lattice = [&](const std::string& name, const casacore::IPosition& shape) {
+            std::unique_ptr<casacore::HDF5Lattice<float>> lattice;
+            try {
+                lattice =
+                    std::make_unique<casacore::HDF5Lattice<float>>(std::make_shared<casacore::HDF5File>(_filename), name, selected_hdu);
+                if (!lattice->shape().isEqual(shape)) {
+                    throw casacore::AipsError("its shape does not match the image.");
+                }
+            } catch (const casacore::AipsError& err) {
+                spdlog::warn("Not using dataset {} of {}: {}", name, _filename, err.getMesg());
+                lattice.reset();
+            }
+            return lattice;
+        };
+
         if (HasData(FileInfo::Data::SWIZZLED)) {
-            _swizzled_image = std::unique_ptr<casacore::HDF5Lattice<float>>(
-                new casacore::HDF5Lattice<float>(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(_filename)),
-                    DataSetToString(FileInfo::Data::SWIZZLED), selected_hdu));
+            // The first and the last axis of XY, XYZ are swapped; W stays last
+            auto swizzled_shape = _image_shape;
+            std::swap(swizzled_shape[0], swizzled_shape[std::min<size_t>(_num_dims, 3) - 1]);
+            _swizzled_image = open_lattice(DataSetToString(FileInfo::Data::SWIZZLED), swizzled_shape);
         }
 
         // save the data layout and known mips
@@ -45,14 +63,28 @@ void Hdf5Loader::AllocateImage(const std::string& hdu) {
         _layout = H5Pget_layout(H5Dget_create_plist(dset->getHid()));
 
         if (HasData("MipMaps/DATA")) {
-            casacore::HDF5Group mipmap_group(hdf5_image->Group()->getHid(), "MipMaps/DATA", true);
-            for (auto& name : casacore::HDF5Group::linkNames(mipmap_group)) {
-                std::regex re("DATA_XY_(\\d+)");
+            std::vector<casacore::String> mip_names;
+            try {
+                mip_names = casacore::HDF5Group::linkNames(casacore::HDF5Group(hdf5_image->Group()->getHid(), "MipMaps/DATA", true));
+            } catch (const casacore::AipsError& err) {
+                spdlog::warn("Not using the mipmaps of {}: {}", _filename, err.getMesg());
+            }
+            std::regex re("DATA_XY_([1-9]\\d{0,8})");
+            for (auto& name : mip_names) {
                 std::smatch match;
                 if (std::regex_match(name, match, re) && match.size() > 1) {
-                    _mipmaps[std::stoi(match.str(1))] = std::unique_ptr<casacore::HDF5Lattice<float>>(
-                        new casacore::HDF5Lattice<float>(std::shared_ptr<casacore::HDF5File>(new casacore::HDF5File(_filename)),
-                            fmt::format("MipMaps/DATA/{}", name), selected_hdu));
+                    int mip = std::stoi(match.str(1));
+                    auto mip_shape = _image_shape;
+                    for (size_t axis = 0; axis < std::min<size_t>(_num_dims, 2); ++axis) {
+                        mip_shape[axis] = (mip_shape[axis] + mip - 1) / mip;
+                    }
+                    auto mipmap = open_lattice(fmt::format("MipMaps/DATA/{}", name), mip_shape);
+                    if (!mipmap) {
+                        // Without mipmaps the full image is cached, which is needed for the tiles of this one
+                        _mipmaps.clear();
+                        break;
+                    }
+                    _mipmaps[mip] = std::move(mipmap);
                 }
             }
         }
@@ -218,10 +250,7 @@ std::unique_ptr<casacore::ArrayBase> Hdf5Loader::GetStatsData(FileInfo::Data ds)
 bool Hdf5Loader::GetCursorSpectralData(
     std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex) {
     bool data_ok(false);
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (has_swizzled) {
+    if (_swizzled_image) {
         casacore::Slicer slicer;
         if (_num_dims == 4) {
             slicer = casacore::Slicer(
@@ -244,10 +273,7 @@ bool Hdf5Loader::GetCursorSpectralData(
 }
 
 bool Hdf5Loader::UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex) {
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (!has_swizzled) {
+    if (!_swizzled_image) {
         return false;
     }
 
@@ -272,10 +298,7 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
     // Calling function should check for complete progress when x-range of region is complete
     // Mask is 2D mask for region only
 
-    std::unique_lock<std::mutex> ulock(image_mutex);
-    bool has_swizzled = HasData(FileInfo::Data::SWIZZLED);
-    ulock.unlock();
-    if (!has_swizzled) {
+    if (!_swizzled_image) {
         return false;
     }
 
