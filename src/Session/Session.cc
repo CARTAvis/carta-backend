@@ -556,7 +556,9 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                 // TODO: Determine these dynamically. For now, this is hard-coded for all HDF5 features.
                 if (file_info.type() == CARTA::FileType::HDF5) {
                     feature_flags |= CARTA::FileFeatureFlags::ROTATED_DATASET;
-                    feature_flags |= CARTA::FileFeatureFlags::CUBE_HISTOGRAMS;
+                    if (loader->GetImageStats(0, ALL_Z).valid) {
+                        feature_flags |= CARTA::FileFeatureFlags::CUBE_HISTOGRAMS;
+                    }
                     feature_flags |= CARTA::FileFeatureFlags::CHANNEL_HISTOGRAMS;
                     if (has_mipmaps) {
                         feature_flags |= CARTA::FileFeatureFlags::MIP_DATASET;
@@ -1455,6 +1457,11 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
             auto& collapse_result = collapse_results[i];
             auto* open_file_ack = moment_response.add_open_file_acks();
             OnOpenFile(next_file_id++, collapse_result.name, collapse_result.image, open_file_ack);
+        }
+
+        // The frontend does not show the message of the response
+        if (!moment_response.message().empty() && !moment_response.cancel()) {
+            SendLogEvent(moment_response.message(), {"Moments"}, CARTA::ErrorSeverity::WARNING);
         }
 
         // Send moment response message

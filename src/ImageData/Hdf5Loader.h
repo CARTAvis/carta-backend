@@ -61,8 +61,6 @@ private:
     bool HasData(std::string ds_name) const;
 
     template <typename T>
-    const casacore::IPosition GetStatsDataShapeTyped(FileInfo::Data ds);
-    template <typename S, typename D>
     std::unique_ptr<casacore::ArrayBase> GetStatsDataTyped(FileInfo::Data ds);
 
     const casacore::IPosition GetStatsDataShape(FileInfo::Data ds) override;

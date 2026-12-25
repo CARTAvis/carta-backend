@@ -7,6 +7,8 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <H5Cpp.h>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "Util/Message.h"
@@ -931,5 +933,29 @@ TEST_F(CursorSpatialProfileTest, ChunkedHDF5ChannelStokesChange) {
         auto y_vals = ProfileValues(y_profile);
         EXPECT_EQ(y_vals.size(), 1000);
         CmpVectors<float>(y_vals, reader.ReadProfileY(x, channel, spatial_config_stokes));
+    }
+}
+
+TEST_F(CursorSpatialProfileTest, ChunkedHDF5WithoutMipMapsChannelChange) {
+    auto path = TestRoot() / "data" / "generated" / "chunked_without_mipmaps.hdf5";
+    fs::copy_file(Hdf5Images() / "1000x1000x2_nans.hdf5", path, fs::copy_options::overwrite_existing);
+    H5::H5File(path, H5F_ACC_RDWR).unlink("0/MipMaps");
+    auto loader = carta::FileLoader::GetLoader(path);
+    std::unique_ptr<Frame> frame(new Frame(0, loader, "0"));
+    Hdf5DataReader reader(path);
+
+    frame->SetSpatialRequirements({SpatialConfig("x"), SpatialConfig("y")});
+    frame->SetCursor(5, 5);
+
+    for (int channel : {0, 1, 0}) {
+        SCOPED_TRACE(channel);
+        std::string msg;
+        frame->SetImageChannels(channel, 0, msg);
+        std::vector<CARTA::SpatialProfileData> data_vec;
+        frame->FillSpatialProfileData(data_vec);
+        ASSERT_EQ(data_vec.size(), 1);
+        auto [x_profile, y_profile] = GetProfiles(data_vec[0]);
+        CmpVectors<float>(ProfileValues(x_profile), reader.ReadProfileX(5, channel));
+        CmpVectors<float>(ProfileValues(y_profile), reader.ReadProfileY(5, channel));
     }
 }

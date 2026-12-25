@@ -22,6 +22,23 @@
 
 namespace carta {
 
+// Axes shown as x, y and channel: the ones that are not Stokes, in the order of the image, as in FileLoader
+static std::vector<int> GetShownAxes(const casacore::ImageInterface<float>& image) {
+    int num_dims(image.ndim());
+    int stokes_axis = image.coordinates().polarizationAxisNumber();
+    if (num_dims == 4 && stokes_axis < 0) {
+        stokes_axis = image.coordinates().spectralAxisNumber() == 3 ? 2 : 3;
+    }
+
+    std::vector<int> axes;
+    for (int i = 0; i < num_dims; ++i) {
+        if (i != stokes_axis) {
+            axes.push_back(i);
+        }
+    }
+    return axes;
+}
+
 PvPreviewCube::PvPreviewCube(const PreviewCubeParameters& parameters)
     : _cube_parameters(parameters),
       _origin(casacore::IPosition(2, 0, 0)),
@@ -74,30 +91,19 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
         return _preview_image;
     }
 
+    auto axes = GetShownAxes(sub_image);
+    if (axes.size() != 3) {
+        message = "PV preview needs an image with x, y and channel axes.";
+        return _preview_image;
+    }
+
     if (DoRebin()) {
         try {
             // Make casacore::RebinImage for headers only
-            int x_axis(0), y_axis(1), z_axis(-1);
-            casacore::Vector<int> xy_axes;
-            if (sub_image.coordinates().hasDirectionCoordinate()) {
-                xy_axes = sub_image.coordinates().directionAxesNumbers();
-            } else if (sub_image.coordinates().hasLinearCoordinate()) {
-                xy_axes = sub_image.coordinates().linearAxesNumbers();
-            }
-
-            if (xy_axes.size() != 2) {
-                message = "Cannot find xy spatial axes to rebin.";
-                return _preview_image;
-            }
-
-            x_axis = xy_axes[0];
-            y_axis = xy_axes[1];
-            z_axis = sub_image.coordinates().spectralAxisNumber();
-
             casacore::IPosition rebin_factors(sub_image.ndim(), 1);
-            rebin_factors[x_axis] = _cube_parameters.rebin_xy;
-            rebin_factors[y_axis] = _cube_parameters.rebin_xy;
-            rebin_factors[z_axis] = _cube_parameters.rebin_z;
+            rebin_factors[axes[0]] = _cube_parameters.rebin_xy;
+            rebin_factors[axes[1]] = _cube_parameters.rebin_xy;
+            rebin_factors[axes[2]] = _cube_parameters.rebin_z;
             _preview_image.reset(new casacore::RebinImage<float>(sub_image, rebin_factors));
         } catch (const casacore::AipsError& err) {
             message = err.getMesg();
@@ -142,7 +148,7 @@ bool PvPreviewCube::GetRegionProfile(const casacore::Slicer& region_bounding_box
     auto box_length = region_bounding_box.length();
 
     // Initialize profile to channels in preview image
-    size_t nchan = _preview_image->shape()(_preview_image->coordinates().spectralAxisNumber());
+    size_t nchan = _cube_data.shape()(2);
     profile.resize(nchan, FLOAT_NAN);
     std::vector<double> npix_per_chan(nchan, 0.0);
     auto data_shape = _cube_data.shape();
@@ -213,20 +219,19 @@ void PvPreviewCube::ReadCubeData(
     }
 
     Timer t;
+    auto axes = GetShownAxes(sub_image);
+    auto subimage_shape = sub_image.shape();
     if (DoRebin()) {
-        int spectral_axis(sub_image.coordinates().spectralAxisNumber());
-        auto subimage_shape = sub_image.shape();
-
         // Dimensions
-        auto width = subimage_shape(0);
-        auto height = subimage_shape(1);
-        auto nchan = subimage_shape(spectral_axis);
+        auto width = subimage_shape(axes[0]);
+        auto height = subimage_shape(axes[1]);
+        auto nchan = subimage_shape(axes[2]);
         auto chan_size = width * height;
 
         // Channel slicer start and length
         casacore::IPosition start(subimage_shape.size(), 0);
         casacore::IPosition length(subimage_shape);
-        length(spectral_axis) = 1;
+        length(axes[2]) = 1;
 
         // Rebin shape: same shape as casacore::RebinImage
         auto rebin_xy = _cube_parameters.rebin_xy;
@@ -254,19 +259,15 @@ void PvPreviewCube::ReadCubeData(
                 return;
             }
 
-            // Check if can average next rebin_z channels
-            if (ichan + rebin_z - 1 >= nchan) {
-                break;
-            }
-
-            // Accumulate rebin_z channels
+            // Accumulate rebin_z channels, or the ones that are left
+            int num_channels = std::min<int>(rebin_z, nchan - ichan);
             std::fill(channel_sum.begin(), channel_sum.end(), 0.0f);
             std::fill(channel_count.begin(), channel_count.end(), 0);
 
-            for (int rebin_chan = 0; rebin_chan < rebin_z; ++rebin_chan) {
+            for (int rebin_chan = 0; rebin_chan < num_channels; ++rebin_chan) {
                 // Apply channel slicer to get data and mask for this channel
                 casacore::Array<float> data;
-                start(spectral_axis) = ichan + rebin_chan;
+                start(axes[2]) = ichan + rebin_chan;
                 casacore::Slicer channel_slicer(start, length);
                 sub_image.getSlice(data, channel_slicer, true);
                 data.unique(); // contiguous, and not shared with the image
@@ -291,7 +292,7 @@ void PvPreviewCube::ReadCubeData(
                 }
             }
 
-            // Get mean for rebin_z: 0 / 0 is NaN for blank pixels
+            // Get mean of channels: 0 / 0 is NaN for blank pixels
             std::transform(channel_sum.begin(), channel_sum.end(), channel_count.begin(), channel_sum.begin(),
                 [](float sum, int count) { return sum / count; });
 
@@ -316,14 +317,7 @@ void PvPreviewCube::ReadCubeData(
         // No progress updates for each channel, but should be quick
         progress_callback(0.1);
         // Remove only the polarization axis: x, y and channel are needed even if their length is 1
-        auto cube_shape = sub_image.shape();
-        if (cube_shape.size() == 4) {
-            int stokes_axis = sub_image.coordinates().polarizationAxisNumber();
-            if (stokes_axis < 0) {
-                stokes_axis = sub_image.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
-            }
-            cube_shape = cube_shape.removeAxes(casacore::IPosition(1, stokes_axis));
-        }
+        casacore::IPosition cube_shape(3, subimage_shape(axes[0]), subimage_shape(axes[1]), subimage_shape(axes[2]));
         // Reference avoids a second copy of the cube
         auto data = sub_image.get();
         if (apply_mask) {

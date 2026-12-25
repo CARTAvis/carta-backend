@@ -515,7 +515,7 @@ std::unique_ptr<casacore::ArrayBase> FileLoader::GetStatsData(FileInfo::Data ds)
     throw casacore::AipsError("getStatsData not implemented in this loader");
 }
 
-void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
+bool FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
     if (HasData(ds)) {
         const casacore::IPosition& stat_dims = GetStatsDataShape(ds);
 
@@ -526,7 +526,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
 
             switch (ds) {
                 case FileInfo::Data::STATS_2D_MAX: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Max] = *it++;
@@ -535,7 +535,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_MIN: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Min] = *it++;
@@ -544,7 +544,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_SUM: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Sum] = *it++;
@@ -553,7 +553,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_SUMSQ: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::SumSq] = *it++;
@@ -573,16 +573,18 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                 default:
                     break;
             }
+            return true;
         }
     }
+    return false;
 }
 
-void FileLoader::LoadStats2DHist() {
+bool FileLoader::LoadStats2DHist() {
     FileInfo::Data ds = FileInfo::Data::STATS_2D_HIST;
 
     if (HasData(ds)) {
         const casacore::IPosition& stat_dims = GetStatsDataShape(ds);
-        size_t num_bins = stat_dims[0];
+        size_t num_bins = stat_dims.empty() ? 0 : stat_dims[0];
 
         // We can handle 2D, 3D and 4D in the same way
         if ((_num_dims == 2 && stat_dims.isEqual(casacore::IPosition(1, num_bins))) ||
@@ -600,8 +602,10 @@ void FileLoader::LoadStats2DHist() {
                     }
                 }
             }
+            return true;
         }
     }
+    return false;
 }
 
 // TODO: untested
@@ -621,9 +625,9 @@ void FileLoader::LoadStats2DPercent() {
             (_num_dims == 3 && dims_vals.isEqual(casacore::IPosition(2, num_ranks, _dims.depth))) ||
             (_num_dims == 4 && dims_vals.isEqual(casacore::IPosition(3, num_ranks, _dims.depth, _dims.num_stokes)))) {
             auto ranks_data = GetStatsData(dsr);
-            auto ranks = static_cast<casacore::Array<casacore::Float>*>(ranks_data.get());
+            auto ranks = static_cast<casacore::Array<casacore::Double>*>(ranks_data.get());
             auto stats_data = GetStatsData(dsp);
-            auto data = static_cast<casacore::Array<casacore::Float>*>(stats_data.get());
+            auto data = static_cast<casacore::Array<casacore::Double>*>(stats_data.get());
 
             auto it = data->begin();
             auto itr = ranks->begin();
@@ -642,7 +646,7 @@ void FileLoader::LoadStats2DPercent() {
     }
 }
 
-void FileLoader::LoadStats3DBasic(FileInfo::Data ds) {
+bool FileLoader::LoadStats3DBasic(FileInfo::Data ds) {
     if (HasData(ds)) {
         const casacore::IPosition& stat_dims = GetStatsDataShape(ds);
 
@@ -652,28 +656,28 @@ void FileLoader::LoadStats3DBasic(FileInfo::Data ds) {
 
             switch (ds) {
                 case FileInfo::Data::STATS_3D_MAX: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Max] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_MIN: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Min] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_SUM: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Sum] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_SUMSQ: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::SumSq] = *it++;
                     }
@@ -689,16 +693,18 @@ void FileLoader::LoadStats3DBasic(FileInfo::Data ds) {
                 default:
                     break;
             }
+            return true;
         }
     }
+    return false;
 }
 
-void FileLoader::LoadStats3DHist() {
+bool FileLoader::LoadStats3DHist() {
     FileInfo::Data ds = FileInfo::Data::STATS_3D_HIST;
 
     if (HasData(ds)) {
         const casacore::IPosition& stat_dims = GetStatsDataShape(ds);
-        size_t num_bins = stat_dims[0];
+        size_t num_bins = stat_dims.empty() ? 0 : stat_dims[0];
 
         // We can handle 3D and 4D in the same way
         if ((_num_dims == 3 && stat_dims.isEqual(casacore::IPosition(1, num_bins))) ||
@@ -713,8 +719,10 @@ void FileLoader::LoadStats3DHist() {
                     _cube_stats[s].histogram_bins[b] = *it++;
                 }
             }
+            return true;
         }
     }
+    return false;
 }
 
 // TODO: untested
@@ -733,9 +741,9 @@ void FileLoader::LoadStats3DPercent() {
         if ((_num_dims == 3 && dims_vals.isEqual(casacore::IPosition(1, nranks))) ||
             (_num_dims == 4 && dims_vals.isEqual(casacore::IPosition(2, nranks, _dims.num_stokes)))) {
             auto ranks_data = GetStatsData(dsr);
-            auto ranks = static_cast<casacore::Array<casacore::Float>*>(ranks_data.get());
+            auto ranks = static_cast<casacore::Array<casacore::Double>*>(ranks_data.get());
             auto stats_data = GetStatsData(dsp);
-            auto data = static_cast<casacore::Array<casacore::Float>*>(stats_data.get());
+            auto data = static_cast<casacore::Array<casacore::Double>*>(stats_data.get());
 
             auto it = data->begin();
             auto itr = ranks->begin();
@@ -759,23 +767,21 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
     }
     _cube_stats.resize(_dims.num_stokes);
 
+    // The statistics are stored for the axis order x, y, z, stokes. Other orders can have the same shape, so do not use them.
+    if (_axes.z != 2 && _dims.depth * _dims.num_stokes > 1) {
+        return;
+    }
+
     // Remove this check when we drop support for the old schema.
-    // We assume that checking for only one of these datasets is sufficient.
-    bool full(HasData(FileInfo::Data::STATS_2D_SUM));
+    bool full(HasData(FileInfo::Data::STATS_2D_SUM) || HasData(FileInfo::Data::STATS_2D_SUMSQ));
     double sum, sum_sq, min, max;
     uint64_t num_pixels;
 
     if (HasData(FileInfo::Data::STATS)) {
         if (HasData(FileInfo::Data::STATS_2D)) {
-            LoadStats2DBasic(FileInfo::Data::STATS_2D_MAX);
-            LoadStats2DBasic(FileInfo::Data::STATS_2D_MIN);
-            if (full) {
-                LoadStats2DBasic(FileInfo::Data::STATS_2D_SUM);
-                LoadStats2DBasic(FileInfo::Data::STATS_2D_SUMSQ);
-            }
-            LoadStats2DBasic(FileInfo::Data::STATS_2D_NANS);
-
-            LoadStats2DHist();
+            bool valid = LoadStats2DBasic(FileInfo::Data::STATS_2D_MAX) && LoadStats2DBasic(FileInfo::Data::STATS_2D_MIN) &&
+                         LoadStats2DBasic(FileInfo::Data::STATS_2D_NANS) && LoadStats2DHist() &&
+                         (!full || (LoadStats2DBasic(FileInfo::Data::STATS_2D_SUM) && LoadStats2DBasic(FileInfo::Data::STATS_2D_SUMSQ)));
 
             if (load_percentiles) {
                 LoadStats2DPercent();
@@ -784,8 +790,8 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
             double flux_factor = FluxDensityFactor();
             int image_plane_size = _dims.width * _dims.height;
 
-            // If we loaded all the 2D stats successfully, assume all channel stats are valid
-            for (size_t s = 0; s < _dims.num_stokes; s++) {
+            // Channel stats are calculated from the image if any of them is missing or has another shape
+            for (size_t s = 0; valid && s < _dims.num_stokes; s++) {
                 for (size_t z = 0; z < _dims.depth; z++) {
                     auto& stats = _z_stats[s][z].basic_stats;
                     if (full) {
@@ -810,15 +816,9 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
         }
 
         if (HasData(FileInfo::Data::STATS_3D)) {
-            LoadStats3DBasic(FileInfo::Data::STATS_3D_MAX);
-            LoadStats3DBasic(FileInfo::Data::STATS_3D_MIN);
-            if (full) {
-                LoadStats3DBasic(FileInfo::Data::STATS_3D_SUM);
-                LoadStats3DBasic(FileInfo::Data::STATS_3D_SUMSQ);
-            }
-            LoadStats3DBasic(FileInfo::Data::STATS_3D_NANS);
-
-            LoadStats3DHist();
+            bool valid = LoadStats3DBasic(FileInfo::Data::STATS_3D_MAX) && LoadStats3DBasic(FileInfo::Data::STATS_3D_MIN) &&
+                         LoadStats3DBasic(FileInfo::Data::STATS_3D_NANS) && LoadStats3DHist() &&
+                         (!full || (LoadStats3DBasic(FileInfo::Data::STATS_3D_SUM) && LoadStats3DBasic(FileInfo::Data::STATS_3D_SUMSQ)));
 
             if (load_percentiles) {
                 LoadStats3DPercent();
@@ -827,8 +827,8 @@ void FileLoader::LoadImageStats(bool load_percentiles) {
             double flux_factor = FluxDensityFactor();
             int image_cube_size = _dims.width * _dims.height * _dims.depth;
 
-            // If we loaded all the 3D stats successfully, assume all cube stats are valid
-            for (size_t s = 0; s < _dims.num_stokes; s++) {
+            // Cube stats are calculated from the image if any of them is missing or has another shape
+            for (size_t s = 0; valid && s < _dims.num_stokes; s++) {
                 auto& stats = _cube_stats[s].basic_stats;
                 if (full) {
                     num_pixels = image_cube_size - stats[CARTA::StatsType::NanCount];
