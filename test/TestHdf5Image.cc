@@ -3,9 +3,14 @@
    Associated Universities, Inc. (AUI) and the Inter-University Institute for Data Intensive Astronomy (IDIA)
    SPDX-License-Identifier: GPL-3.0-or-later
 */
+#include <functional>
+#include <numeric>
 #include <unordered_set>
 
+#include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
+
+#include <H5Cpp.h>
 
 #include "ImageData/FileLoader.h"
 #include "src/Frame/Frame.h"
@@ -22,7 +27,28 @@ public:
     FRIEND_TEST(Hdf5ImageTest, ExampleFriendTest);
 };
 
-class Hdf5ImageTest : public ::testing::Test {};
+class Hdf5ImageTest : public ::testing::Test {
+public:
+    // Copies a test image to the generated folder and changes its main group. Returns the path of the copy.
+    static fs::path ChangedImage(const std::string& image, const std::string& name, std::function<void(H5::Group&)> change) {
+        auto path = TestRoot() / "data" / "generated" / name;
+        fs::copy_file(Hdf5Images() / image, path, fs::copy_options::overwrite_existing);
+        H5::H5File file(path, H5F_ACC_RDWR);
+        auto group = file.openGroup("0");
+        change(group);
+        return path;
+    }
+
+    // Stores the values of a dataset as another number type
+    static void ChangeType(H5::Group& group, const std::string& name, const H5::PredType& type) {
+        auto data_set = group.openDataSet(name);
+        auto data_space = data_set.getSpace();
+        std::vector<double> values(data_space.getSimpleExtentNpoints());
+        data_set.read(values.data(), H5::PredType::NATIVE_DOUBLE);
+        group.unlink(name);
+        group.createDataSet(name, type, data_space).write(values.data(), H5::PredType::NATIVE_DOUBLE);
+    }
+};
 
 TEST_F(Hdf5ImageTest, BasicLoadingTest) {
     auto path = Hdf5Images() / "10x10.hdf5";
@@ -136,4 +162,67 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->Depth(), 5);
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
+}
+
+// Other programs than fits2idia store statistics in double precision, or counts in another type
+TEST_F(Hdf5ImageTest, StatisticsOfOtherNumberTypes) {
+    std::vector<std::pair<std::string, H5::PredType>> count_types = {{"int16", H5::PredType::NATIVE_INT16},
+        {"uint64", H5::PredType::NATIVE_UINT64}, {"float", H5::PredType::NATIVE_FLOAT}, {"double", H5::PredType::NATIVE_DOUBLE}};
+
+    // The statistics of the 2D image are single values
+    for (std::string image : {"noise_iquv.hdf5", "noise_10px_10px.hdf5"}) {
+        auto expected_loader = carta::FileLoader::GetLoader(Hdf5Images() / image);
+        Frame expected_frame(0, expected_loader, "0");
+        ASSERT_TRUE(expected_loader->GetImageStats(0, 0).full);
+
+        for (auto& [type_name, count_type] : count_types) {
+            SCOPED_TRACE(image + " " + type_name);
+            auto path = ChangedImage(image, type_name + "_" + image, [&](H5::Group& group) {
+                for (std::string stats : {"Statistics/XY/", "Statistics/XYZ/"}) {
+                    if (stats == "Statistics/XYZ/" && expected_frame.Depth() == 1) {
+                        continue;
+                    }
+                    for (auto name : {"MIN", "MAX", "SUM", "SUM_SQ"}) {
+                        ChangeType(group, stats + name, H5::PredType::NATIVE_DOUBLE);
+                    }
+                    for (auto name : {"NAN_COUNT", "HISTOGRAM"}) {
+                        ChangeType(group, stats + name, count_type);
+                    }
+                }
+            });
+
+            auto loader = carta::FileLoader::GetLoader(path);
+            Frame frame(0, loader, "0");
+            ASSERT_TRUE(frame.IsValid());
+            std::vector<int> channels(frame.Depth());
+            std::iota(channels.begin(), channels.end(), 0);
+            if (frame.Depth() > 1) {
+                channels.push_back(ALL_Z);
+            }
+            for (int stokes = 0; stokes < frame.NumStokes(); ++stokes) {
+                for (int z : channels) {
+                    auto& stats = loader->GetImageStats(stokes, z);
+                    auto& expected = expected_loader->GetImageStats(stokes, z);
+                    EXPECT_TRUE(stats.full);
+                    for (auto& [type, value] : expected.basic_stats) {
+                        EXPECT_THAT(stats.basic_stats[type], ::testing::NanSensitiveDoubleEq(value)) << CARTA::StatsType_Name(type);
+                    }
+                    EXPECT_EQ(stats.histogram_bins, expected.histogram_bins);
+                }
+            }
+        }
+    }
+}
+
+// The sum of squares needs double precision if the standard deviation is much smaller than the mean
+TEST_F(Hdf5ImageTest, StatisticsKeepDoublePrecision) {
+    auto path = ChangedImage("noise_10px_10px.hdf5", "double_precision.hdf5", [](H5::Group& group) {
+        for (auto [name, value] : {std::pair("Statistics/XY/SUM", 1e5), {"Statistics/XY/SUM_SQ", 1e8 + 1}}) {
+            ChangeType(group, name, H5::PredType::NATIVE_DOUBLE);
+            group.openDataSet(name).write(&value, H5::PredType::NATIVE_DOUBLE);
+        }
+    });
+    auto loader = carta::FileLoader::GetLoader(path);
+    Frame frame(0, loader, "0");
+    EXPECT_NEAR(loader->GetImageStats(0, 0).basic_stats[CARTA::StatsType::Sigma], 0.1, 0.001);
 }

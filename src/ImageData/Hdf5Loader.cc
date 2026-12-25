@@ -187,9 +187,6 @@ bool Hdf5Loader::HasMip(int mip) const {
     return _mipmaps.find(mip) != _mipmaps.end();
 }
 
-// TODO: The datatype used to create the HDF5DataSet has to match the native type exactly, but the data can be read into an array of the
-// same type class. We cannot guarantee a particular native type -- e.g. some files use doubles instead of floats. This necessitates this
-// complicated templating, at least for now.
 const casacore::IPosition Hdf5Loader::GetStatsDataShape(FileInfo::Data ds) {
     auto image = GetImage();
     if (!image) {
@@ -197,53 +194,33 @@ const casacore::IPosition Hdf5Loader::GetStatsDataShape(FileInfo::Data ds) {
     }
 
     CartaHdf5Image* hdf5_image = dynamic_cast<CartaHdf5Image*>(image.get());
-    auto data_type = casacore::HDF5DataSet::getDataType(hdf5_image->Group()->getHid(), DataSetToString(ds));
-
-    switch (data_type) {
-        case casacore::TpInt: {
-            return GetStatsDataShapeTyped<casacore::Int>(ds);
-        }
-        case casacore::TpInt64: {
-            return GetStatsDataShapeTyped<casacore::Int64>(ds);
-        }
-        case casacore::TpFloat: {
-            return GetStatsDataShapeTyped<casacore::Float>(ds);
-        }
-        case casacore::TpDouble: {
-            return GetStatsDataShapeTyped<casacore::Double>(ds);
-        }
-        default:
-            throw casacore::HDF5Error("Dataset " + DataSetToString(ds) + " has an unsupported datatype.");
+    // Not with casacore::HDF5DataSet, which can only open a dataset of a known type
+    auto name = DataSetToString(ds);
+    hid_t data_set = H5Dopen2(hdf5_image->Group()->getHid(), name.c_str(), H5P_DEFAULT);
+    if (data_set < 0) {
+        throw casacore::HDF5Error("Dataset " + name + " cannot be opened.");
     }
+    casacore::HDF5HidDataSpace data_space(H5Dget_space(data_set));
+    H5Dclose(data_set);
+
+    int rank = H5Sget_simple_extent_ndims(data_space);
+    if (rank < 0) {
+        throw casacore::HDF5Error("Cannot get the shape of dataset " + name + ".");
+    }
+    casacore::Block<hsize_t> dims(rank);
+    H5Sget_simple_extent_dims(data_space, dims.storage(), nullptr);
+    return casacore::HDF5DataType::toShape(dims);
 }
 
-// TODO: The datatype used to create the HDF5DataSet has to match the native type exactly, but the data can be read into an array of the
-// same type class. We cannot guarantee a particular native type -- e.g. some files use doubles instead of floats. This necessitates this
-// complicated templating, at least for now.
 std::unique_ptr<casacore::ArrayBase> Hdf5Loader::GetStatsData(FileInfo::Data ds) {
-    auto image = GetImage();
-    if (!image) {
-        throw casacore::HDF5Error("Cannot get dataset " + DataSetToString(ds) + " from invalid image.");
-    }
-
-    CartaHdf5Image* hdf5_image = dynamic_cast<CartaHdf5Image*>(image.get());
-    auto data_type = casacore::HDF5DataSet::getDataType(hdf5_image->Group()->getHid(), DataSetToString(ds));
-
-    switch (data_type) {
-        case casacore::TpInt: {
-            return GetStatsDataTyped<casacore::Int, casacore::Int64>(ds);
-        }
-        case casacore::TpInt64: {
-            return GetStatsDataTyped<casacore::Int64, casacore::Int64>(ds);
-        }
-        case casacore::TpFloat: {
-            return GetStatsDataTyped<casacore::Float, casacore::Float>(ds);
-        }
-        case casacore::TpDouble: {
-            return GetStatsDataTyped<casacore::Double, casacore::Float>(ds);
-        }
+    switch (ds) {
+        case FileInfo::Data::STATS_2D_NANS:
+        case FileInfo::Data::STATS_2D_HIST:
+        case FileInfo::Data::STATS_3D_NANS:
+        case FileInfo::Data::STATS_3D_HIST:
+            return GetStatsDataTyped<casacore::Int64>(ds);
         default:
-            throw casacore::HDF5Error("Dataset " + DataSetToString(ds) + " has an unsupported datatype.");
+            return GetStatsDataTyped<casacore::Double>(ds);
     }
 }
 

@@ -526,7 +526,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
 
             switch (ds) {
                 case FileInfo::Data::STATS_2D_MAX: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Max] = *it++;
@@ -535,7 +535,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_MIN: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Min] = *it++;
@@ -544,7 +544,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_SUM: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::Sum] = *it++;
@@ -553,7 +553,7 @@ void FileLoader::LoadStats2DBasic(FileInfo::Data ds) {
                     break;
                 }
                 case FileInfo::Data::STATS_2D_SUMSQ: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         for (size_t z = 0; z < _dims.depth; z++) {
                             _z_stats[s][z].basic_stats[CARTA::StatsType::SumSq] = *it++;
@@ -621,9 +621,9 @@ void FileLoader::LoadStats2DPercent() {
             (_num_dims == 3 && dims_vals.isEqual(casacore::IPosition(2, num_ranks, _dims.depth))) ||
             (_num_dims == 4 && dims_vals.isEqual(casacore::IPosition(3, num_ranks, _dims.depth, _dims.num_stokes)))) {
             auto ranks_data = GetStatsData(dsr);
-            auto ranks = static_cast<casacore::Array<casacore::Float>*>(ranks_data.get());
+            auto ranks = static_cast<casacore::Array<casacore::Double>*>(ranks_data.get());
             auto stats_data = GetStatsData(dsp);
-            auto data = static_cast<casacore::Array<casacore::Float>*>(stats_data.get());
+            auto data = static_cast<casacore::Array<casacore::Double>*>(stats_data.get());
 
             auto it = data->begin();
             auto itr = ranks->begin();
@@ -652,28 +652,28 @@ void FileLoader::LoadStats3DBasic(FileInfo::Data ds) {
 
             switch (ds) {
                 case FileInfo::Data::STATS_3D_MAX: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Max] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_MIN: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Min] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_SUM: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::Sum] = *it++;
                     }
                     break;
                 }
                 case FileInfo::Data::STATS_3D_SUMSQ: {
-                    auto it = static_cast<casacore::Array<casacore::Float>*>(data.get())->begin();
+                    auto it = static_cast<casacore::Array<casacore::Double>*>(data.get())->begin();
                     for (size_t s = 0; s < _dims.num_stokes; s++) {
                         _cube_stats[s].basic_stats[CARTA::StatsType::SumSq] = *it++;
                     }
@@ -733,9 +733,9 @@ void FileLoader::LoadStats3DPercent() {
         if ((_num_dims == 3 && dims_vals.isEqual(casacore::IPosition(1, nranks))) ||
             (_num_dims == 4 && dims_vals.isEqual(casacore::IPosition(2, nranks, _dims.num_stokes)))) {
             auto ranks_data = GetStatsData(dsr);
-            auto ranks = static_cast<casacore::Array<casacore::Float>*>(ranks_data.get());
+            auto ranks = static_cast<casacore::Array<casacore::Double>*>(ranks_data.get());
             auto stats_data = GetStatsData(dsp);
-            auto data = static_cast<casacore::Array<casacore::Float>*>(stats_data.get());
+            auto data = static_cast<casacore::Array<casacore::Double>*>(stats_data.get());
 
             auto it = data->begin();
             auto itr = ranks->begin();
