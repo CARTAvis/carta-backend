@@ -200,6 +200,7 @@ private:
         }
     }
 
+protected:
     static std::vector<float> Gaussian(const std::vector<CARTA::GaussianComponent>& result_values) {
         std::vector<float> result(128 * 128, 0.0);
         size_t n = result_values.size();
@@ -269,6 +270,31 @@ TEST_F(ImageFittingTest, FitIgnoresBlankAndInfinitePixels) {
         SCOPED_TRACE(pixel);
         FitWithGeneratedInitialValues(sources, pixel);
     }
+}
+
+TEST_F(ImageFittingTest, MostPixelsWithSameValue) {
+    // A source with noise in the middle, and one value or blank pixels around it
+    auto fit = [](float surroundings, CARTA::FittingResponse& response) {
+        std::vector<float> image = Gaussian({Message::GaussianComponent(Message::DoublePoint(63, 61), 1, Message::DoublePoint(12, 8), 0)});
+        for (int i = 0; i < image.size(); ++i) {
+            const bool observed = abs(i % 128 - 63) <= 30 && abs(i / 128 - 63) <= 30;
+            image[i] = observed ? image[i] + 0.01 * sin(double(i) * i) : surroundings;
+        }
+        std::vector<CARTA::GaussianComponent> initial_values = {
+            Message::GaussianComponent(Message::DoublePoint(62, 62), 0.9, Message::DoublePoint(13, 7), 5)};
+        carta::ImageFitter image_fitter;
+        return image_fitter.FitImage(128, 128, image.data(), 0.0, "", initial_values, {false, false, false, false, false, false, true}, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, response, [](float) {});
+    };
+
+    CARTA::FittingResponse blank, zero;
+    ASSERT_TRUE(fit(std::numeric_limits<float>::quiet_NaN(), blank));
+    ASSERT_TRUE(fit(0, zero)) << zero.message();
+    EXPECT_NEAR(zero.result_values(0).amp(), 1, 0.01);
+    EXPECT_NEAR(zero.result_values(0).fwhm().x(), 12, 0.1);
+    EXPECT_NEAR(zero.result_values(0).fwhm().y(), 8, 0.1);
+    // the errors are proportional to the estimated noise
+    EXPECT_NEAR(zero.result_errors(0).amp() / blank.result_errors(0).amp(), 1, 0.05);
 }
 
 TEST_F(ImageFittingTest, AllParametersFixed) {

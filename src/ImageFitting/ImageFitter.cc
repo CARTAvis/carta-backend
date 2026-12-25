@@ -182,7 +182,15 @@ void ImageFitter::CalculateNanNumAndStd() {
         }
     }
 
-    _image_std = GetMedianAbsDeviation(_fit_data.n_notnan, data_notnan.data());
+    _image_std = GetMedianAbsDeviation(data_notnan.size(), data_notnan.data());
+    if (_image_std == 0 && !data_notnan.empty()) {
+        // More than half of the pixels have the same value, such as zeros around a mosaic, and tell nothing about the noise
+        const double median = gsl_stats_median(data_notnan.data(), 1, data_notnan.size());
+        data_notnan.erase(std::remove(data_notnan.begin(), data_notnan.end(), median), data_notnan.end());
+        if (!data_notnan.empty()) {
+            _image_std = GetMedianAbsDeviation(data_notnan.size(), data_notnan.data());
+        }
+    }
     spdlog::debug("MAD = {}", _image_std);
 }
 
