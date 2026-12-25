@@ -27,6 +27,7 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     _progress_callback = progress_callback;
     _success = false;
     _cancel = false;
+    _error_msg = "";
 
     // Save request settings
     SetMomentAxis(moment_request);
@@ -46,7 +47,9 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
         _first_report_made = false;
 
         if (!_image_moments->setMoments(_moments)) {
-            _error_msg = _image_moments->errorMessage();
+            if (!_moments.empty() || _error_msg.empty()) { // otherwise the message says why no moment is left
+                _error_msg = _image_moments->errorMessage();
+            }
         } else {
             if (!_image_moments->setMomentAxis(_axis)) {
                 _error_msg = _image_moments->errorMessage();
@@ -96,7 +99,7 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     // Set the moment calculation is cancelled or not
     moment_response.set_cancel(IsCancelled());
 
-    // Get error message if any
+    // Get error message, or which moment was left out, if any
     moment_response.set_message(GetErrorMessage());
 
     return !collapse_results.empty();
@@ -120,31 +123,21 @@ void MomentGenerator::SetMomentAxis(const CARTA::MomentRequest& moment_request) 
 }
 
 void MomentGenerator::SetMomentTypes(const CARTA::MomentRequest& moment_request) {
-    int moments_size(moment_request.moments_size());
-
-    // Check whether to remove the median coordinate moment type
-    bool remove_median_coord(false);
-    for (int i = 0; i < moments_size; ++i) {
-        if (moment_request.moments(i) == CARTA::Moment::MEDIAN_COORDINATE) {
-            if (((_include_pix.size() == 2) && (_include_pix[0] * _include_pix[1] < 0)) || (_include_pix.empty() && _exclude_pix.empty())) {
-                remove_median_coord = true;
-                break;
-            }
-        }
-    }
-
-    if (remove_median_coord && moments_size > 0) {
-        _moments.resize(moments_size - 1);
-    } else {
-        _moments.resize(moments_size);
-    }
+    // casacore refuses the median coordinate without a pixel range, or if the range crosses zero
+    const auto& pixel_range = _include_pix.empty() ? _exclude_pix : _include_pix;
+    bool has_median_coord = !pixel_range.empty() && !(pixel_range[0] * pixel_range[1] < 0);
 
     // Fill moment types to calculate
-    for (int i = 0, j = 0; i < moments_size; ++i) {
-        if (moment_request.moments(i) != CARTA::Moment::MEDIAN_COORDINATE || !remove_median_coord) {
-            _moments[j++] = GetMomentMode(moment_request.moments(i));
+    int num_moments(0);
+    _moments.resize(moment_request.moments_size());
+    for (int i = 0; i < moment_request.moments_size(); ++i) {
+        if (moment_request.moments(i) == CARTA::Moment::MEDIAN_COORDINATE && !has_median_coord) {
+            _error_msg = "The median coordinate was left out: it needs a pixel range that does not cross zero.";
+        } else {
+            _moments[num_moments++] = GetMomentMode(moment_request.moments(i));
         }
     }
+    _moments.resize(num_moments, true);
 }
 
 void MomentGenerator::SetPixelRange(const CARTA::MomentRequest& moment_request) {

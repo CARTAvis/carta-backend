@@ -1459,6 +1459,11 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
             OnOpenFile(next_file_id++, collapse_result.name, collapse_result.image, open_file_ack);
         }
 
+        // The frontend does not show the message of the response
+        if (!moment_response.message().empty() && !moment_response.cancel()) {
+            SendLogEvent(moment_response.message(), {"Moments"}, CARTA::ErrorSeverity::WARNING);
+        }
+
         // Send moment response message
         SendEvent(CARTA::EventType::MOMENT_RESPONSE, request_id, moment_response);
     } else {

@@ -240,3 +240,53 @@ TEST_F(MomentTest, HistoryHasBoxOfWholeImage) {
     EXPECT_NE(GetHistory(images.at(0)).find("rotbox[[4.5000pix, 4.5000pix], [10.0000pix, 10.0000pix], 0.0000deg]"), std::string::npos)
         << GetHistory(images[0]);
 }
+
+TEST_F(MomentTest, MedianCoordinateLeftOutWithMessage) {
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    StokesRegion stokes_region;
+    ASSERT_TRUE(frame->GetImageRegion(0, AxisRange(0, frame->Depth() - 1), 0, stokes_region));
+
+    // Returns the names of the images, without the name of the source image
+    const auto max(CARTA::Moment::MAX_OF_THE_SPECTRUM), median_coord(CARTA::Moment::MEDIAN_COORDINATE);
+    auto get_moments = [&](CARTA::MomentMask mask, float pixel_min, float pixel_max, const std::vector<CARTA::Moment>& moments,
+                           CARTA::MomentResponse& response) {
+        CARTA::MomentRequest request;
+        for (auto moment : moments) {
+            request.add_moments(moment);
+        }
+        request.set_mask(mask);
+        request.mutable_pixel_range()->set_min(pixel_min);
+        request.mutable_pixel_range()->set_max(pixel_max);
+        request.mutable_spectral_range()->set_max(frame->Depth() - 1);
+        std::vector<GeneratedImage> images;
+        frame->CalculateMoments(0, [](float) {}, stokes_region, request, response, images, RegionState());
+        std::vector<std::string> names;
+        for (auto& image : images) {
+            names.push_back(image.name.substr(image.name.rfind('.') + 1));
+        }
+        return names;
+    };
+    using Names = std::vector<std::string>;
+
+    // casacore refuses the median coordinate if the range crosses zero, or without a range
+    for (auto mask : {CARTA::MomentMask::Include, CARTA::MomentMask::Exclude, CARTA::MomentMask::None}) {
+        SCOPED_TRACE(mask);
+        CARTA::MomentResponse response;
+        EXPECT_EQ(get_moments(mask, -0.5, 0.5, {median_coord, max, median_coord}, response), Names({"maximum"}));
+        EXPECT_TRUE(response.success());
+        EXPECT_NE(response.message().find("median coordinate"), std::string::npos) << response.message();
+
+        CARTA::MomentResponse failed_response;
+        EXPECT_TRUE(get_moments(mask, -0.5, 0.5, {median_coord}, failed_response).empty());
+        EXPECT_FALSE(failed_response.success());
+        EXPECT_EQ(failed_response.message(), response.message());
+    }
+
+    for (auto mask : {CARTA::MomentMask::Include, CARTA::MomentMask::Exclude}) {
+        SCOPED_TRACE(mask);
+        CARTA::MomentResponse response;
+        EXPECT_EQ(get_moments(mask, 0.5, 1, {max, median_coord}, response), Names({"maximum", "median_coord"}));
+        EXPECT_TRUE(response.success());
+        EXPECT_TRUE(response.message().empty()) << response.message();
+    }
+}
