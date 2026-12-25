@@ -288,6 +288,7 @@ int ImageFitter::SolveSystem(CARTA::FittingSolverType solver) {
         gsl_multifit_nlinear_rcond(&_fit_status.rcond, work);
         gsl_vector_memcpy(_fit_values, y);
 
+        OrderWidths();
         CalculateErrors();
 
         size_t last_index = _fit_data.fit_values_indexes.size() - 1;
@@ -315,6 +316,29 @@ int ImageFitter::SolveSystem(CARTA::FittingSolverType solver) {
     gsl_vector_free(weights);
     gsl_matrix_free(covar);
     return status;
+}
+
+void ImageFitter::OrderWidths() {
+    for (size_t i = 0; i < _num_components; i++) {
+        const int major = _fit_data.fit_values_indexes[i * 6 + 3];
+        const int minor = _fit_data.fit_values_indexes[i * 6 + 4];
+        const int pa = _fit_data.fit_values_indexes[i * 6 + 5];
+
+        // only the square of a width is fitted, so the solver can end at a negative one
+        for (int width : {major, minor}) {
+            if (width >= 0) {
+                gsl_vector_set(_fit_values, width, std::abs(gsl_vector_get(_fit_values, width)));
+            }
+        }
+
+        // the same Gaussian, without moving a value that the user fixed
+        const bool all_free = major >= 0 && minor >= 0 && pa >= 0;
+        if (all_free && gsl_vector_get(_fit_values, major) < gsl_vector_get(_fit_values, minor)) {
+            gsl_vector_swap_elements(_fit_values, major, minor);
+            const double angle = gsl_vector_get(_fit_values, pa);
+            gsl_vector_set(_fit_values, pa, angle < 90 ? angle + 90 : angle - 90);
+        }
+    }
 }
 
 void ImageFitter::CalculateErrors() {
@@ -514,11 +538,11 @@ int ImageFitter::FuncF(const gsl_vector* fit_values, void* fit_data, gsl_vector*
 
 #pragma omp parallel for
         for (size_t i = 0; i < d->n; i++) {
-            float data_i = d->data[i] - background_offset;
+            double data_i = d->data[i] - background_offset;
             if (std::isfinite(d->data[i])) {
                 double dx = i % d->width - center_x;
                 double dy = i / d->width - center_y;
-                float data = amp * exp(-(a * dx * dx + dbl_b * dx * dy + c * dy * dy));
+                double data = amp * exp(-(a * dx * dx + dbl_b * dx * dy + c * dy * dy));
                 if (k == 0) {
                     gsl_vector_set(f, i, data_i - data);
                 } else {

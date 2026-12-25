@@ -136,6 +136,8 @@ private:
      * @return The status of the fitting: zero for success or non-zero for error codes
      */
     int SolveSystem(CARTA::FittingSolverType solver);
+    /** @brief Make the fitted widths positive, with the major axis first unless a width or the angle is fixed. */
+    void OrderWidths();
     /** @brief Calculate parameter errors after fitting. */
     void CalculateErrors();
     /**
