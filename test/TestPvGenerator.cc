@@ -967,3 +967,34 @@ TEST_F(PvGeneratorTest, PvPreviewOfOtherAxisOrders) {
         }
     }
 }
+
+TEST_F(PvGeneratorTest, PvPreviewLastChannelsDoNotFillBin) {
+    std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0")); // 10x10x10 image
+    carta::RegionHandler region_handler;
+    int cut_id(-1);
+    std::vector<float> endpoints = {7.0, 5.0, 2.0, 5.0};
+    SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+    const int rebin_z(4);
+    for (int num_channels : {10, 3}) {
+        SCOPED_TRACE(num_channels);
+        auto values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, num_channels - 1, 1), frame);
+        auto rebinned_values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, num_channels - 1, rebin_z), frame);
+        ASSERT_FALSE(values.empty());
+
+        // Means of the channels that are left
+        size_t width = values.size() / num_channels;
+        std::vector<float> expected;
+        for (int start = 0; start < num_channels; start += rebin_z) {
+            int end = std::min(start + rebin_z, num_channels);
+            for (size_t x = 0; x < width; ++x) {
+                float sum(0);
+                for (int z = start; z < end; ++z) {
+                    sum += values[z * width + x];
+                }
+                expected.push_back(sum / (end - start));
+            }
+        }
+        CmpVectors<float>(rebinned_values, expected, 1e-5);
+    }
+}

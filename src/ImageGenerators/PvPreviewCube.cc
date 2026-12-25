@@ -259,16 +259,12 @@ void PvPreviewCube::ReadCubeData(
                 return;
             }
 
-            // Check if can average next rebin_z channels
-            if (ichan + rebin_z - 1 >= nchan) {
-                break;
-            }
-
-            // Accumulate rebin_z channels
+            // Accumulate rebin_z channels, or the ones that are left
+            int num_channels = std::min<int>(rebin_z, nchan - ichan);
             std::fill(channel_sum.begin(), channel_sum.end(), 0.0f);
             std::fill(channel_count.begin(), channel_count.end(), 0);
 
-            for (int rebin_chan = 0; rebin_chan < rebin_z; ++rebin_chan) {
+            for (int rebin_chan = 0; rebin_chan < num_channels; ++rebin_chan) {
                 // Apply channel slicer to get data and mask for this channel
                 casacore::Array<float> data;
                 start(axes[2]) = ichan + rebin_chan;
@@ -296,7 +292,7 @@ void PvPreviewCube::ReadCubeData(
                 }
             }
 
-            // Get mean for rebin_z: 0 / 0 is NaN for blank pixels
+            // Get mean of channels: 0 / 0 is NaN for blank pixels
             std::transform(channel_sum.begin(), channel_sum.end(), channel_count.begin(), channel_sum.begin(),
                 [](float sum, int count) { return sum / count; });
 
