@@ -1826,8 +1826,10 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {
     std::shared_lock lock(GetActiveTaskMutex());
+    std::unique_lock<std::mutex> ulock(_image_mutex); // a failed PV preview closes the image
     _moment_generator.reset(new MomentGenerator(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source)));
     _loader->CloseImageIfUpdated();
+    ulock.unlock();
 
     if (region_state.control_points.empty()) {
         region_state.type = CARTA::RegionType::RECTANGLE;
@@ -1842,7 +1844,7 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
             name_index = ++_moment_name_index;
         }
 
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Must lock the image while doing moment calculations
+        ulock.lock(); // Must lock the image while doing moment calculations
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
             moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
         ulock.unlock();
@@ -1934,7 +1936,9 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             } else {
                 GetImageRegion(file_id, AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region);
             }
+            std::unique_lock<std::mutex> ulock(_image_mutex); // a failed PV preview closes the image
             casa::SPIIF image(_loader->GetStokesImage(output_stokes_region.stokes_source));
+            ulock.unlock();
             success = _image_fitter->GetGeneratedImages(
                 image, output_stokes_region.image_region, GetFileName(), model_image, residual_image, fitting_response);
         }
