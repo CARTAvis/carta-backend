@@ -38,6 +38,11 @@ public:
     casacore::TableRecord GetImageRegionRecord(
         int file_id, std::shared_ptr<casacore::CoordinateSystem> csys, const casacore::IPosition& shape);
 
+    // Pixel points in reference image to pixel points in output image.
+    // A point on the far side of the sky still gets a position, which keeps the shape of a large region, unless it must be visible.
+    bool PointsToImagePixels(const std::vector<CARTA::Point>& points, std::shared_ptr<casacore::CoordinateSystem> output_csys,
+        casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y, bool must_be_visible = false);
+
 private:
     // Reference region in world coordinates (reference coordinate system)
     void SetReferenceWCRegion();
@@ -73,11 +78,9 @@ private:
     casacore::TableRecord GetEllipseRecord(std::shared_ptr<casacore::CoordinateSystem> output_csys);
 
     // Utilities for pixel/world conversion
-    bool PointsToImagePixels(const std::vector<CARTA::Point>& points, std::shared_ptr<casacore::CoordinateSystem> output_csys,
-        casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y);
     // World point as (x,y) quantities to output pixel point as (x,y) vector
     bool WorldPointToImagePixels(std::vector<casacore::Quantity>& world_point, std::shared_ptr<casacore::CoordinateSystem> output_csys,
-        casacore::Vector<casacore::Double>& pixel_point);
+        casacore::Vector<casacore::Double>& pixel_point, bool must_be_visible = false);
 
     // Reference image region parameters
     RegionState _region_state;

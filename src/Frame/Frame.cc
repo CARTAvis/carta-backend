@@ -1214,13 +1214,12 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
             std::string coordinate(spatial_config.coordinate());
             bool is_x_profile(coordinate.back() == 'x');
             bool is_y_profile(coordinate.back() == 'y');
-            size_t start(spatial_config.start());
-            size_t end(spatial_config.end());
             int mip(spatial_config.mip());
 
-            if (!end) {
-                end = is_x_profile ? _dims.width : _dims.height;
-            }
+            // The client can ask for pixels outside the image. An end of 0 is the end of the axis.
+            int axis_length(is_x_profile ? _dims.width : _dims.height);
+            size_t end(spatial_config.end() ? std::clamp(spatial_config.end(), 0, axis_length) : axis_length);
+            size_t start(std::clamp(spatial_config.start(), 0, (int)end));
 
             int requested_start(start);
             int requested_end(end);
@@ -1342,6 +1341,8 @@ bool Frame::FillSpatialProfileData(PointXy point, std::vector<CARTA::SetSpatialR
 
                         have_profile = true;
                     }
+                } else if (start == end) { // Nothing to read
+                    have_profile = true;
                 } else { // When required stokes is not the current stokes or the stokes needs to be computed
                     profile.reserve(end - start);
                     StokesSlicer stokes_slicer;
@@ -1640,14 +1641,14 @@ casacore::IPosition Frame::GetRegionShape(const StokesRegion& stokes_region) {
     return lattice_region.shape();
 }
 
-bool Frame::GetRegionSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image) {
-    std::lock_guard<std::mutex> ulock(_image_mutex);
-    return _loader->GetSubImage(stokes_region, sub_image);
-}
-
 bool Frame::GetSlicerSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
     std::lock_guard<std::mutex> ulock(_image_mutex);
     return _loader->GetSubImage(stokes_slicer, sub_image);
+}
+
+void Frame::CloseImage() {
+    std::lock_guard<std::mutex> ulock(_image_mutex);
+    _loader->CloseImage();
 }
 
 bool Frame::GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance) {
@@ -1825,12 +1826,15 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {
     std::shared_lock lock(GetActiveTaskMutex());
+    std::unique_lock<std::mutex> ulock(_image_mutex); // a failed PV preview closes the image
     _moment_generator.reset(new MomentGenerator(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source)));
     _loader->CloseImageIfUpdated();
+    ulock.unlock();
 
     if (region_state.control_points.empty()) {
         region_state.type = CARTA::RegionType::RECTANGLE;
-        region_state.control_points = {Message::Point(0, 0), Message::Point(_dims.width - 1, _dims.height - 1)};
+        region_state.control_points = {
+            Message::Point((_dims.width - 1) / 2.0, (_dims.height - 1) / 2.0), Message::Point(_dims.width, _dims.height)};
         region_state.rotation = 0.0;
     }
 
@@ -1840,7 +1844,7 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
             name_index = ++_moment_name_index;
         }
 
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Must lock the image while doing moment calculations
+        ulock.lock(); // Must lock the image while doing moment calculations
         _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
             moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
         ulock.unlock();
@@ -1932,7 +1936,9 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             } else {
                 GetImageRegion(file_id, AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region);
             }
+            std::unique_lock<std::mutex> ulock(_image_mutex); // a failed PV preview closes the image
             casa::SPIIF image(_loader->GetStokesImage(output_stokes_region.stokes_source));
+            ulock.unlock();
             success = _image_fitter->GetGeneratedImages(
                 image, output_stokes_region.image_region, GetFileName(), model_image, residual_image, fitting_response);
         }

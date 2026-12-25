@@ -947,10 +947,10 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
     auto preview_cut = _pv_preview_cuts.at(preview_id);
     pv_cut_lock.unlock();
 
-    auto preview_frame_id = GetPvPreviewFrameId(preview_id);
-    bool preview_frame_set = GetFrame(preview_frame_id) != nullptr;
-
+    // The preview frame is only set or erased together with its cube, with this lock
     std::unique_lock pv_cube_lock(_pv_cube_mutex);
+    auto preview_frame_id = GetPvPreviewFrameId(preview_id);
+    auto preview_frame = GetFrame(preview_frame_id);
     if (_pv_preview_cubes.find(preview_id) == _pv_preview_cubes.end() ||
         !_pv_preview_cubes.at(preview_id)->HasSameParameters(cube_parameters)) {
         // Preview cube changed, see if set for another preview ID
@@ -964,10 +964,12 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
         }
         if (!cube_found) {
             _pv_preview_cubes[preview_id] = std::shared_ptr<PvPreviewCube>(new PvPreviewCube(cube_parameters));
+            _pv_preview_cubes[preview_id]->SetSourceFileName(frame->GetFileName());
         }
 
         // If preview cube changed, then frame for its preview image cube is invalid
-        preview_frame_set = false;
+        preview_frame.reset();
+        EraseFrame(preview_frame_id);
     }
 
     auto preview_cube = _pv_preview_cubes.at(preview_id);
@@ -976,93 +978,135 @@ bool RegionHandler::CalculatePvPreviewImage(int file_id, int region_id, int line
 
     // Set frame for preview image if needed
     Timer t;
-    if (!preview_frame_set || !preview_cube_loaded) {
+    if (!preview_frame || !preview_cube_loaded) {
         // Create or get cached preview image from PvPreviewCube. Progress callback for loading cube data if needed.
         bool cancel(false);
         std::string message;
-        auto preview_image = preview_cube->GetPreviewImage(progress_callback, cancel, message);
+        // Load one preview at a time, and do not collide with line spatial profile (coord sys copy crash)
+        std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
+        auto sub_image = std::make_unique<casacore::SubImage<float>>();
+        auto is_current_cube = [&] {
+            auto cube = _pv_preview_cubes.find(preview_id);
+            return cube != _pv_preview_cubes.end() && cube->second == preview_cube;
+        };
+        auto preview_failed = [&] {
+            if (!cancel) {
+                // Close the image before another preview uses it: casacore keeps a part that could not be read in its cache
+                sub_image.reset();
+                frame->CloseImage();
+                pv_cube_lock.lock();
+                bool remove_preview = is_current_cube();
+                if (remove_preview) {
+                    _pv_preview_cubes.erase(preview_id);
+                }
+                pv_cube_lock.unlock();
+                profile_lock.unlock(); // a preview update locks _pv_cut_mutex first
 
-        if (cancel) {
+                // Remove the cut with its queue, unless a newer request uses or replaced it
+                pv_cut_lock.lock();
+                pv_cube_lock.lock();
+                auto cut = _pv_preview_cuts.find(preview_id);
+                if (remove_preview && !_pv_preview_cubes.count(preview_id) && cut != _pv_preview_cuts.end() && cut->second == preview_cut) {
+                    _pv_preview_cuts.erase(cut);
+                }
+                pv_cube_lock.unlock();
+                pv_cut_lock.unlock();
+            }
             pv_response.set_cancel(cancel);
             pv_response.set_message(message);
             return false;
+        };
+
+        // The preview may have failed, or been closed or replaced, while this request waited
+        pv_cube_lock.lock();
+        bool is_closed = !is_current_cube();
+        pv_cube_lock.unlock();
+        if (is_closed) {
+            message = "PV preview was closed.";
+            return preview_failed();
         }
 
+        auto preview_image = preview_cube->GetPreviewImage();
         if (!preview_image) {
-            // Apply preview region or slicer to get SubImage, and set preview region origin.
-            casacore::SubImage<float> sub_image;
-            std::unique_lock<std::mutex> profile_lock(_line_profile_mutex);
-
-            if (is_image_region) {
-                // Apply slicer to source image to get SubImage
-                auto slicer = frame->GetImageSlicer(spectral_range, stokes_index);
-                if (!frame->GetSlicerSubImage(slicer, sub_image)) {
-                    pv_response.set_message("Failed to set spectral range for preview cube.");
-                    return false;
-                }
+            try {
+                // Load the bounding box of the preview region, also outside a rotated rectangle or an ellipse
                 casacore::IPosition origin(2, 0, 0);
-                preview_cube->SetPreviewRegionOrigin(origin);
-            } else {
-                // Apply preview LCRegion to source image to get SubImage
-                StokesSource stokes_source(stokes_index, spectral_range);
-                auto lc_region = preview_region->GetLCRegion(
-                    file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+                auto slicer = frame->GetImageSlicer(spectral_range, stokes_index);
 
-                if (!lc_region) {
-                    pv_response.set_message("Failed to set preview region for preview cube.");
-                    return false;
+                if (!is_image_region) {
+                    StokesSource stokes_source(stokes_index, spectral_range);
+                    auto lc_region = preview_region->GetLCRegion(
+                        file_id, frame->CoordinateSystem(stokes_source), frame->ImageShape(stokes_source), stokes_source);
+
+                    if (!lc_region) {
+                        pv_response.set_message("Failed to set preview region for preview cube.");
+                        return false;
+                    }
+
+                    auto bounding_box = lc_region->boundingBox();
+                    origin = bounding_box.start();
+                    auto end = bounding_box.end();
+                    slicer =
+                        frame->GetImageSlicer(AxisRange(origin[0], end[0]), AxisRange(origin[1], end[1]), spectral_range, stokes_index);
                 }
 
-                // Origin (blc) for setting pv cut in cube
-                auto origin = lc_region->boundingBox().start();
-                preview_cube->SetPreviewRegionOrigin(origin);
-
-                // Apply LCRegion and spectral range/stokes to source image to get ImageRegion
-                casacore::ImageRegion image_region;
-                if (!GetImageRegion(preview_region, frame, spectral_range, stokes_index, lc_region, image_region)) {
+                if (!frame->GetSlicerSubImage(slicer, *sub_image)) {
                     pv_response.set_message("Failed to set preview region or spectral range for preview cube.");
                     return false;
                 }
 
-                // Apply StokesRegion to source image to get SubImage
-                StokesRegion stokes_region(stokes_source, image_region);
-                if (!frame->GetRegionSubImage(stokes_region, sub_image)) {
-                    pv_response.set_message("Failed to set preview region in image for preview cube.");
-                    return false;
-                }
-            }
+                // Origin (blc) for setting pv cut in cube
+                preview_cube->SetPreviewRegionOrigin(origin);
 
-            // Get preview image from SubImage and downsampling parameters
-            preview_image = preview_cube->GetPreviewImage(sub_image, progress_callback, cancel, message);
-            if (!preview_image || cancel) {
-                pv_response.set_cancel(cancel);
-                pv_response.set_message(message);
-                return false;
+                // FITS and HDF5 images have NaN in their masked pixels, and reading their mask reads the pixels a second time
+                auto image_type = frame->GetImage()->imageType();
+                bool apply_mask = image_type != "FITSImage" && image_type != "CartaFitsImage" && image_type != "CartaHdf5Image";
+
+                // Get preview image from SubImage and downsampling parameters
+                preview_image = preview_cube->GetPreviewImage(*sub_image, apply_mask, progress_callback, cancel, message);
+                if (!preview_image) {
+                    return preview_failed();
+                }
+            } catch (const casacore::AipsError& err) {
+                spdlog::error("Opening image for PV preview failed: {}", err.getMesg());
+                message = "PV preview failed: the image file can't be opened.";
+                return preview_failed();
             }
-            profile_lock.unlock();
         }
 
         // Preview image is now set, make frame to access it.
         auto preview_loader = FileLoader::GetLoader(preview_image, "");
         auto preview_session_id(-1);
-        auto preview_frame = std::make_shared<Frame>(preview_session_id, preview_loader, "");
+        bool load_image_cache(false); // the cube has the data
+        preview_frame = std::make_shared<Frame>(preview_session_id, preview_loader, "", DEFAULT_Z, load_image_cache);
 
         if (!preview_frame->IsValid()) {
-            pv_response.set_message("Failed to load image from preview settings.");
+            message = "Failed to load image from preview settings.";
+            return preview_failed();
         }
 
-        SetFrame(preview_frame_id, preview_frame);
+        // The preview may also have been closed or replaced during the load
+        pv_cube_lock.lock();
+        is_closed = !is_current_cube();
+        if (!is_closed) {
+            SetFrame(preview_frame_id, preview_frame);
+        }
+        pv_cube_lock.unlock();
+        if (is_closed) {
+            message = "PV preview was closed.";
+            return preview_failed();
+        }
     }
     spdlog::performance("PV preview cube and frame in {:.3f} ms", t.Elapsed().ms());
 
     bool quick_update(false);
     return CalculatePvPreviewImage(
-        preview_frame_id, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
+        preview_frame, preview_id, quick_update, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
 }
 
-bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
-    std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
-    GeneratedImage& pv_image) {
+bool RegionHandler::CalculatePvPreviewImage(std::shared_ptr<Frame> preview_frame, int preview_id, bool quick_update,
+    std::shared_ptr<PvPreviewCut> preview_cut, std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback,
+    CARTA::PvResponse& pv_response, GeneratedImage& pv_image) {
     // Calculate PV preview data using pv cut RegionState (in source image) and PvPreviewCube.
     // This method is the entry point for pv preview updates, where only the pv cut changed.
     // Get initial parameters to ensure cube did not change
@@ -1082,14 +1126,51 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
         return false;
     }
 
+    // Convert pv cut to the previewed image if it was drawn on another one
+    double width_scale(1.0);
+    if (source_region_state.reference_file_id != cube_parameters.file_id) {
+        // Do not collide with line spatial profile (coord sys copy crash)
+        std::lock_guard<std::mutex> profile_lock(_line_profile_mutex);
+        auto cut_region = GetRegion(preview_cut->GetRegionId());
+        auto source_frame = GetFrame(cube_parameters.file_id);
+        if (!cut_region || !source_frame) {
+            pv_response.set_message("PV cut region or previewed image was closed.");
+            return false;
+        }
+
+        RegionConverter converter(source_region_state, cut_region->CoordinateSystem());
+        auto source_csys = source_frame->CoordinateSystem();
+        auto points = source_region_state.control_points;
+        casacore::Vector<casacore::Double> x, y;
+        if (!converter.PointsToImagePixels(points, source_csys, x, y, true)) {
+            pv_response.set_message("Failed to convert PV cut region to the previewed image.");
+            return false;
+        }
+        source_region_state.control_points = {Message::Point(x(0), y(0)), Message::Point(x(1), y(1))};
+
+        // Convert the width with a point next to the middle of the cut, on the other side if there is no sky on the first
+        auto distance_to_line = [](double line_x, double line_y, double point_x, double point_y) {
+            return std::abs(line_x * point_y - line_y * point_x) / std::hypot(line_x, line_y);
+        };
+        double dx(points[1].x() - points[0].x()), dy(points[1].y() - points[0].y());
+        double cut_length = std::hypot(dx, dy);
+        auto middle = Message::Point((points[0].x() + points[1].x()) / 2, (points[0].y() + points[1].y()) / 2);
+        for (double side : {1.0, -1.0}) {
+            auto next = Message::Point(middle.x() - side * dy / cut_length, middle.y() + side * dx / cut_length);
+            casacore::Vector<casacore::Double> width_x, width_y;
+            if (cut_length > 0 && converter.PointsToImagePixels({middle, next}, source_csys, width_x, width_y, true)) {
+                width_scale = distance_to_line(x(1) - x(0), y(1) - y(0), width_x(1) - width_x(0), width_y(1) - width_y(0)) /
+                              distance_to_line(dx, dy, next.x() - middle.x(), next.y() - middle.y());
+                break;
+            }
+        }
+    }
+    width_scale /= cube_parameters.rebin_xy;
+
     // Set new pv cut region in preview image.
     int preview_cut_id(TEMP_REGION_ID);
+    int frame_id = GetPvPreviewFrameId(preview_id);
     auto preview_cut_state = preview_cube->GetPvCutRegion(source_region_state, frame_id);
-    auto preview_frame = GetFrame(frame_id);
-    if (!preview_frame) {
-        pv_response.set_message("PV preview was closed.");
-        return false;
-    }
     auto preview_frame_csys = preview_frame->CoordinateSystem();
     if (!SetRegion(preview_cut_id, preview_cut_state, preview_frame_csys)) {
         pv_response.set_message("Failed to set line region in preview cube.");
@@ -1098,9 +1179,10 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
 
     LineBoxRegions line_box_regions;
     auto line_width = preview_cut->GetWidth();
-    if (line_width > 0 && cube_parameters.rebin_xy > 1) {
-        // Nearest odd width in rebinned pixels: an even one takes in one more row if the line is on pixel centers
-        line_width = 2 * (line_width / (2 * cube_parameters.rebin_xy)) + 1;
+    if (line_width > 0 && std::abs(width_scale - 1.0) > 1e-3) {
+        // Nearest odd width in preview pixels: an even one takes in one more row if the line is on pixel centers
+        double max_width = 2.0 * (preview_frame->Width() + preview_frame->Height()); // for very different pixel sizes
+        line_width = 2 * int(std::min(max_width, line_width * width_scale) / 2 + 1e-3) + 1;
     }
     casacore::Quantity increment;
     std::vector<RegionState> box_regions;
@@ -1208,14 +1290,15 @@ bool RegionHandler::CalculatePvPreviewImage(int frame_id, int preview_id, bool q
         int width = data_shape(0);
         int height = data_shape(1);
 
+        // Calculate histogram before compression, which replaces NaN
+        int num_bins = int(std::max(sqrt(data_shape(0) * data_shape(1)), 2.0));
+        BasicStats<float> basic_stats;
+        CalcBasicStats(basic_stats, preview_data.data(), preview_data.size());
+        HistogramBounds bounds(basic_stats.min_val, basic_stats.max_val);
+        Histogram hist = CalcHistogram(num_bins, bounds, preview_data.data(), preview_data.size());
+
         // Compress preview data if requested, else just fill message
         if (preview_cut->FillCompressedPreviewData(preview_data_message, preview_data, width, height, quick_update)) {
-            // Calculate histogram bounds
-            int num_bins = int(std::max(sqrt(data_shape(0) * data_shape(1)), 2.0));
-            BasicStats<float> basic_stats;
-            CalcBasicStats(basic_stats, preview_data.data(), preview_data.size());
-            HistogramBounds bounds(basic_stats.min_val, basic_stats.max_val);
-            Histogram hist = CalcHistogram(num_bins, bounds, preview_data.data(), preview_data.size());
             CARTA::FloatBounds hist_bounds;
             hist_bounds.set_min(hist.GetMinVal());
             hist_bounds.set_max(hist.GetMaxVal());
@@ -1348,14 +1431,16 @@ bool RegionHandler::UpdatePvPreviewImage(
         if (preview_cut->HasPreviewFileRegionIds(file_id, region_id)) {
             auto preview_id = pv_preview_cut.first;
 
+            std::unique_lock pv_cube_lock(_pv_cube_mutex);
             if (_pv_preview_cubes.find(preview_id) == _pv_preview_cubes.end()) {
                 spdlog::debug("No preview cube found");
                 return preview_updated;
             }
             auto preview_cube = _pv_preview_cubes.at(preview_id);
+            auto preview_frame = GetFrame(GetPvPreviewFrameId(preview_id));
+            pv_cube_lock.unlock();
 
-            auto frame_id = GetPvPreviewFrameId(preview_id);
-            if (!GetFrame(frame_id)) {
+            if (!preview_frame) {
                 spdlog::debug("No preview cube frame found");
                 return preview_updated;
             }
@@ -1367,7 +1452,7 @@ bool RegionHandler::UpdatePvPreviewImage(
                 CARTA::PvResponse pv_response;
                 GeneratedImage pv_image;
                 preview_updated = CalculatePvPreviewImage(
-                    frame_id, preview_id, no_histogram, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
+                    preview_frame, preview_id, no_histogram, preview_cut, preview_cube, progress_callback, pv_response, pv_image);
                 cb(pv_response, pv_image);
             } else {
                 spdlog::debug("PV preview {} failed: cube data not loaded or no preview regions queued", preview_id);
@@ -1389,6 +1474,7 @@ void RegionHandler::StopPvCalc(int file_id) {
 
 void RegionHandler::StopPvPreview(int preview_id) {
     // Cancel loading preview cube cache
+    std::shared_lock pv_cube_lock(_pv_cube_mutex);
     if (_pv_preview_cubes.find(preview_id) != _pv_preview_cubes.end()) {
         _pv_preview_cubes.at(preview_id)->StopCube();
     }
@@ -1584,8 +1670,8 @@ bool RegionHandler::FillRegionHistogramData(std::function<void(CARTA::RegionHist
 
 // ***** Fill spectral profile *****
 
-bool RegionHandler::FillSpectralProfileData(
-    std::function<void(CARTA::SpectralProfileData profile_data)> cb, int region_id, int file_id, bool stokes_changed) {
+bool RegionHandler::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileData profile_data)> cb, int region_id, int file_id,
+    bool stokes_changed, std::function<void(const std::string& error)> error_cb) {
     // Fill spectral profiles for given region and file ids.  This could be:
     // 1. a specific region and a specific file
     // 2. a specific region and ALL_FILES
@@ -1640,10 +1726,12 @@ bool RegionHandler::FillSpectralProfileData(
                 }
 
                 auto frame = GetFrame(config_file_id);
+                auto region = GetRegion(config_region_id);
                 int stokes_index;
-                if (!frame || !frame->GetStokesTypeIndex(coordinate, stokes_index)) {
+                if (!frame || !region || !frame->GetStokesTypeIndex(coordinate, stokes_index)) {
                     continue;
                 }
+                auto region_state = region->GetRegionState();
 
                 // Return spectral profile for this requirement
                 bool report_error(true);
@@ -1664,6 +1752,13 @@ bool RegionHandler::FillSpectralProfileData(
 
                         cb(profile_message); // send (partial profile) data
                     });
+
+                // A profile that is no longer needed was cancelled, which is not an error
+                if (!profile_ok && error_cb && RegionFileIdsValid(config_region_id, config_file_id) &&
+                    HasSpectralRequirements(config_region_id, config_file_id, coordinate, required_stats) &&
+                    region->GetRegionState() == region_state && (coordinate != "z" || stokes_index == frame->CurrentStokes())) {
+                    error_cb(fmt::format("Spectral profile calculation for region {} failed", config_region_id));
+                }
             }
         }
     }

@@ -311,6 +311,41 @@ TEST_F(RegionSpatialProfileTest, LineWithTooManyAngularIncrementsIsRefused) {
     }
 }
 
+TEST_F(RegionSpatialProfileTest, LinePartlyOffSky) {
+    // All-sky map with pixels of 1 degree. There is no sky above y = 189.5.
+    casacore::Matrix<casacore::Double> xform(2, 2, 0.0);
+    xform.diagonal() = 1.0;
+    auto csys = std::make_shared<casacore::CoordinateSystem>();
+    csys->addCoordinate(casacore::DirectionCoordinate(casacore::MDirection::J2000, casacore::Projection::CAR, casacore::Quantity(0, "deg"),
+        casacore::Quantity(0, "deg"), casacore::Quantity(-1, "deg"), casacore::Quantity(1, "deg"), xform, 179.5, 99.5));
+
+    auto get_boxes = [&](const std::vector<CARTA::Point>& points, casacore::Quantity& increment, std::string& message) {
+        std::vector<RegionState> boxes;
+        auto type = points.size() == 2 ? CARTA::RegionType::LINE : CARTA::RegionType::POLYLINE;
+        bool ok = LineBoxRegions().GetLineBoxRegions(RegionState(0, type, points, 0.0), csys, 1, increment, boxes, message);
+        return ok ? boxes.size() : 0;
+    };
+
+    auto inside = Message::Point(180, 100), inside2 = Message::Point(180, 120);
+    auto beyond = Message::Point(180, 195), beyond2 = Message::Point(185, 195);
+
+    for (const auto& [points, num_boxes] :
+        std::vector<std::pair<std::vector<CARTA::Point>, int>>{{{inside2, beyond}, 75}, {{beyond, inside2}, 75},
+            {{beyond, inside2, inside}, 96}, {{inside, inside2, beyond, beyond2}, 101}, {{beyond2, beyond, inside2}, 81}}) {
+        casacore::Quantity increment;
+        std::string message;
+        EXPECT_EQ(get_boxes(points, increment, message), num_boxes) << message;
+        EXPECT_NEAR(increment.getValue("deg"), 1.0, 1e-6);
+    }
+
+    for (const auto& points : std::vector<std::vector<CARTA::Point>>{{beyond, beyond2}, {beyond, beyond2, beyond}}) {
+        casacore::Quantity increment;
+        std::string message;
+        EXPECT_EQ(get_boxes(points, increment, message), 0);
+        EXPECT_NE(message.find("do not have valid world coordinates"), std::string::npos);
+    }
+}
+
 TEST_F(RegionSpatialProfileTest, FitsPolylineProfile) {
     auto image_path = FitsImages() / "noise_3d.fits";
     std::vector<float> endpoints = {1.0, 1.0, 9.0, 1.0, 9.0, 5.0};

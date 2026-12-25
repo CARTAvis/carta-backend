@@ -7,6 +7,10 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <numeric>
+
+#include <casacore/images/Images/PagedImage.h>
+
 #include "CommonTestUtilities.h"
 #include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageGenerator.h"
@@ -60,8 +64,31 @@ public:
         region_handler.SetRegion(region_id, region_state, csys);
     }
 
+    static CARTA::PvRequest PvPreviewRequest(int file_id, int cut_id, int width, int z_max, int rebin_z) {
+        auto message = PvRequest(file_id, cut_id, width, 0, z_max);
+        auto preview_settings = message.mutable_preview_settings();
+        preview_settings->set_preview_id(1);
+        preview_settings->set_region_id(IMAGE_REGION_ID);
+        preview_settings->set_rebin_xy(1);
+        preview_settings->set_rebin_z(rebin_z);
+        preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+        return message;
+    }
+
     void SetUp() {
         setenv("HDF5_USE_FILE_LOCKING", "FALSE", 0);
+    }
+
+    static std::vector<float> GetPreviewValues(
+        carta::RegionHandler& region_handler, const CARTA::PvRequest& pv_request, std::shared_ptr<Frame>& frame) {
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+        EXPECT_TRUE(pv_response.success()) << pv_response.message();
+        auto& bytes = pv_response.preview_data().image_data();
+        std::vector<float> values(bytes.size() / sizeof(float));
+        memcpy(values.data(), bytes.data(), bytes.size());
+        return values;
     }
 
     static void TestAveragingWidthRange(int width, bool expected_width_range) {
@@ -660,6 +687,7 @@ TEST_F(PvGeneratorTest, PvPreview) {
     region_handler.CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image);
     EXPECT_TRUE(pv_response.success());
     EXPECT_FALSE(pv_response.cancel());
+    EXPECT_EQ(pv_image.name, "noise_3d_pv_preview.fits");
     EXPECT_TRUE(pv_response.has_preview_data());
     auto preview_data = pv_response.preview_data();
     EXPECT_EQ(preview_data.preview_id(), 0);
@@ -749,4 +777,138 @@ TEST_F(PvGeneratorTest, PvPreviewRegionOnePixelWideOrHigh) {
     auto expected_horizontal = get_preview(horizontal_cut, 9, 3);
     EXPECT_FALSE(expected_horizontal.empty());
     EXPECT_TRUE(get_preview(horizontal_cut, 9, 1) == expected_horizontal);
+}
+
+TEST_F(PvGeneratorTest, PvPreviewOfCutOffFileFails) {
+    auto path = TestRoot() / "data" / "generated" / "cut_off_preview.fits";
+
+    for (int rebin_z : {1, 2}) {
+        fs::copy_file(FitsImages() / "noise_3d.fits", path, fs::copy_options::overwrite_existing); // 10x10x10 image
+        std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
+        carta::RegionHandler region_handler;
+        int cut_id(-1);
+        std::vector<float> endpoints = {2.0, 5.0, 7.0, 5.0};
+        SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+        // Cut off the file while it is open
+        fs::resize_file(path, fs::file_size(path) - 2880);
+        frame->CloseImage();
+
+        auto pv_request = PvPreviewRequest(0, cut_id, 1, 9, rebin_z);
+        for (int i = 0; i < 2; ++i) { // the second request must not find a blank preview
+            CARTA::PvResponse pv_response;
+            carta::GeneratedImage pv_image;
+            region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+            EXPECT_FALSE(pv_response.success());
+            EXPECT_FALSE(pv_response.cancel());
+            EXPECT_FALSE(pv_response.message().empty());
+        }
+    }
+}
+
+TEST_F(PvGeneratorTest, PvPreviewOfCutOnMatchedImage) {
+    // Two images of the same sky with the square of the row number in every pixel. Pixel (4, 3) of the first is at (20, 24) in the second,
+    // which has pixels of a quarter of the width and half the height.
+    std::vector<std::shared_ptr<Frame>> frames;
+    for (int i = 0; i < 2; ++i) {
+        std::shared_ptr<casacore::ImageInterface<float>> source;
+        ASSERT_TRUE(OpenImage(source, FitsImages() / "noise_3d.fits")); // 10x10x10 image
+        auto csys = source->coordinates();
+        casacore::Vector<casacore::Double> pixel(3, 0.0), increment(csys.increment().copy());
+        pixel(0) = i ? 20 : 4;
+        pixel(1) = i ? 24 : 3;
+        increment(0) /= i ? 4 : 1;
+        increment(1) /= i ? 2 : 1;
+        csys.setReferencePixel(pixel);
+        csys.setIncrement(increment);
+
+        auto path = TestRoot() / "data" / "generated" / fmt::format("matched_preview_{}.image", i);
+        {
+            int size = i ? 40 : 10;
+            casacore::PagedImage<float> image(casacore::IPosition(3, size, size, 10), csys, path.string());
+            for (int y = 0; y < size; ++y) {
+                image.putSlice(casacore::Array<float>(casacore::IPosition(3, size, 1, 10), float(y * y)), casacore::IPosition(3, 0, y, 0));
+            }
+        }
+        frames.push_back(std::make_shared<Frame>(0, FileLoader::GetLoader(path), "0"));
+    }
+
+    // Preview of the second image, cut along row 3 of the first. The width of 3 pixels is 6 there, so it averages 7 rows.
+    carta::RegionHandler region_handler;
+    int cut_id(-1);
+    std::vector<float> endpoints = {6.0, 3.0, 2.0, 3.0};
+    SetPvCut(region_handler, 0, cut_id, endpoints, frames[0]->CoordinateSystem());
+    auto wide_values = GetPreviewValues(region_handler, PvPreviewRequest(1, cut_id, 20, 3, 1), frames[1]); // 40 pixels there
+    EXPECT_FALSE(wide_values.empty());
+    auto values = GetPreviewValues(region_handler, PvPreviewRequest(1, cut_id, 3, 3, 1), frames[1]);
+    ASSERT_FALSE(values.empty());
+    for (auto value : values) {
+        EXPECT_NEAR(value, 24 * 24 + 4, 1e-2);
+    }
+
+    // Moved to row 5
+    RegionState moved_state(0, CARTA::RegionType::LINE, {Message::Point(6.0, 5.0), Message::Point(2.0, 5.0)}, 0.0);
+    EXPECT_TRUE(region_handler.UpdatePvPreviewRegion(cut_id, moved_state));
+    bool updated(false);
+    region_handler.UpdatePvPreviewImage(1, cut_id, false, [&](CARTA::PvResponse& pv_response, carta::GeneratedImage&) {
+        updated = pv_response.success();
+        auto& bytes = pv_response.preview_data().image_data();
+        std::vector<float> moved_values(bytes.size() / sizeof(float));
+        memcpy(moved_values.data(), bytes.data(), bytes.size());
+        ASSERT_EQ(moved_values.size(), values.size());
+        for (auto value : moved_values) {
+            EXPECT_NEAR(value, 28 * 28 + 4, 1e-2);
+        }
+    });
+    EXPECT_TRUE(updated);
+}
+
+TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
+    // CASA image with the channel number in every pixel. The mask hides x = 4 and 5, and all of channel 1.
+    auto path = TestRoot() / "data" / "generated" / "masked_preview.image";
+    {
+        std::shared_ptr<casacore::ImageInterface<float>> source;
+        ASSERT_TRUE(OpenImage(source, FitsImages() / "noise_3d.fits")); // 10x10x10 image
+        casacore::PagedImage<float> image(source->shape(), source->coordinates(), path.string());
+        image.makeMask("mask0", true, true);
+        casacore::Array<bool> mask(image.shape(), true);
+        for (int z = 0; z < 10; ++z) {
+            casacore::IPosition start(3, 0, 0, z);
+            image.putSlice(casacore::Array<float>(casacore::IPosition(3, 10, 10, 1), float(z)), start);
+            mask(start, casacore::IPosition(3, 9, 9, z)) = (z != 1);
+        }
+        mask(casacore::IPosition(3, 4, 0, 0), casacore::IPosition(3, 5, 9, 9)) = false;
+        image.pixelMask().put(mask);
+    }
+    std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
+    carta::RegionHandler region_handler;
+    int cut_id(-1);
+    std::vector<float> endpoints = {7.0, 5.0, 2.0, 5.0};
+    SetPvCut(region_handler, 0, cut_id, endpoints, frame->CoordinateSystem());
+
+    auto values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 3, 1), frame);
+    ASSERT_EQ(values.size(), 5 * 4);
+    auto rebinned_values = GetPreviewValues(region_handler, PvPreviewRequest(0, cut_id, 1, 3, 2), frame);
+    ASSERT_EQ(rebinned_values.size(), 5 * 2);
+
+    for (int x = 0; x < 5; ++x) {
+        bool masked(x == 2);
+        for (int z = 0; z < 4; ++z) {
+            CmpValues(values[z * 5 + x], masked || z == 1 ? FLOAT_NAN : z);
+        }
+        CmpValues(rebinned_values[x], masked ? FLOAT_NAN : 0.0f); // channel 1 is left out of the mean
+        CmpValues(rebinned_values[5 + x], masked ? FLOAT_NAN : 2.5f);
+    }
+
+    // The histogram leaves out blank pixels, also if the preview is compressed
+    for (auto compression : {CARTA::CompressionType::NONE, CARTA::CompressionType::ZFP}) {
+        auto pv_request = PvPreviewRequest(0, cut_id, 1, 3, 1);
+        pv_request.mutable_preview_settings()->set_compression_type(compression);
+        pv_request.mutable_preview_settings()->set_image_compression_quality(11);
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+        auto& bins = pv_response.preview_data().histogram().bins();
+        EXPECT_EQ(std::accumulate(bins.begin(), bins.end(), 0), 4 * 3); // 4 positions, 3 channels
+    }
 }

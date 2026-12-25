@@ -22,7 +22,7 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
     // Returns whether regions were set successfully.
 
     // Check input parameters
-    if (line_width < 1 || line_width > 20) {
+    if (line_width < 1) {
         message = fmt::format("Invalid averaging width: {}.", line_width);
         spdlog::error(message);
         return false;
@@ -44,7 +44,7 @@ bool LineBoxRegions::GetLineBoxRegions(const RegionState& line_region_state, std
         return false;
     }
 
-    double increment;
+    double increment(0.0);
     bool regions_complete = GetFixedPixelRegions(line_region_state, line_coord_sys, line_width, increment, region_states);
 
     if (regions_complete) {
@@ -194,13 +194,17 @@ bool LineBoxRegions::GetFixedPixelRegions(const RegionState& line_region_state, 
                 region_states.push_back(box_region_state);
             }
 
-            // Check whether to trim next line's starting point
+            // Check whether to trim next line's starting point. No increment yet if the line has been off the sky so far.
             if (box_centers.empty()) {
                 trim_line = false;
             } else {
-                trim_line = (GetPointSeparation(line_coord_sys, box_centers.back(), line_end) < (0.5 * increment));
+                trim_line = (increment == 0.0) || (GetPointSeparation(line_coord_sys, box_centers.back(), line_end) < (0.5 * increment));
             }
         }
+    }
+
+    if (increment == 0.0) { // no pair of points has world coordinates
+        region_states.clear();
     }
 
     return !region_states.empty();
@@ -226,7 +230,7 @@ bool LineBoxRegions::CheckLinearOffsets(
 
         // Check separation
         if (center_separation > 0) {
-            if (i == 0) {
+            if (num_separation == 0) {
                 min_separation = max_separation = center_separation;
             } else {
                 min_separation = (center_separation < min_separation) ? center_separation : min_separation;
@@ -242,7 +246,9 @@ bool LineBoxRegions::CheckLinearOffsets(
         }
     }
 
-    increment = total_separation / double(num_separation); // calculate mean separation
+    if (num_separation > 0) {
+        increment = total_separation / double(num_separation); // calculate mean separation
+    }
     return true;
 }
 
