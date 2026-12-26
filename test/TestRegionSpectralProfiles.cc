@@ -318,6 +318,37 @@ TEST_F(RegionSpectralProfileTest, TestComputedStokesExtraStatisticsUseDerivedPix
     }
 }
 
+TEST_F(RegionSpectralProfileTest, TestComputedStokesIsNanWhereOneStokesIsBlank) {
+    // V has no valid pixels in any channel, and the image has no mask
+    auto image = std::make_shared<casacore::TempImage<float>>(
+        casacore::TiledShape(casacore::IPosition(4, 2, 2, 4, 12)), casacore::CoordinateUtil::defaultCoords4D());
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(image, "blank-stokes-test"), "0");
+    casacore::IPosition start(4, 0), end(image->shape() - 1);
+    casacore::Array<float> pixels(image->shape(), 3.0F);
+    int v_stokes;
+    ASSERT_TRUE(frame->GetStokesTypeIndex("V", v_stokes));
+    start(frame->Axes().stokes) = end(frame->Axes().stokes) = v_stokes;
+    pixels(start, end) = FLOAT_NAN;
+    image->put(pixels);
+
+    carta::RegionHandler handler;
+    int region_id(-1);
+    ASSERT_TRUE(SetRegion(handler, 0, region_id, {0, 0, 0, 1, 1, 1, 1, 0}, frame->CoordinateSystem(), false));
+    CARTA::SetSpectralRequirements_SpectralConfig config;
+    config.set_coordinate("Ptotalz");
+    config.add_stats_types(CARTA::StatsType::Mean);
+    ASSERT_TRUE(handler.SetSpectralRequirements(region_id, 0, frame, {config}));
+
+    CARTA::SpectralProfileData data;
+    ASSERT_TRUE(handler.FillSpectralProfileData([&data](CARTA::SpectralProfileData response) { data = response; }, region_id, 0, false));
+    ASSERT_EQ(data.profiles_size(), 1);
+    const auto values = GetSpectralProfileValues<double>(data.profiles(0));
+    ASSERT_EQ(values.size(), 12);
+    for (double value : values) {
+        EXPECT_TRUE(std::isnan(value)) << value;
+    }
+}
+
 TEST_F(RegionSpectralProfileTest, TestDroppedExtraStatisticStopsWhileOtherProfilesComplete) {
     // Deselect Median from [Mean, Median] during the calculation: the Median pass stops, and Mean still completes.
     const int depth = 4 * INIT_DELTA_Z;
