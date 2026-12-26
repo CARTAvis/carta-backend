@@ -384,7 +384,7 @@ CARTA::ListProgress Message::ListProgress(
     return message;
 }
 
-CARTA::ImportRegionAck Message::AddImportedRegion(CARTA::ImportRegionAck& import_ack, int region_id, CARTA::RegionType region_type,
+void Message::AddImportedRegion(CARTA::ImportRegionAck& import_ack, int region_id, CARTA::RegionType region_type,
     std::vector<CARTA::Point>& control_points, float rotation, CARTA::RegionStyle style) {
     // Set CARTA::RegionInfo
     CARTA::RegionInfo region_info;
@@ -394,8 +394,6 @@ CARTA::ImportRegionAck Message::AddImportedRegion(CARTA::ImportRegionAck& import
 
     (*import_ack.mutable_regions())[region_id] = region_info;
     (*import_ack.mutable_region_styles())[region_id] = style;
-
-    return import_ack;
 }
 
 void FillHistogram(CARTA::Histogram* histogram, int32_t num_bins, double bin_width, double first_bin_center,

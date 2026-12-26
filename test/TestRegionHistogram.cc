@@ -7,6 +7,11 @@
 #include <gmock/gmock-matchers.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <thread>
+
 #include "CommonTestUtilities.h"
 #include "Frame/Frame.h"
 #include "ImageData/FileLoader.h"
@@ -177,4 +182,131 @@ TEST_F(RegionHistogramTest, TestMatchedRegionHistogram) {
     ASSERT_TRUE(histogram_data.has_config());
     int expected_num_bins = sqrt(4 * 4); // region bounding box is 4x4
     ASSERT_EQ(histogram_data.histograms().num_bins(), expected_num_bins);
+}
+
+TEST_F(RegionHistogramTest, Issue1641ConcurrentSameCacheEntry) {
+    auto image_path = FitsImages() / "500x500.fits";
+    std::vector<float> points = {25.0, 25.0, 25.0, 475.0, 475.0, 475.0, 475.0, 25.0}; // large region for longer calculation
+
+    // Reference result calculated by a single thread
+    CARTA::RegionHistogramData reference;
+    ASSERT_TRUE(RegionHistogram(image_path, points, reference));
+
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, frame->CoordinateSystem(), false));
+    auto histogram_req_message = SetHistogramRequirements(file_id, region_id);
+    std::vector<CARTA::HistogramConfig> histogram_configs = {
+        histogram_req_message.histograms().begin(), histogram_req_message.histograms().end()};
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, frame, histogram_configs));
+
+    constexpr int num_threads = 8;
+    std::vector<CARTA::RegionHistogramData> results(num_threads);
+    std::vector<int> succeeded(num_threads, 0);
+    std::atomic<bool> start(false);
+    std::vector<std::thread> threads;
+    for (int i = 0; i < num_threads; ++i) {
+        threads.emplace_back([&, i]() {
+            while (!start.load()) {
+                std::this_thread::yield();
+            }
+            succeeded[i] = region_handler.FillRegionHistogramData(
+                [&](CARTA::RegionHistogramData histogram_data) { results[i] = histogram_data; }, region_id, file_id);
+        });
+    }
+    start = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+
+    // All threads share one cache entry, so results must be identical.
+    for (int i = 0; i < num_threads; ++i) {
+        ASSERT_TRUE(succeeded[i]);
+        ASSERT_TRUE(results[i].has_histograms());
+        ASSERT_EQ(results[i].SerializeAsString(), results[0].SerializeAsString());
+    }
+
+    // Compare with the separately calculated reference. Mean and standard deviation use a parallel (OpenMP) sum,
+    // so they can differ from an independent calculation in the last bits.
+    const auto& histogram = results[0].histograms();
+    const auto& expected = reference.histograms();
+    ASSERT_EQ(histogram.num_bins(), expected.num_bins());
+    ASSERT_DOUBLE_EQ(histogram.bin_width(), expected.bin_width());
+    ASSERT_DOUBLE_EQ(histogram.first_bin_center(), expected.first_bin_center());
+    ASSERT_EQ(histogram.bins_size(), expected.bins_size());
+    for (int i = 0; i < histogram.bins_size(); ++i) {
+        ASSERT_EQ(histogram.bins(i), expected.bins(i));
+    }
+    ASSERT_NEAR(histogram.mean(), expected.mean(), 1e-9 * std::max(1.0, std::abs(expected.mean())));
+    ASSERT_NEAR(histogram.std_dev(), expected.std_dev(), 1e-9 * std::max(1.0, std::abs(expected.std_dev())));
+}
+
+TEST_F(RegionHistogramTest, OldRegionResultNotCachedAfterClear) {
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0"));
+    int file_id(0), region_id(1);
+    auto requirements = SetHistogramRequirements(file_id, region_id, "z", CURRENT_Z, 2);
+    carta::RegionHistogram region_histogram(region_id, file_id, {requirements.histograms(0)});
+    std::vector<HistogramConfig> configs;
+    ASSERT_TRUE(region_histogram.GetConfigurations(file_id, configs));
+    auto config = configs[0];
+
+    // Old region is 2x2 pixels, new region is 4x4 pixels
+    StokesSource stokes_source(0, AxisRange(0));
+    auto shape = frame->ImageShape();
+    casacore::IPosition blc(shape.size(), 0), old_trc(shape.size(), 0), new_trc(shape.size(), 0);
+    old_trc(0) = old_trc(1) = 1;
+    new_trc(0) = new_trc(1) = 3;
+    StokesRegion old_region(stokes_source, casacore::ImageRegion(casacore::LCBox(blc, old_trc, shape)));
+    StokesRegion new_region(stokes_source, casacore::ImageRegion(casacore::LCBox(blc, new_trc, shape)));
+
+    // Region changes (cache cleared) after old region request gets its cache entry, but before it stores the result
+    auto old_cache = region_histogram.GetCacheEntry(file_id, stokes_source);
+    region_histogram.ClearCache();
+    CARTA::RegionHistogramData data;
+    ASSERT_TRUE(region_histogram.GetRegionHistogramData(file_id, frame, config, old_region, old_cache, data));
+    ASSERT_EQ(std::accumulate(data.histograms().bins().begin(), data.histograms().bins().end(), 0), 4);
+
+    // Next request must not use the old region result
+    auto new_cache = region_histogram.GetCacheEntry(file_id, stokes_source);
+    ASSERT_TRUE(region_histogram.GetRegionHistogramData(file_id, frame, config, new_region, new_cache, data));
+    ASSERT_EQ(std::accumulate(data.histograms().bins().begin(), data.histograms().bins().end(), 0), 16);
+}
+
+TEST_F(RegionHistogramTest, ClosedFileResultNotCached) {
+    const std::vector<float> points = {1, 1, 1, 4, 4, 4, 4, 1};
+    auto old_path = FitsImages() / "noise_3d.fits";
+    auto new_path = FitsImages() / "noise_10px_10px.fits";
+    CARTA::RegionHistogramData old_expected, new_expected;
+    ASSERT_TRUE(RegionHistogram(old_path, points, old_expected));
+    ASSERT_TRUE(RegionHistogram(new_path, points, new_expected));
+    ASSERT_NE(old_expected.histograms().mean(), new_expected.histograms().mean());
+
+    std::shared_ptr<Frame> old_frame(new Frame(0, carta::FileLoader::GetLoader(old_path), "0"));
+    std::shared_ptr<Frame> new_frame(new Frame(0, carta::FileLoader::GetLoader(new_path), "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, points, old_frame->CoordinateSystem(), false));
+    auto config = SetHistogramRequirements(file_id, region_id).histograms(0);
+
+    // Close the file between the results of two configs, as when it is closed while a worker calculates histograms
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, old_frame, {config, config}));
+    int num_results(0);
+    region_handler.FillRegionHistogramData(
+        [&](CARTA::RegionHistogramData data) {
+            if (++num_results == 1) {
+                old_frame->WaitForTaskCancellation();
+                region_handler.RemoveFrame(file_id);
+            }
+        },
+        region_id, file_id);
+    EXPECT_EQ(num_results, 1);
+
+    // Another file with the same id must not use the histogram of the closed file
+    ASSERT_TRUE(region_handler.SetHistogramRequirements(region_id, file_id, new_frame, {config}));
+    CARTA::RegionHistogramData data;
+    ASSERT_TRUE(region_handler.FillRegionHistogramData(
+        [&](CARTA::RegionHistogramData histogram_data) { data = histogram_data; }, region_id, file_id));
+    EXPECT_EQ(data.histograms().mean(), new_expected.histograms().mean());
 }

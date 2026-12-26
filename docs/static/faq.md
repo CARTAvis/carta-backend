@@ -56,6 +56,8 @@ ASAN_OPTIONS=suppressions=../debug/asan/myasan.supp LSAN_OPTIONS=suppressions=..
 Checking and fixing code format
 -------------------------------
 
+The code format is checked with clang-format 23.1.2. Other versions format some code differently, so use this one. It can be installed from PyPI, for example with `uv tool install clang-format==23.1.2` or `pipx install clang-format==23.1.2`, or run once on some files with `uvx clang-format==23.1.2 -i <files>`. If another `clang-format` comes first on your `PATH`, pass the path of this one to the script with `--clang-format`.
+
 To check the code format (from the repository root):
 
 ```shell
@@ -70,4 +72,4 @@ To fix code format issues:
 
 See `./scripts/style.py --help` for a list of options (e.g. selecting specific checks).
 
-Currently the script can check: the code format (using `clang-format`), the copyright header, and the newline at the end ofthe file. A more extensive code style check (using `clang-tidy`) is planned but not yet fully implemented.
+Currently the script can check: the code format (using `clang-format`), the copyright header, and the newline at the end of the file. A more extensive code style check (using `clang-tidy`) is planned but not yet fully implemented.

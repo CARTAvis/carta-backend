@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# CrtfImporter.cc: import regions from CRTF file or contents string
+// # CrtfImporter.cc: import regions from CRTF file or contents string
 
 #include "CrtfImporter.h"
 
