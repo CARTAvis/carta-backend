@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# RegionImportExport.h: get importer/exporter according to region file type
+// # RegionImportExport.h: get importer/exporter according to region file type
 
 #ifndef CARTA_SRC_REGION_REGIONIMPORTEXPORT_REGIONIMPORTEXPORT_H_
 #define CARTA_SRC_REGION_REGIONIMPORTEXPORT_REGIONIMPORTEXPORT_H_

@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# RegionConverter.h: class for managing region conversion to matched image
+// # RegionConverter.h: class for managing region conversion to matched image
 
 #ifndef CARTA_SRC_REGION_REGIONCONVERTER_H_
 #define CARTA_SRC_REGION_REGIONCONVERTER_H_
@@ -48,7 +48,7 @@ private:
 
     // Region converted directly to image (not polygon approximation)
     std::shared_ptr<casacore::LCRegion> GetConvertedLCRegion(int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys,
-        const casacore::IPosition& output_shape, const StokesSource& stokes_source = StokesSource(), bool report_error = true);
+        const casacore::IPosition& output_shape, bool report_error = true);
 
     // Reference region converted to image as approximate polygon, cached with file_id
     bool UseApproximatePolygon(std::shared_ptr<casacore::CoordinateSystem> output_csys);

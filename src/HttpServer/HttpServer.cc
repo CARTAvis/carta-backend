@@ -110,11 +110,16 @@ void HttpServer::RegisterRoutes() {
     });
 }
 
+json HttpServer::GetRuntimeConfig() const {
+    // With "none", the frontend keeps user data in the browser. With "readOnly", it does not offer to save user data.
+    std::string database = !_enable_database ? "none" : _read_only_mode ? "readOnly" : "readWrite";
+    return {{"apiAddress", fmt::format("{}/api", _url_prefix)}, {"database", database}};
+}
+
 void HttpServer::HandleGetConfig(Res* res, Req* req) {
-    json runtime_config = {{"apiAddress", fmt::format("{}/api", _url_prefix)}};
     res->writeStatus(HTTP_200);
     res->writeHeader("Content-Type", "application/json");
-    res->end(runtime_config.dump());
+    res->end(GetRuntimeConfig().dump());
 }
 
 void HttpServer::HandleStaticRequest(Res* res, Req* req) {

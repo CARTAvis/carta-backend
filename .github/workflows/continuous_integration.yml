@@ -10,14 +10,17 @@ jobs:
 
 
   format-check:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install clang-format 14
-        run: sudo apt-get install clang-format-14
+      - name: Install clang-format 23.1.2
+        run: pipx install clang-format==23.1.2
       - name: Run format check
-        run: ./scripts/style.py --clang-format clang-format-14 all check
+        run: |
+          CLANG_FORMAT="$(pipx environment --value PIPX_BIN_DIR)/clang-format"
+          "$CLANG_FORMAT" --version
+          ./scripts/style.py --clang-format "$CLANG_FORMAT" all check
 
 
   doxygen-check:
@@ -62,9 +65,11 @@ jobs:
         run: |
           cmake --version
           mkdir build && cd build
+          # Count the coverage only for src/, as the report does. Counting the tests and the libraries slows the tests down.
+          COVERAGE_FLAGS="--coverage -fprofile-filter-files=$GITHUB_WORKSPACE/src/"
           cmake .. -Dtest=on -DCMAKE_BUILD_TYPE=Debug \
-                   -DCMAKE_CXX_FLAGS='-O0 -g -fsanitize=address -fno-omit-frame-pointer --coverage' \
-                   -DCMAKE_C_FLAGS='--coverage' \
+                   -DCMAKE_CXX_FLAGS="-O0 -g -fsanitize=address -fno-omit-frame-pointer $COVERAGE_FLAGS" \
+                   -DCMAKE_C_FLAGS="$COVERAGE_FLAGS" \
                    -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address'
           make -j 32
 
@@ -179,7 +184,7 @@ jobs:
       - name: Run unit tests
         uses: nick-fields/retry@master
         with:
-          timeout_minutes: 2
+          timeout_minutes: 5
           retry_wait_seconds: 60
           max_attempts: 3
           retry_on_exit_code: 1

@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# CrtfExporter.cc: export regions in CRTF format
+// # CrtfExporter.cc: export regions in CRTF format
 
 #include "CrtfExporter.h"
 
