@@ -968,6 +968,19 @@ TEST_F(RestApiTest, CompressedFrontendFileHasTypeOfOriginal) {
     EXPECT_NE(headers.find("Content-Type: application/wasm"), std::string::npos) << headers;
 }
 
+TEST_F(RestApiTest, CompressedLinkOutOfFrontendFolderIsNotFollowed) {
+    WriteFrontendFile("index.html", "page");
+    WriteFrontendFile("code.js", "code");
+    std::ofstream((test_user_folder / "private.txt").string()) << "private";
+    fs::create_symlink(test_user_folder / "private.txt", test_user_folder / "frontend/code.js.gz");
+    fs::create_symlink(test_user_folder / "private.txt", test_user_folder / "frontend/missing.js.gz");
+
+    auto headers = GetFrontendHeaders("/code.js");
+    EXPECT_EQ(headers.substr(0, 12), "HTTP/1.1 200");
+    EXPECT_EQ(headers.find("Content-Encoding: gzip"), std::string::npos) << headers;
+    EXPECT_EQ(GetFrontendHeaders("/missing.js").substr(0, 12), "HTTP/1.1 404");
+}
+
 TEST_F(RestApiTest, EmptyFrontendFileIsServed) {
     WriteFrontendFile("index.html", "page");
     WriteFrontendFile("empty.css", "");

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed high memory use when listing region files in a folder with a large mask image; region files over 100 MB are no longer previewed or imported (B331).
 * Fixed backend exiting for all users when a request throws an unexpected error, such as for a number out of range in a file header (B319).
 * Fixed requests for frontend files showing which folders exist outside the frontend folder (B345).
+* Fixed `.gz` links in the frontend folder being followed out of the folder.
 * Fixed the missing content type of compressed frontend files, which kept the page at its start screen in WebKit (B183).
 * Fixed empty frontend files being answered with status 500 (B306).
 * Fixed the frontend not being served, or the backend exiting on macOS, with a plus sign in `--http_url_prefix` (B180).
