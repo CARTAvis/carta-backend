@@ -7,7 +7,9 @@
 #ifndef CARTA_SRC_IMAGEDATA_FILELOADER_H_
 #define CARTA_SRC_IMAGEDATA_FILELOADER_H_
 
+#include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include <casacore/casa/Utilities/DataType.h>
@@ -106,6 +108,8 @@ public:
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
         std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    // Remove what GetRegionSpectralData keeps for a region, or for ALL_REGIONS
+    virtual void RemoveRegionSpectralData(int region_id);
     virtual bool GetDownsampledRasterData(
         std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip, std::mutex& image_mutex);
     virtual bool GetChunk(
@@ -201,8 +205,11 @@ protected:
     virtual void LoadStats3DHist();
     virtual void LoadStats3DPercent();
 
-    // Basic flux density calculation
-    double CalculateBeamArea();
+    // Flux density of a sum of 1, so that flux density = sum * factor. The factor follows the image unit, as in
+    // ComputeFluxDensity. It is NaN when the unit is not supported, or when the image has a beam per channel.
+    double FluxDensityFactor();
+    double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
+    std::once_flag _flux_density_factor_flag;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;

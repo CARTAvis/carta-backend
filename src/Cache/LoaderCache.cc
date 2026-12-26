@@ -10,7 +10,7 @@
 
 using namespace carta;
 
-LoaderCache::LoaderCache(int capacity) : _capacity(capacity){};
+LoaderCache::LoaderCache(int capacity) : _capacity(capacity) {};
 
 std::shared_ptr<FileLoader> LoaderCache::Get(const std::string& filename, const std::string& directory) {
     std::unique_lock<std::mutex> guard(_loader_cache_mutex);

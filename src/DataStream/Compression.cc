@@ -191,9 +191,9 @@ void RoundAndEncodeVertices(const std::vector<float>& array, std::vector<int32_t
         _mm_store_si128((__m128i*)&dest[i], rounded_vals);
     }
 
-    // Round the remaining pixels
+    // Use the same rounding for the tail so repeated contour vertices stay identical.
     for (i = blocked_length; i < num_values; i++) {
-        dest[i] = round(array[i] * rounding_factor);
+        dest[i] = _mm_cvtsi128_si32(_mm_cvtps_epi32(_mm_set_ss(array[i] * rounding_factor)));
     }
 
     EncodeIntegers(dest, true);

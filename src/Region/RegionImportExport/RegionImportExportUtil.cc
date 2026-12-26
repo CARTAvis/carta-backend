@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# RegionImportExportUtil.cc: functions common to CRTF and DS9 import and export
+// # RegionImportExportUtil.cc: functions common to CRTF and DS9 import and export
 
 #include "RegionImportExportUtil.h"
 
@@ -14,6 +14,7 @@
 namespace carta {
 
 std::unordered_map<CARTA::RegionType, std::string> GetRegionTypeNames(CARTA::FileType region_file_type) {
+    auto region_names = COMMON_REGION_NAMES;
     if (region_file_type == CARTA::CRTF) {
         region_names[CARTA::RegionType::POINT] = "symbol";
         region_names[CARTA::RegionType::RECTANGLE] = "centerbox";
