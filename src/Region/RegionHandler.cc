@@ -1411,8 +1411,9 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     int file_id(fitting_request.file_id());
     int region_id(fitting_request.region_id());
 
-    if (region_id == 0) {
-        region_id = TEMP_FOV_REGION_ID;
+    bool use_fov(region_id == 0);
+    if (use_fov) {
+        region_id = TEMP_REGION_ID; // SetRegion assigns a new id, because several requests can run at the same time
 
         auto fov_info(fitting_request.fov_info());
         std::vector<CARTA::Point> points = {fov_info.control_points().begin(), fov_info.control_points().end()};
@@ -1461,7 +1462,7 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
         }
     }
 
-    if (region_id == TEMP_FOV_REGION_ID) {
+    if (use_fov) {
         RemoveRegion(region_id);
     }
 

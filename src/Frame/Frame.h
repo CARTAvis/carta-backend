@@ -334,8 +334,9 @@ protected:
     std::unique_ptr<MomentGenerator> _moment_generator;
     int _moment_name_index;
 
-    // Image fitter
-    std::unique_ptr<ImageFitter> _image_fitter;
+    // Fitters of the running fitting requests. Requests can run at the same time, so each has its own fitter.
+    std::vector<std::weak_ptr<ImageFitter>> _image_fitters;
+    std::mutex _image_fitters_mutex;
 
     // Vector field settings
     VectorField _vector_field;

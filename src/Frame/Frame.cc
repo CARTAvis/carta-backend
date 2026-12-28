@@ -1852,13 +1852,19 @@ void Frame::StopMomentCalc() {
 
 bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::FittingResponse& fitting_response, GeneratedImage& model_image,
     GeneratedImage& residual_image, GeneratorProgressCallback progress_callback, StokesRegion* stokes_region) {
-    if (!_image_fitter) {
-        _image_fitter = std::make_unique<ImageFitter>();
+    auto image_fitter = std::make_shared<ImageFitter>();
+    {
+        // Let StopFitting find the fitter, and forget the fitters of finished requests
+        std::lock_guard<std::mutex> guard(_image_fitters_mutex);
+        _image_fitters.erase(
+            std::remove_if(_image_fitters.begin(), _image_fitters.end(), [](const auto& fitter) { return fitter.expired(); }),
+            _image_fitters.end());
+        _image_fitters.push_back(image_fitter);
     }
 
     bool success = false;
 
-    if (_image_fitter) {
+    if (image_fitter) {
         std::vector<CARTA::Beam> beams;
         double beam_size = 0;
         if (GetBeams(beams)) {
@@ -1908,13 +1914,13 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             casacore::IPosition origin(2, 0, 0);
             casacore::IPosition region_origin = stokes_region->image_region.asLCRegion().expand(origin);
 
-            success = _image_fitter->FitImage(region_shape(0), region_shape(1), region_data.data(), beam_size, unit, initial_values,
+            success = image_fitter->FitImage(region_shape(0), region_shape(1), region_data.data(), beam_size, unit, initial_values,
                 fixed_params, fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback, region_origin(0), region_origin(1));
         } else {
             FillImageCache();
 
-            success = _image_fitter->FitImage(_dims.width, _dims.height, _image_cache.get(), beam_size, unit, initial_values, fixed_params,
+            success = image_fitter->FitImage(_dims.width, _dims.height, _image_cache.get(), beam_size, unit, initial_values, fixed_params,
                 fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback);
         }
@@ -1927,8 +1933,10 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             } else {
                 GetImageRegion(file_id, AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region);
             }
+            std::unique_lock<std::mutex> image_lock(_image_mutex); // the loader may create or replace its computed Stokes image
             casa::SPIIF image(_loader->GetStokesImage(output_stokes_region.stokes_source));
-            success = _image_fitter->GetGeneratedImages(
+            image_lock.unlock();
+            success = image_fitter->GetGeneratedImages(
                 image, output_stokes_region.image_region, GetFileName(), model_image, residual_image, fitting_response);
         }
     }
@@ -1938,8 +1946,11 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
 
 void Frame::StopFitting() {
     spdlog::debug("Cancelling image fitting.");
-    if (_image_fitter) {
-        _image_fitter->StopFitting();
+    std::lock_guard<std::mutex> guard(_image_fitters_mutex);
+    for (auto& fitter : _image_fitters) {
+        if (auto image_fitter = fitter.lock()) {
+            image_fitter->StopFitting();
+        }
     }
 }
 
