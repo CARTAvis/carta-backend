@@ -1411,6 +1411,17 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
     int file_id(fitting_request.file_id());
     int region_id(fitting_request.region_id());
 
+    {
+        // Save frame pointer, unless the file is closing. The lock makes DeleteFrame() wait, so that it removes this frame.
+        std::shared_lock frame_lock(frame->GetActiveTaskMutex());
+        if (!frame->IsConnected()) {
+            fitting_response.set_message("task cancelled");
+            fitting_response.set_success(false);
+            return false;
+        }
+        SetFrame(file_id, frame);
+    }
+
     bool use_fov(region_id == 0);
     if (use_fov) {
         region_id = TEMP_REGION_ID; // SetRegion assigns a new id, because several requests can run at the same time
@@ -1431,9 +1442,6 @@ bool RegionHandler::FitImage(const CARTA::FittingRequest& fitting_request, CARTA
         fitting_response.set_success(false);
         return false;
     }
-
-    // Save frame pointer
-    SetFrame(file_id, frame);
 
     AxisRange z_range(frame->CurrentZ());
     int stokes_index = frame->CurrentStokes();

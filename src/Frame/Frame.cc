@@ -330,6 +330,7 @@ bool Frame::ZStokesChanged(int z, int stokes) {
 void Frame::WaitForTaskCancellation() {
     _connected = false; // file closed
     StopMomentCalc();
+    StopFitting();
     std::unique_lock lock(GetActiveTaskMutex());
 }
 
@@ -1852,6 +1853,7 @@ void Frame::StopMomentCalc() {
 
 bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::FittingResponse& fitting_response, GeneratedImage& model_image,
     GeneratedImage& residual_image, GeneratorProgressCallback progress_callback, StokesRegion* stokes_region) {
+    std::shared_lock lock(GetActiveTaskMutex()); // closing the file waits for the fit, which it stops
     auto image_fitter = std::make_shared<ImageFitter>();
     {
         // Let StopFitting find the fitter, and forget the fitters of finished requests
@@ -1860,6 +1862,9 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             std::remove_if(_image_fitters.begin(), _image_fitters.end(), [](const auto& fitter) { return fitter.expired(); }),
             _image_fitters.end());
         _image_fitters.push_back(image_fitter);
+    }
+    if (!_connected) {
+        image_fitter->StopFitting(); // the file was closed before StopFitting could find the fitter
     }
 
     bool success = false;

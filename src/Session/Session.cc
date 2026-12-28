@@ -1620,7 +1620,12 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
     int file_id(fitting_request.file_id());
     CARTA::FittingResponse fitting_response;
 
-    if (_frames.count(file_id)) {
+    // Keep the frame, because the file can be closed during the fit
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    auto frame = _frames.count(file_id) ? _frames.at(file_id) : nullptr;
+    lock.unlock();
+
+    if (frame) {
         Timer t;
         bool success(false);
         int region_id(fitting_request.region_id());
@@ -1637,10 +1642,9 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
             if (!_region_handler) {
                 _region_handler = std::unique_ptr<RegionHandler>(new RegionHandler());
             }
-            success = _region_handler->FitImage(
-                fitting_request, fitting_response, _frames.at(file_id), model_image, residual_image, progress_callback);
+            success = _region_handler->FitImage(fitting_request, fitting_response, frame, model_image, residual_image, progress_callback);
         } else {
-            success = _frames.at(file_id)->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
+            success = frame->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
         }
 
         if (success) {
