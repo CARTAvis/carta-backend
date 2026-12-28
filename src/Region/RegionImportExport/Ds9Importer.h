@@ -4,7 +4,7 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# Ds9Importer.h: handle DS9 region file import
+// # Ds9Importer.h: handle DS9 region file import
 
 #ifndef CARTA_SRC_REGION_REGIONIMPORTEXPORT_DS9IMPORTER_H_
 #define CARTA_SRC_REGION_REGIONIMPORTEXPORT_DS9IMPORTER_H_

@@ -4,14 +4,15 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
-//# Frame.h: represents an open image file.  Handles slicing data and region calculations
-//# (profiles, histograms, stats)
+// # Frame.h: represents an open image file.  Handles slicing data and region calculations
+// # (profiles, histograms, stats)
 
 #ifndef CARTA_SRC_FRAME_FRAME_H_
 #define CARTA_SRC_FRAME_FRAME_H_
 
 #include <algorithm>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -32,6 +33,7 @@
 #include "Util/Concurrency.h"
 #include "Util/FileSystem.h"
 #include "Util/Image.h"
+#include "Util/Key.h"
 #include "Util/Memory.h"
 #include "Util/Message.h"
 
@@ -81,7 +83,7 @@ public:
     // Load image cache for default_z, except for PV preview image which needs cube
     Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std::string& hdu, int default_z = DEFAULT_Z,
         bool load_image_cache = true);
-    ~Frame(){};
+    ~Frame() {};
 
     bool IsValid();
     std::string GetErrorMessage();
@@ -175,9 +177,10 @@ public:
     bool GetRegionData(const StokesRegion& stokes_region, std::vector<float>& data, bool report_performance = true);
     bool GetSlicerData(const StokesSlicer& stokes_slicer, float* data);
 
-    // Returns stats_values map for spectral profiles and stats data
+    // Returns stats_values map for spectral profiles and stats data.
+    // Closing the file stops the calculation, and so does is_cancelled when it returns true; the result is then false.
     bool GetRegionStats(const StokesRegion& stokes_region, const std::vector<CARTA::StatsType>& required_stats, bool per_z,
-        std::map<CARTA::StatsType, std::vector<double>>& stats_values);
+        std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::function<bool()>& is_cancelled = nullptr);
     bool GetSlicerStats(const StokesSlicer& stokes_slicer, std::vector<CARTA::StatsType>& required_stats, bool per_z,
         std::map<CARTA::StatsType, std::vector<double>>& stats_values);
 
@@ -186,6 +189,7 @@ public:
     bool GetLoaderPointSpectralData(std::vector<float>& profile, int stokes, CARTA::Point& point);
     bool GetLoaderSpectralData(int region_id, const AxisRange& z_range, int stokes, const casacore::ArrayLattice<casacore::Bool>& mask,
         const casacore::IPosition& origin, std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+    void RemoveLoaderSpectralData(int region_id);
 
     // Moments calculation
     bool CalculateMoments(int file_id, GeneratorProgressCallback progress_callback, const StokesRegion& stokes_region,
@@ -260,11 +264,6 @@ protected:
     casacore::Slicer GetExportRegionSlicer(const CARTA::SaveFile& save_file_msg, casacore::IPosition image_shape,
         casacore::IPosition region_shape, casacore::LattRegionHolder& latt_region_holder);
 
-    // For convenience, create int map key for storing cache by z and stokes
-    inline int CacheKey(int z, int stokes) {
-        return (z * 10) + stokes;
-    }
-
     // For vector field calculation
     bool DoVectorFieldCalculation(const std::function<void(CARTA::VectorOverlayTileData&)>& callback);
 
@@ -276,7 +275,7 @@ protected:
     std::string _open_image_error;
 
     // Trigger job cancellation when false
-    volatile bool _connected = true;
+    std::atomic<bool> _connected = true;
 
     // Image loader for image type
     std::shared_ptr<FileLoader> _loader;
@@ -325,9 +324,11 @@ protected:
 
     // Cache maps
     // For image, key is cache key (z/stokes); for cube, key is stokes.
-    std::unordered_map<int, std::vector<Histogram>> _image_histograms, _cube_histograms;
-    std::unordered_map<int, BasicStats<float>> _image_basic_stats, _cube_basic_stats;
-    std::unordered_map<int, std::map<CARTA::StatsType, double>> _image_stats;
+    std::unordered_map<int, std::vector<Histogram>> _cube_histograms;
+    std::unordered_map<int, BasicStats<float>> _cube_basic_stats;
+    std::unordered_map<ChannelKey, std::vector<Histogram>> _image_histograms;
+    std::unordered_map<ChannelKey, BasicStats<float>> _image_basic_stats;
+    std::unordered_map<ChannelKey, std::map<CARTA::StatsType, double>> _image_stats;
 
     // Moment generator
     std::unique_ptr<MomentGenerator> _moment_generator;

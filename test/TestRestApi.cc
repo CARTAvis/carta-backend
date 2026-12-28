@@ -18,14 +18,20 @@
 #include "CommonTestUtilities.h"
 
 using json = nlohmann::json;
+using namespace std::string_literals;
 
 // Allows testing of protected methods in HttpServer without polluting the original class
 class TestHttpServer : public carta::HttpServer {
 public:
     TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode,
-        fs::path system_directory = UserDirectory() / "system_config")
-        : carta::HttpServer(
-              session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, true, false, true, "", system_directory) {}
+        bool enable_database = true, std::string url_prefix = "", fs::path system_directory = UserDirectory() / "system_config")
+        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database, false, true,
+              url_prefix, system_directory) {}
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigReadOnly);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
+    FRIEND_TEST(RestApiTest, RuntimeConfigWithUrlPrefix);
+
     FRIEND_TEST(RestApiTest, MissingStartingPrefs);
     FRIEND_TEST(RestApiTest, EmptyStartingPrefs);
     FRIEND_TEST(RestApiTest, MalformedStartingPrefs);
@@ -86,6 +92,10 @@ public:
     FRIEND_TEST(RestApiTest, SetWorkspaceNotJson);
     FRIEND_TEST(RestApiTest, SetWorkspaceInvalidResult);
     FRIEND_TEST(RestApiTest, SetWorkspaceReadOnly);
+
+    FRIEND_TEST(RestApiTest, SetSnippetNameIsNotAPath);
+    FRIEND_TEST(RestApiTest, GetWorkspaceNameIsNotAPath);
+    FRIEND_TEST(RestApiTest, DeleteSnippetNameIsNotAPath);
 
     FRIEND_TEST(RestApiTest, SendScriptingRequest);
     FRIEND_TEST(RestApiTest, SendScriptingRequestSessionNotFound);
@@ -162,22 +172,28 @@ public:
         })"_json;
 
         example_workspace = R"({
-            "$schema": "https://cartavis.org/schemas/workspace_schema_1.json",
-            "workspaceVersion": 1,
+            "$schema": "https://cartavis.org/schemas/workspace_schema_2.json",
+            "workspaceVersion": 2,
             "frontendVersion": "v3.0.0-beta.0",
             "description": "Example workspace",
             "files": [{
                 "id": 0,
-                "directory": "test",
-                "filename": "A.fits",
-                "hdu": "0",
+                "source": {
+                    "type": "file",
+                    "directory": "test",
+                    "filename": "A.fits",
+                    "hdu": "0"
+                },
                 "renderConfig": {
-                  "colormap": "magma"
+                  "colorMap": "magma"
                 }
             }, {
                 "id": 1,
-                "directory": "test",
-                "filename": "B.fits",
+                "source": {
+                    "type": "file",
+                    "directory": "test",
+                    "filename": "B.fits"
+                },
                 "references": {
                     "spatial": 0,
                     "spectral": 0
@@ -255,6 +271,31 @@ public:
 private:
     fs::path working_directory;
 };
+
+TEST_F(RestApiTest, RuntimeConfigWithDatabase) {
+    auto runtime_config = _frontend_server->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readWrite"}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigReadOnly) {
+    auto runtime_config = _frontend_server_read_only_mode->GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "readOnly"}}));
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithoutDatabase) {
+    // Without a database, read-only mode does not matter
+    for (bool read_only_mode : {false, true}) {
+        TestHttpServer server(nullptr, "/", "my_test_key", read_only_mode, false);
+        auto runtime_config = server.GetRuntimeConfig();
+        EXPECT_EQ(runtime_config, json({{"apiAddress", "/api"}, {"database", "none"}}));
+    }
+}
+
+TEST_F(RestApiTest, RuntimeConfigWithUrlPrefix) {
+    TestHttpServer server(nullptr, "/", "my_test_key", true, true, "/carta");
+    auto runtime_config = server.GetRuntimeConfig();
+    EXPECT_EQ(runtime_config, json({{"apiAddress", "/carta/api"}, {"database", "readOnly"}}));
+}
 
 TEST_F(RestApiTest, MissingStartingPrefs) {
     auto existing_preferences = _frontend_server->GetExistingPreferences();
@@ -748,6 +789,40 @@ TEST_F(RestApiTest, SetWorkspaceReadOnly) {
     EXPECT_EQ(status, HTTP_400);
 }
 
+TEST_F(RestApiTest, SetSnippetNameIsNotAPath) {
+    std::string outside(test_user_folder / "outside");
+    std::vector<std::string> names({"../../outside", outside, "created_snippet\0"s});
+    for (auto& name : names) {
+        json body = {{"snippetName", name}, {"snippet", example_snippet}};
+        EXPECT_EQ(_frontend_server->SetObjectFromString("snippet", body.dump()), HTTP_400);
+    }
+    EXPECT_FALSE(fs::exists(outside + ".json"));
+    EXPECT_FALSE(fs::exists(snippets_path / "created_snippet"));
+}
+
+TEST_F(RestApiTest, GetWorkspaceNameIsNotAPath) {
+    std::string outside(test_user_folder / "outside");
+    WriteDefaultWorkspaces();
+    std::ofstream(outside + ".json") << example_workspace.dump();
+    std::vector<std::string> names({"../../outside", outside, "bad_workspace_name\0"s});
+    for (auto& name : names) {
+        EXPECT_EQ(_frontend_server->GetExistingObject("workspace", name), nullptr);
+    }
+}
+
+TEST_F(RestApiTest, DeleteSnippetNameIsNotAPath) {
+    std::string outside(test_user_folder / "outside");
+    WriteDefaultSnippets();
+    std::ofstream(outside + ".json") << example_snippet.dump();
+    std::vector<std::string> names({"../../outside", outside, "bad_snippet_name\0"s});
+    for (auto& name : names) {
+        json body = {{"snippetName", name}};
+        EXPECT_EQ(_frontend_server->ClearObjectFromString("snippet", body.dump()), HTTP_400);
+    }
+    EXPECT_TRUE(fs::exists(outside + ".json"));
+    EXPECT_TRUE(fs::exists(snippets_path / "bad_snippet_name"));
+}
+
 TEST_F(RestApiTest, SendScriptingRequest) {
     json body = {{"session_id", 1}, {"path", ""}, {"action", "openFile"}, {"parameters", {"/path/to/directory", "filename.hdf5", ""}},
         {"async", false}, {"return_path", "frameInfo.fileId"}};
@@ -761,26 +836,39 @@ TEST_F(RestApiTest, SendScriptingRequest) {
 
     int requested_session_id(1);
 
-    auto status = _frontend_server->SendScriptingRequest(
-        body.dump(), requested_session_id, [](const bool&, const std::string&, const std::string&) {}, []() {},
-        [&](int& session_id, uint32_t& scripting_request_id, std::string& target, std::string& action, std::string& parameters, bool& async,
-            std::string& return_path, ScriptingResponseCallback callback, ScriptingSessionClosedCallback session_closed_callback) {
-            last_session_id = session_id;
-            last_target = target;
-            last_action = action;
-            last_parameters = parameters;
-            last_async = async;
-            last_return_path = return_path;
+    const std::vector<json> return_paths = {
+        "frameInfo.fileId",
+        json::array({"id", "type"}),
+        json({{"id", "frameInfo.fileId"}, {"label", "name"}}),
+        true,
+        nullptr,
+        42,
+    };
 
-            return true;
-        });
-    EXPECT_EQ(status, HTTP_200);
-    EXPECT_EQ(last_session_id, 1);
-    EXPECT_EQ(last_target, "");
-    EXPECT_EQ(last_action, "openFile");
-    EXPECT_EQ(last_parameters, body["parameters"].dump());
-    EXPECT_EQ(last_async, false);
-    EXPECT_EQ(last_return_path, "frameInfo.fileId");
+    for (const auto& return_path : return_paths) {
+        body["return_path"] = return_path;
+        auto status = _frontend_server->SendScriptingRequest(
+            body.dump(), requested_session_id, [](const bool&, const std::string&, const std::string&) {}, []() {},
+            [&](int& session_id, uint32_t& scripting_request_id, std::string& target, std::string& action, std::string& parameters,
+                bool& async, std::string& parsed_return_path, ScriptingResponseCallback callback,
+                ScriptingSessionClosedCallback session_closed_callback) {
+                last_session_id = session_id;
+                last_target = target;
+                last_action = action;
+                last_parameters = parameters;
+                last_async = async;
+                last_return_path = parsed_return_path;
+
+                return true;
+            });
+        EXPECT_EQ(status, HTTP_200);
+        EXPECT_EQ(last_session_id, 1);
+        EXPECT_EQ(last_target, "");
+        EXPECT_EQ(last_action, "openFile");
+        EXPECT_EQ(last_parameters, body["parameters"].dump());
+        EXPECT_FALSE(last_async);
+        EXPECT_EQ(last_return_path, return_path.is_string() ? return_path.get<std::string>() : return_path.dump());
+    }
 }
 
 TEST_F(RestApiTest, SendScriptingRequestSessionNotFound) {

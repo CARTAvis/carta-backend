@@ -21,8 +21,7 @@
 #include "Util/File.h"
 #include "Util/Message.h"
 
-#define INVALID_PATH_VALUE \
-    { '\0' }
+#define INVALID_PATH_VALUE {'\0'}
 
 using namespace carta;
 
@@ -93,11 +92,6 @@ void FileListHandler::GetFileList(CARTA::FileListResponse& file_list_response, c
     if (resolved_path.empty()) {
         file_list_response.set_success(false);
         file_list_response.set_message("File list failed: " + message);
-        return;
-    } else if ((_top_level_folder.find(resolved_path) == 0) && (resolved_path.length() < _top_level_folder.length())) {
-        // path is above top folder!
-        file_list_response.set_success(false);
-        file_list_response.set_message("Forbidden path.");
         return;
     }
 

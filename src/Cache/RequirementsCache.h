@@ -7,57 +7,19 @@
 #ifndef CARTA_SRC_CACHE_REQUIREMENTSCACHE_H_
 #define CARTA_SRC_CACHE_REQUIREMENTSCACHE_H_
 
+#include <shared_mutex>
+
 #include "ImageStats/BasicStatsCalculator.h"
 #include "ImageStats/Histogram.h"
+#include "Util/Key.h"
 #include "Util/Message.h"
 
 namespace carta {
 
-struct ConfigId {
-    int file_id;
-    int region_id;
-
-    ConfigId() {}
-    ConfigId(int file, int region) : file_id(file), region_id(region) {}
-
-    bool operator==(const ConfigId& rhs) const {
-        return (file_id == rhs.file_id) && (region_id == rhs.region_id);
-    }
-};
-
-struct ConfigIdHash {
-    std::size_t operator()(ConfigId const& id) const noexcept {
-        std::size_t h1 = std::hash<int>{}(id.file_id);
-        std::size_t h2 = std::hash<int>{}(id.region_id);
-        return h1 ^ (h2 << 1);
-    }
-};
-
-// -------------------------------
-
-struct CacheId {
-    int file_id;
-    int region_id;
-    int stokes;
-    int channel;
-
-    CacheId() {}
-    CacheId(int file, int region, int stokes, int channel = -1) : file_id(file), region_id(region), stokes(stokes), channel(channel) {}
-
-    bool operator==(const CacheId& rhs) const {
-        return (file_id == rhs.file_id) && (region_id == rhs.region_id) && (stokes == rhs.stokes) && (channel == rhs.channel);
-    }
-};
-
-struct CacheIdHash {
-    std::size_t operator()(CacheId const& id) const noexcept {
-        std::size_t h1 = std::hash<int>{}(id.file_id);
-        std::size_t h2 = std::hash<int>{}(id.region_id);
-        std::size_t h3 = std::hash<int>{}(id.stokes);
-        std::size_t h4 = std::hash<int>{}(id.channel);
-        return h1 ^ (h2 << 1) ^ (h3 << 2) ^ (h4 << 3);
-    }
-};
+/** @brief Key used to store configs per file and region */
+using ConfigId = FileRegionKey;
+/** @brief Key used to store cached data per file, region, polarization, and Z */
+using CacheId = FileRegionChannelKey;
 
 // -------------------------------
 
@@ -96,6 +58,8 @@ struct RegionHistogramConfig {
 };
 
 struct HistogramCache {
+    std::shared_mutex mutex;                       // shared lock to read, unique lock to calculate and fill
+    bool valid = false;                            // basic stats calculated
     BasicStats<float> stats;                       // Statistics data without fixed bounds
     std::unordered_map<int, Histogram> histograms; // key is num_bins
 
@@ -126,11 +90,6 @@ struct HistogramCache {
 
     void SetHistogram(int num_bins_, Histogram& histogram_) {
         histograms[num_bins_] = histogram_;
-    }
-
-    void ClearHistograms() {
-        stats = BasicStats<float>();
-        histograms.clear();
     }
 };
 
@@ -174,6 +133,8 @@ struct RegionSpectralConfig {
 };
 
 struct SpectralCache {
+    std::shared_mutex mutex; // shared lock to read, unique lock to store complete profiles; not held during calculation
+    bool valid = false;      // complete profiles calculated
     std::map<CARTA::StatsType, std::vector<double>> profiles;
 
     SpectralCache() {}
@@ -186,11 +147,6 @@ struct SpectralCache {
         }
         return false;
     }
-
-    void ClearProfiles() {
-        // when region changes
-        profiles.clear();
-    }
 };
 
 // -------------------------------
@@ -200,6 +156,8 @@ struct RegionStatsConfig {
 };
 
 struct StatsCache {
+    std::shared_mutex mutex; // shared lock to read, unique lock to calculate and fill
+    bool valid = false;      // stats calculated
     std::map<CARTA::StatsType, double> stats;
 
     StatsCache() {}
@@ -213,11 +171,6 @@ struct StatsCache {
             return true;
         }
         return false;
-    }
-
-    void ClearStats() {
-        // When region changes
-        stats.clear();
     }
 };
 

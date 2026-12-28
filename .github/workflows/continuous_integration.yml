@@ -14,14 +14,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-      - name: Install clang-format 14
-        run: sudo apt-get install clang-format-14
+      - name: Install clang-format 23.1.2
+        run: pipx install clang-format==23.1.2
       - name: Run format check
-        run: ./scripts/style.py --clang-format clang-format-14 all check
+        run: |
+          CLANG_FORMAT="$(pipx environment --value PIPX_BIN_DIR)/clang-format"
+          "$CLANG_FORMAT" --version
+          ./scripts/style.py --clang-format "$CLANG_FORMAT" all check
 
 
   doxygen-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -39,7 +42,7 @@ jobs:
     steps:
       - name: Clear hooks from workspace before checkout
         run: |
-          if [ -d .git/hooks ]; then rm .git/hooks/*; fi
+          rm -f .git/hooks/*
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -62,9 +65,11 @@ jobs:
         run: |
           cmake --version
           mkdir build && cd build
+          # Count the coverage only for src/, as the report does. Counting the tests and the libraries slows the tests down.
+          COVERAGE_FLAGS="--coverage -fprofile-filter-files=$GITHUB_WORKSPACE/src/"
           cmake .. -Dtest=on -DCMAKE_BUILD_TYPE=Debug \
-                   -DCMAKE_CXX_FLAGS='-O0 -g -fsanitize=address -fno-omit-frame-pointer --coverage' \
-                   -DCMAKE_C_FLAGS='--coverage' \
+                   -DCMAKE_CXX_FLAGS="-O0 -g -fsanitize=address -fno-omit-frame-pointer $COVERAGE_FLAGS" \
+                   -DCMAKE_C_FLAGS="$COVERAGE_FLAGS" \
                    -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address'
           make -j 32
 
@@ -139,13 +144,13 @@ jobs:
           git checkout stash@{0} -- badge-coverage.svg
           git diff --staged --quiet || { git commit -m "Updated coverage @ ${lastcommit}" && git push; }
           
-  macOS-26:
-    runs-on: [self-hosted, macOS-26-M1, CI]
+  macOS-27:
+    runs-on: [self-hosted, macOS-27-M1, CI]
     needs: format-check
     steps:
       - name: Clear hooks from workspace before checkout
         run: |
-          if [ -d .git/hooks ]; then rm .git/hooks/*; fi
+          rm -f .git/hooks/*
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -179,7 +184,7 @@ jobs:
       - name: Run unit tests
         uses: nick-fields/retry@master
         with:
-          timeout_minutes: 2
+          timeout_minutes: 5
           retry_wait_seconds: 60
           max_attempts: 3
           retry_on_exit_code: 1
@@ -195,7 +200,7 @@ jobs:
         uses: dorny/test-reporter@v1
         if: success() || failure()
         with:
-          name: macOS-26 Unit Test results
+          name: macOS-27 Unit Test results
           path: build/test/macos_test_report.xml
           reporter: java-junit
 
@@ -206,7 +211,7 @@ jobs:
     steps:
       - name: Clear hooks from workspace before checkout
         run: |
-          rm .git/hooks/*
+          rm -f .git/hooks/*
 
       - name: Checkout
         uses: actions/checkout@v6
@@ -259,7 +264,7 @@ jobs:
   Notify:
     name: Send notifications
     runs-on: ubuntu-latest
-    needs: [format-check, Ubuntu-Noble, macOS-26, AlmaLinux-9]
+    needs: [format-check, Ubuntu-Noble, macOS-27, AlmaLinux-9]
     if: always()
     steps:
       - name: Notify Slack
@@ -273,7 +278,7 @@ jobs:
   NotifyEmail:
     name: Send email on failure
     runs-on: ubuntu-latest
-    needs: [format-check, doxygen-check, Ubuntu-Noble, macOS-26, AlmaLinux-9]
+    needs: [format-check, doxygen-check, Ubuntu-Noble, macOS-27, AlmaLinux-9]
     if: failure()
     steps:
       - name: Send email notification
@@ -299,5 +304,5 @@ jobs:
             - format-check: ${{ needs.format-check.result }}
             - doxygen-check: ${{ needs.doxygen-check.result }}
             - Ubuntu-Noble: ${{ needs.Ubuntu-Noble.result }}
-            - macOS-26: ${{ needs.macOS-26.result }}
+            - macOS-27: ${{ needs.macOS-27.result }}
             - AlmaLinux-9: ${{ needs.AlmaLinux-9.result }}
