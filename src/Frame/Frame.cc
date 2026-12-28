@@ -40,7 +40,6 @@ Frame::Frame(uint32_t session_id, std::shared_ptr<FileLoader> loader, const std:
       _image_cache_valid(false),
       _tile_pool(std::make_shared<TilePool>()),
       _use_tile_cache(false),
-      _moment_generator(nullptr),
       _moment_name_index(0) {
     // Initialize for operator==
     _contour_settings = {std::vector<double>(), CARTA::SmoothingMode::NoSmoothing, 0, 0, 0, 0, 0};
@@ -1820,7 +1819,18 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
     const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
     RegionState region_state) {
     std::shared_lock lock(GetActiveTaskMutex());
-    _moment_generator.reset(new MomentGenerator(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source)));
+    auto moment_generator = std::make_shared<MomentGenerator>(GetFileName(), _loader->GetStokesImage(stokes_region.stokes_source));
+    {
+        // Let StopMomentCalc find the generator, and forget the generators of finished requests
+        std::lock_guard<std::mutex> guard(_moment_generators_mutex);
+        _moment_generators.erase(
+            std::remove_if(_moment_generators.begin(), _moment_generators.end(), [](const auto& generator) { return generator.expired(); }),
+            _moment_generators.end());
+        _moment_generators.push_back(moment_generator);
+    }
+    if (!_connected) {
+        moment_generator->StopCalculation(); // the file was closed before StopMomentCalc could find the generator
+    }
     _loader->CloseImageIfUpdated();
 
     if (region_state.control_points.empty()) {
@@ -1829,24 +1839,25 @@ bool Frame::CalculateMoments(int file_id, GeneratorProgressCallback progress_cal
         region_state.rotation = 0.0;
     }
 
-    if (_moment_generator) {
-        int name_index(0);
-        if (moment_request.keep()) {
-            name_index = ++_moment_name_index;
-        }
-
-        std::unique_lock<std::mutex> ulock(_image_mutex); // Must lock the image while doing moment calculations
-        _moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
-            moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
-        ulock.unlock();
+    // Must lock the image while doing moment calculations. Another request for this image waits here.
+    std::unique_lock<std::mutex> ulock(_image_mutex);
+    int name_index(0);
+    if (moment_request.keep()) {
+        name_index = ++_moment_name_index;
     }
+    moment_generator->CalculateMoments(file_id, stokes_region.image_region, _axes.z, _axes.stokes, name_index, progress_callback,
+        moment_request, moment_response, collapse_results, region_state, GetStokesType(CurrentStokes()));
+    ulock.unlock();
 
     return !collapse_results.empty();
 }
 
 void Frame::StopMomentCalc() {
-    if (_moment_generator) {
-        _moment_generator->StopCalculation();
+    std::lock_guard<std::mutex> guard(_moment_generators_mutex);
+    for (auto& generator : _moment_generators) {
+        if (auto moment_generator = generator.lock()) {
+            moment_generator->StopCalculation();
+        }
     }
 }
 

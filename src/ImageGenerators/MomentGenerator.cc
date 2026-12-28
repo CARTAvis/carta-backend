@@ -26,7 +26,12 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     _stokes_axis = stokes_axis;
     _progress_callback = progress_callback;
     _success = false;
-    _cancel = false;
+
+    if (_cancel) { // stopped while it waited for the image
+        moment_response.set_success(true);
+        moment_response.set_cancel(true);
+        return false;
+    }
 
     // Save request settings
     SetMomentAxis(moment_request);
@@ -109,9 +114,10 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
 }
 
 void MomentGenerator::StopCalculation() {
+    std::lock_guard<std::mutex> guard(_image_moments_mutex);
+    _cancel = true;
     if (_image_moments) {
         _image_moments->StopCalculation();
-        _cancel = true;
     }
 }
 
@@ -199,7 +205,11 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     casacore::LogIO os(log);
 
     // Make an ImageMoments object and overwrite the output file if it already exists
+    std::lock_guard<std::mutex> guard(_image_moments_mutex);
     _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
+    if (_cancel) {
+        _image_moments->StopCalculation();
+    }
 }
 
 void MomentGenerator::SetImageRestFrequency(double rest_frequency) {

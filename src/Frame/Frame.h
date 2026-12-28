@@ -330,8 +330,9 @@ protected:
     std::unordered_map<ChannelKey, BasicStats<float>> _image_basic_stats;
     std::unordered_map<ChannelKey, std::map<CARTA::StatsType, double>> _image_stats;
 
-    // Moment generator
-    std::unique_ptr<MomentGenerator> _moment_generator;
+    // Generators of the running and waiting moment requests. Requests can overlap, so each has its own generator.
+    std::vector<std::weak_ptr<MomentGenerator>> _moment_generators;
+    std::mutex _moment_generators_mutex;
     int _moment_name_index;
 
     // Image fitter
