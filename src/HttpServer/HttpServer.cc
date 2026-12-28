@@ -668,21 +668,32 @@ nlohmann::json HttpServer::GetExistingObject(const std::string& object_type, con
 
 nlohmann::json HttpServer::GetObjectsFromFolder(const fs::path& object_folder, const std::string& object_type) {
     json objects = json::object();
-    std::error_code error_code;
+    std::error_code folder_error;
+    std::error_code file_error;
 
-    if (fs::exists(object_folder, error_code)) {
-        for (auto& p : fs::directory_iterator(object_folder)) {
-            std::string filename = p.path().filename().string();
-            std::regex object_regex(R"((.+)\.json)");
-            std::smatch sm;
-            if (fs::is_regular_file(p, error_code) && regex_match(filename, sm, object_regex)) {
-                auto obj = GetObjectFromPath(p.path(), object_type);
-                if (!obj.empty()) {
-                    std::string object_name = sm[1];
+    for (fs::directory_iterator it(object_folder, folder_error), end; !folder_error && it != end; it.increment(folder_error)) {
+        std::string filename = it->path().filename().string();
+        std::regex object_regex(R"((.+)\.json)");
+        std::smatch sm;
+        if (fs::is_regular_file(*it, file_error) && regex_match(filename, sm, object_regex)) {
+            auto obj = GetObjectFromPath(it->path(), object_type);
+            if (!obj.is_object()) {
+                spdlog::warn("Skipping {} file {}: it does not hold a JSON object.", object_type, it->path().string());
+            } else if (!obj.empty()) {
+                std::string object_name = sm[1];
+                try {
+                    // A file name can hold any bytes, but a name that is not valid UTF-8 cannot be sent as JSON
+                    json(object_name).dump();
                     objects[object_name] = obj;
+                } catch (const json::exception& e) {
+                    spdlog::warn("Skipping {} file with an invalid name in {}: {}", object_type, object_folder.string(), e.what());
                 }
             }
         }
+    }
+
+    if (folder_error && folder_error != std::errc::no_such_file_or_directory) {
+        spdlog::warn("Could not read folder {}: {}", object_folder.string(), folder_error.message());
     }
     return objects;
 }

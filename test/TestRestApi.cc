@@ -69,6 +69,9 @@ public:
     FRIEND_TEST(RestApiTest, GlobalSnippetsMergeWithUserSnippets);
     FRIEND_TEST(RestApiTest, UserSnippetsOverrideGlobalSnippets);
     FRIEND_TEST(RestApiTest, GlobalSnippetsOnlyApplyToSnippets);
+    FRIEND_TEST(RestApiTest, GlobalSnippetThatIsNotAnObjectIsSkipped);
+    FRIEND_TEST(RestApiTest, UnreadableGlobalSnippetFolderIsSkipped);
+    FRIEND_TEST(RestApiTest, GlobalSnippetWithInvalidNameIsSkipped);
     FRIEND_TEST(RestApiTest, DeleteSnippet);
     FRIEND_TEST(RestApiTest, DeleteSnippetEmpty);
     FRIEND_TEST(RestApiTest, DeleteSnippetNotJson);
@@ -601,6 +604,39 @@ TEST_F(RestApiTest, GlobalSnippetsOnlyApplyToSnippets) {
     std::ofstream((global_layouts_path / "global_layout.json").string()) << example_layout.dump(4);
     auto existing_layouts = _frontend_server->GetExistingObjects("layout");
     EXPECT_TRUE(existing_layouts["global_layout"].is_null());
+}
+
+TEST_F(RestApiTest, GlobalSnippetThatIsNotAnObjectIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    std::ofstream((global_snippets_path / "array.json").string()) << "[1]";
+    std::ofstream((global_snippets_path / "string.json").string()) << "\"code\"";
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_EQ(existing_snippets.size(), 1);
+    EXPECT_TRUE(existing_snippets.contains("global_snippet"));
+}
+
+TEST_F(RestApiTest, UnreadableGlobalSnippetFolderIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    WriteDefaultSnippets();
+    fs::permissions(global_snippets_path, fs::perms::none);
+    json existing_snippets;
+    EXPECT_NO_THROW(existing_snippets = _frontend_server->GetExistingObjects("snippet"));
+    fs::permissions(global_snippets_path, fs::perms::owner_all);
+    EXPECT_TRUE(existing_snippets.contains("test_snippet"));
+}
+
+TEST_F(RestApiTest, GlobalSnippetWithInvalidNameIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    // Latin-1 e acute, which is not valid UTF-8
+    std::ofstream file((global_snippets_path / "caf\xe9.json").string());
+    if (!file) {
+        GTEST_SKIP() << "The file system only accepts names in UTF-8";
+    }
+    file << example_snippet.dump(4);
+    file.close();
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_NO_THROW(existing_snippets.dump());
+    EXPECT_EQ(existing_snippets.size(), 1);
 }
 
 TEST_F(RestApiTest, DeleteSnippet) {

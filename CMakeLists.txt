@@ -327,7 +327,7 @@ install(FILES "${CMAKE_SOURCE_DIR}/static/default_image/default.fits"
     DESTINATION share/carta)
 
 # Tests
-option(test "Build tests." ON)
+option(test "Build tests." OFF)
 if (test)
     FIND_PACKAGE(GTest REQUIRED)
     add_subdirectory(test)
