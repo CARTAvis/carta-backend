@@ -1623,7 +1623,7 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
     int file_id(fitting_request.file_id());
     CARTA::FittingResponse fitting_response;
 
-    // Keep the frame, because the file can be closed during the fit
+    // Copy the frame under the map lock. Another fit can open output images concurrently.
     std::unique_lock<std::mutex> lock(_frame_mutex);
     auto frame = _frames.count(file_id) ? _frames.at(file_id) : nullptr;
     lock.unlock();

@@ -386,7 +386,7 @@ TEST_F(ConcurrentFittingTest, StopFittingAfterAnotherFitEnded) {
     int num_progress(0);
     auto response = Fit(Request({64, 32, 96}, false), [&](float) {
         if (++num_progress == 1) {
-            EXPECT_TRUE(Fit(Request({96}, false)).success());
+            EXPECT_TRUE(std::async(std::launch::async, [this]() { return Fit(Request({96}, false)); }).get().success());
             _frame->StopFitting();
         }
     });
