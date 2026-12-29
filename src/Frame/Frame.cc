@@ -1852,13 +1852,20 @@ void Frame::StopMomentCalc() {
 
 bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::FittingResponse& fitting_response, GeneratedImage& model_image,
     GeneratedImage& residual_image, GeneratorProgressCallback progress_callback, StokesRegion* stokes_region) {
-    if (!_image_fitter) {
-        _image_fitter = std::make_unique<ImageFitter>();
+    auto image_fitter = std::make_shared<ImageFitter>();
+    {
+        // Let StopFitting find the fitter, and forget the fitters of finished requests
+        std::lock_guard<std::mutex> guard(_image_fitters_mutex);
+        _image_fitters.erase(
+            std::remove_if(_image_fitters.begin(), _image_fitters.end(), [](const auto& fitter) { return fitter.expired(); }),
+            _image_fitters.end());
+        _image_fitters.push_back(image_fitter);
     }
 
     bool success = false;
 
-    if (_image_fitter) {
+    {
+        std::unique_lock<std::mutex> image_lock(_image_mutex);
         std::vector<CARTA::Beam> beams;
         double beam_size = 0;
         if (GetBeams(beams)) {
@@ -1886,13 +1893,14 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             }
         }
 
-        casacore::ImageInterface<float>* image = _loader->GetImage().get();
-        const string unit = image->units().getName();
+        const string unit = _loader->GetImage()->units().getName();
+        image_lock.unlock();
 
         std::vector<CARTA::GaussianComponent> initial_values(
             fitting_request.initial_values().begin(), fitting_request.initial_values().end());
         std::vector<bool> fixed_params(fitting_request.fixed_params().begin(), fitting_request.fixed_params().end());
 
+        StokesRegion output_stokes_region;
         if (stokes_region != nullptr) {
             casacore::IPosition region_shape = GetRegionShape(*stokes_region);
             spdlog::info("Creating region subimage data with shape {} x {}.", region_shape(0), region_shape(1));
@@ -1908,27 +1916,38 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
             casacore::IPosition origin(2, 0, 0);
             casacore::IPosition region_origin = stokes_region->image_region.asLCRegion().expand(origin);
 
-            success = _image_fitter->FitImage(region_shape(0), region_shape(1), region_data.data(), beam_size, unit, initial_values,
+            success = image_fitter->FitImage(region_shape(0), region_shape(1), region_data.data(), beam_size, unit, initial_values,
                 fixed_params, fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback, region_origin(0), region_origin(1));
         } else {
-            FillImageCache();
+            if (!FillImageCache()) {
+                fitting_response.set_message("failed to get data");
+                fitting_response.set_success(false);
+                return false;
+            }
+            // Channel changes refill the cache in place. Keep the input stable without blocking another fit.
+            queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
+            if (!_image_cache_valid ||
+                !GetImageRegion(fitting_request.file_id(), AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region)) {
+                fitting_response.set_message("image channel changed");
+                fitting_response.set_success(false);
+                return false;
+            }
+            std::vector<float> pixels(_image_cache.get(), _image_cache.get() + _image_cache_size);
+            cache_lock.release();
 
-            success = _image_fitter->FitImage(_dims.width, _dims.height, _image_cache.get(), beam_size, unit, initial_values, fixed_params,
+            success = image_fitter->FitImage(_dims.width, _dims.height, pixels.data(), beam_size, unit, initial_values, fixed_params,
                 fitting_request.offset(), fitting_request.solver(), fitting_request.create_model_image(),
                 fitting_request.create_residual_image(), fitting_response, progress_callback);
         }
 
         if (success && (fitting_request.create_model_image() || fitting_request.create_residual_image())) {
-            int file_id(fitting_request.file_id());
-            StokesRegion output_stokes_region;
             if (stokes_region != nullptr) {
                 output_stokes_region = *stokes_region;
-            } else {
-                GetImageRegion(file_id, AxisRange(CurrentZ()), CurrentStokes(), output_stokes_region);
             }
+            image_lock.lock();
             casa::SPIIF image(_loader->GetStokesImage(output_stokes_region.stokes_source));
-            success = _image_fitter->GetGeneratedImages(
+            success = image_fitter->GetGeneratedImages(
                 image, output_stokes_region.image_region, GetFileName(), model_image, residual_image, fitting_response);
         }
     }
@@ -1938,8 +1957,11 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
 
 void Frame::StopFitting() {
     spdlog::debug("Cancelling image fitting.");
-    if (_image_fitter) {
-        _image_fitter->StopFitting();
+    std::lock_guard<std::mutex> guard(_image_fitters_mutex);
+    for (auto& fitter : _image_fitters) {
+        if (auto image_fitter = fitter.lock()) {
+            image_fitter->StopFitting();
+        }
     }
 }
 

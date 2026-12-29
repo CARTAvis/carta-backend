@@ -11,6 +11,7 @@
 #include "Util/Message.h"
 
 #include <omp.h>
+#include <mutex>
 
 using namespace carta;
 
@@ -21,15 +22,21 @@ ImageFitter::ImageFitter() {
     _fdf.params = &_fit_data;
 
     // avoid GSL default error handler calling abort()
-    gsl_set_error_handler(&ErrorHandler);
+    static std::once_flag handler;
+    std::call_once(handler, []() { gsl_set_error_handler(&ErrorHandler); });
 }
 
 bool ImageFitter::FitImage(size_t width, size_t height, float* image, double beam_size, string unit,
     std::vector<CARTA::GaussianComponent>& initial_values, const std::vector<bool>& fixed_params, double background_offset,
     CARTA::FittingSolverType solver, bool create_model_image, bool create_residual_image, CARTA::FittingResponse& fitting_response,
     GeneratorProgressCallback progress_callback, size_t offset_x, size_t offset_y) {
+    if (_fit_data.stop_fitting) { // stopped before it started
+        fitting_response.set_message("task cancelled");
+        fitting_response.set_success(false);
+        return false;
+    }
+
     bool success = false;
-    _fit_data.stop_fitting = false;
     _integrated_flux_values.clear();
     _integrated_flux_errors.clear();
     _model_data.clear();

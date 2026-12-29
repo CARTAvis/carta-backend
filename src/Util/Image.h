@@ -27,7 +27,6 @@
 #define NEW_REGION_ID -1 // SetRegion only
 #define ALL_REGIONS -10
 #define TEMP_REGION_ID -100
-#define TEMP_FOV_REGION_ID -1000
 
 // x axis
 #define ALL_X -2
