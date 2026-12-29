@@ -1451,11 +1451,13 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
         }
 
         // Open moments images from the cache, open files acknowledgements will be sent to the frontend
-        int next_file_id = GetNextFileId();
-        for (int i = 0; i < collapse_results.size(); ++i) {
-            auto& collapse_result = collapse_results[i];
-            auto* open_file_ack = moment_response.add_open_file_acks();
-            OnOpenFile(next_file_id++, collapse_result.name, collapse_result.image, open_file_ack);
+        if (!collapse_results.empty()) {
+            std::lock_guard<std::mutex> output_lock(_generated_image_mutex);
+            int next_file_id = GetNextFileId();
+            for (auto& collapse_result : collapse_results) {
+                auto* open_file_ack = moment_response.add_open_file_acks();
+                OnOpenFile(next_file_id++, collapse_result.name, collapse_result.image, open_file_ack);
+            }
         }
 
         // Send moment response message
@@ -1468,6 +1470,7 @@ void Session::OnMomentRequest(const CARTA::MomentRequest& moment_request, uint32
 
 void Session::OnStopMomentCalc(const CARTA::StopMomentCalc& stop_moment_calc) {
     int file_id(stop_moment_calc.file_id());
+    std::lock_guard<std::mutex> lock(_frame_mutex);
     if (_frames.count(file_id)) {
         _frames.at(file_id)->StopMomentCalc();
     }
@@ -1584,6 +1587,7 @@ void Session::OnPvRequest(const CARTA::PvRequest& pv_request, uint32_t request_i
 
                 if (_region_handler->CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image)) {
                     // Fill response OpenFileAck
+                    std::lock_guard<std::mutex> output_lock(_generated_image_mutex);
                     int next_file_id = GetNextFileId();
                     auto* open_file_ack = pv_response.mutable_open_file_ack();
                     OnOpenFile(next_file_id, pv_image.name, pv_image.image, open_file_ack);
@@ -1647,7 +1651,8 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
             success = _frames.at(file_id)->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
         }
 
-        if (success) {
+        if (success && (fitting_request.create_model_image() || fitting_request.create_residual_image())) {
+            std::lock_guard<std::mutex> output_lock(_generated_image_mutex);
             int next_file_id = GetNextFileId();
             if (fitting_request.create_model_image()) {
                 auto* model_image_open_file_ack = fitting_response.mutable_model_image();

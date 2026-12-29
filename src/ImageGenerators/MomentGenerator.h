@@ -27,14 +27,14 @@ namespace carta {
 
 class MomentGenerator : public casa::ImageMomentsProgressMonitor {
 public:
-    MomentGenerator(const casacore::String& filename, std::shared_ptr<casacore::ImageInterface<float>> image);
+    explicit MomentGenerator(const casacore::String& filename);
     ~MomentGenerator() = default;
 
     // Calculate moments. A generator serves one request: once stopped, it stays stopped.
-    bool CalculateMoments(int file_id, const casacore::ImageRegion& image_region, int spectral_axis, int stokes_axis, int name_index,
-        const GeneratorProgressCallback& progress_callback, const CARTA::MomentRequest& moment_request,
-        CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results, const RegionState& region_state,
-        const std::string& stokes);
+    bool CalculateMoments(std::shared_ptr<casacore::ImageInterface<float>> image, int file_id, const casacore::ImageRegion& image_region,
+        int spectral_axis, int stokes_axis, int name_index, const GeneratorProgressCallback& progress_callback,
+        const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
+        const RegionState& region_state, const std::string& stokes);
 
     // Stop moments calculation, also before it starts
     void StopCalculation();
