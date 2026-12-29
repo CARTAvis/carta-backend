@@ -78,7 +78,7 @@ public:
      */
     bool GetGeneratedImages(std::shared_ptr<casacore::ImageInterface<float>> image, const casacore::ImageRegion& image_region,
         const std::string& filename, GeneratedImage& model_image, GeneratedImage& residual_image, CARTA::FittingResponse& fitting_response);
-    /** @brief Stop the ongoing fitting process. */
+    /** @brief Stop the fitting process, also before it starts. The fitter then stays stopped, so each fit needs its own fitter. */
     void StopFitting();
 
 private:

@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_IMAGEFITTING_UTIL_H_
 #define CARTA_SRC_IMAGEFITTING_UTIL_H_
 
+#include <atomic>
 #include <vector>
 
 #include <carta-protobuf/fitting_request.pb.h>
@@ -34,7 +35,7 @@ struct FitData {
     /** @brief Initial values of the unfixed parameters. */
     std::vector<double> initial_values;
     /** @brief Whether to stop the fitting process. */
-    bool stop_fitting;
+    std::atomic<bool> stop_fitting = false;
 };
 
 /** @brief Data structure for storing parameters of a Gaussian component. */
