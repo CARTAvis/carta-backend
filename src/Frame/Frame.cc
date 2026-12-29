@@ -1864,7 +1864,10 @@ bool Frame::FitImage(const CARTA::FittingRequest& fitting_request, CARTA::Fittin
         _image_fitters.push_back(image_fitter);
     }
     if (!_connected) {
-        image_fitter->StopFitting(); // the file was closed before StopFitting could find the fitter
+        // The request may have been queued when the file closed. Do not load its pixels.
+        fitting_response.set_message("task cancelled");
+        fitting_response.set_success(false);
+        return false;
     }
 
     bool success = false;

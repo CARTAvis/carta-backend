@@ -19,6 +19,7 @@
 #include "Region/RegionHandler.h"
 
 #include "CommonTestUtilities.h"
+#include "ReadHookImage.h"
 
 // Allows testing of protected methods in Frame without polluting the original class
 class TestFrame : public Frame {
@@ -475,4 +476,14 @@ TEST_F(ConcurrentFittingTest, StopBeforeFitStarts) {
     EXPECT_FALSE(response.success());
     EXPECT_EQ(response.message(), "task cancelled");
     EXPECT_EQ(num_progress, 0);
+}
+
+TEST_F(ConcurrentFittingTest, ClosedFrameDoesNotReadPixels) {
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 64, 64, 1));
+    _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image, "closed-fit"), "0", 0, false);
+    _frame->WaitForTaskCancellation();
+    image->SetReadHook([](const casacore::Slicer&) { ADD_FAILURE() << "Read pixels after close"; });
+    auto response = Fit(Request({32}, false));
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "task cancelled");
 }
