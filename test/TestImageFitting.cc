@@ -433,3 +433,75 @@ TEST_F(ConcurrentFittingTest, StopWhileReadingImage) {
     EXPECT_EQ(response.message(), "task cancelled");
     EXPECT_EQ(progress, 0);
 }
+
+TEST_F(ConcurrentFittingTest, CloseStopsRunningFit) {
+    for (bool use_fov : {false, true}) {
+        SCOPED_TRACE(use_fov ? "field of view" : "whole image");
+        SetUp();
+        std::future<void> close;
+        auto close_status = std::future_status::deferred;
+        auto response = Fit(Request({32}, use_fov), [&](float) {
+            if (!close.valid()) {
+                close = std::async(std::launch::async, [&]() { _frame->WaitForTaskCancellation(); });
+                close_status = close.wait_for(std::chrono::milliseconds(300));
+            }
+        });
+        ASSERT_TRUE(close.valid()) << "The fit reported no progress";
+        close.get();
+        EXPECT_EQ(close_status, std::future_status::timeout) << "The image closed under the running fit";
+        EXPECT_FALSE(response.success());
+        EXPECT_EQ(response.message(), "task cancelled");
+    }
+}
+
+TEST_F(ConcurrentFittingTest, FitDoesNotStartAfterClose) {
+    // The request was sent before the image closed, but starts after it
+    _frame->WaitForTaskCancellation();
+    for (bool use_fov : {false, true}) {
+        int num_progress(0);
+        auto response = Fit(Request({32}, use_fov), [&](float) { ++num_progress; });
+        EXPECT_FALSE(response.success());
+        EXPECT_EQ(response.message(), "task cancelled");
+        EXPECT_EQ(num_progress, 0);
+    }
+}
+
+TEST_F(ConcurrentFittingTest, StopBeforeFitStarts) {
+    // The frame can stop a fitter as soon as it knows it, while the image data are still being read
+    std::vector<float> image(64 * 64);
+    for (size_t i = 0; i < image.size(); i++) {
+        double x = i % 64 - 32.0, y = i / 64 - 32.0;
+        image[i] = exp(-(x * x + y * y) / 50) + 0.01 * sin(double(i) * i);
+    }
+    auto fit = [&](carta::ImageFitter& fitter, int& num_progress) {
+        CARTA::FittingResponse response;
+        std::vector<CARTA::GaussianComponent> initial_values = {
+            Message::GaussianComponent(Message::DoublePoint(31, 33), 0.9, Message::DoublePoint(10, 12), 0)};
+        fitter.FitImage(64, 64, image.data(), 0.0, "", initial_values, {false, false, false, false, false, false, true}, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, response, [&](float) { ++num_progress; });
+        return response;
+    };
+
+    int num_progress(0);
+    carta::ImageFitter fitter;
+    ASSERT_TRUE(fit(fitter, num_progress).success());
+    ASSERT_GT(num_progress, 0);
+
+    num_progress = 0;
+    carta::ImageFitter stopped_fitter;
+    stopped_fitter.StopFitting();
+    auto response = fit(stopped_fitter, num_progress);
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "task cancelled");
+    EXPECT_EQ(num_progress, 0);
+}
+
+TEST_F(ConcurrentFittingTest, ClosedFrameDoesNotReadPixels) {
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 64, 64, 1));
+    _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image, "closed-fit"), "0", 0, false);
+    _frame->WaitForTaskCancellation();
+    image->SetReadHook([](const casacore::Slicer&) { ADD_FAILURE() << "Read pixels after close"; });
+    auto response = Fit(Request({32}, false));
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "task cancelled");
+}
