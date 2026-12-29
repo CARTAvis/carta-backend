@@ -1623,7 +1623,12 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
     int file_id(fitting_request.file_id());
     CARTA::FittingResponse fitting_response;
 
-    if (_frames.count(file_id)) {
+    // Copy the frame under the map lock. Another fit can open output images concurrently.
+    std::unique_lock<std::mutex> lock(_frame_mutex);
+    auto frame = _frames.count(file_id) ? _frames.at(file_id) : nullptr;
+    lock.unlock();
+
+    if (frame) {
         Timer t;
         bool success(false);
         int region_id(fitting_request.region_id());
@@ -1639,16 +1644,16 @@ void Session::OnFittingRequest(const CARTA::FittingRequest& fitting_request, uin
         if (region_id == 0) {
             // A field of view belongs only to this fit. Concurrent first fits must not replace the session's region handler.
             RegionHandler fov;
-            success = fov.FitImage(fitting_request, fitting_response, _frames.at(file_id), model_image, residual_image, progress_callback);
+            success = fov.FitImage(fitting_request, fitting_response, frame, model_image, residual_image, progress_callback);
         } else if (region_id != IMAGE_REGION_ID) {
             if (_region_handler) {
-                success = _region_handler->FitImage(
-                    fitting_request, fitting_response, _frames.at(file_id), model_image, residual_image, progress_callback);
+                success =
+                    _region_handler->FitImage(fitting_request, fitting_response, frame, model_image, residual_image, progress_callback);
             } else {
                 fitting_response.set_message("region id not found");
             }
         } else {
-            success = _frames.at(file_id)->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
+            success = frame->FitImage(fitting_request, fitting_response, model_image, residual_image, progress_callback);
         }
 
         if (success && (fitting_request.create_model_image() || fitting_request.create_residual_image())) {
