@@ -163,9 +163,9 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            http_server =
-                std::make_unique<HttpServer>(session_manager, frontend_path, settings.user_directory, auth_token, settings.read_only_mode,
-                    !settings.no_frontend, !settings.no_database, settings.enable_scripting, !settings.no_runtime_config, url_prefix);
+            http_server = std::make_unique<HttpServer>(session_manager, frontend_path, settings.user_directory, auth_token,
+                settings.read_only_mode, !settings.no_frontend, !settings.no_database, settings.enable_scripting,
+                !settings.no_runtime_config, url_prefix, settings.no_system_config ? "" : "/etc/carta");
             http_server->RegisterRoutes();
 
             if (!settings.no_frontend && !http_server->CanServeFrontend()) {
