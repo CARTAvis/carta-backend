@@ -11,6 +11,7 @@
 #include "Util/Message.h"
 
 #include <omp.h>
+#include <mutex>
 
 using namespace carta;
 
@@ -21,7 +22,8 @@ ImageFitter::ImageFitter() {
     _fdf.params = &_fit_data;
 
     // avoid GSL default error handler calling abort()
-    gsl_set_error_handler(&ErrorHandler);
+    static std::once_flag handler;
+    std::call_once(handler, []() { gsl_set_error_handler(&ErrorHandler); });
 }
 
 bool ImageFitter::FitImage(size_t width, size_t height, float* image, double beam_size, string unit,

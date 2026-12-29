@@ -7,7 +7,6 @@
 #define SQ_FWHM_TO_SIGMA 1 / 8 / log(2)
 #define DEG_TO_RAD M_PI / 180.0
 
-#include <chrono>
 #include <future>
 
 #include <gtest/gtest.h>
@@ -414,6 +413,25 @@ TEST_F(ConcurrentFittingTest, FovFitsStartedTogether) {
             EXPECT_EQ(fits[j].get().DebugString(), alone[j]);
         }
     }
+}
+
+TEST_F(ConcurrentFittingTest, StopWhileReadingImage) {
+    auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 64, 64, 1));
+    casacore::Array<float> pixels(image->shape());
+    indgen(pixels);
+    image->put(pixels);
+    _frame = std::make_shared<Frame>(0, carta::FileLoader::GetLoader(image, "stop-fit"), "0", 0, false);
+    bool read(false);
+    image->SetReadHook([&](const casacore::Slicer&) {
+        read = true;
+        _frame->StopFitting();
+    });
+    int progress(0);
+    auto response = Fit(Request({32}, false), [&](float) { ++progress; });
+    EXPECT_TRUE(read);
+    EXPECT_FALSE(response.success());
+    EXPECT_EQ(response.message(), "task cancelled");
+    EXPECT_EQ(progress, 0);
 }
 
 TEST_F(ConcurrentFittingTest, CloseStopsRunningFit) {
