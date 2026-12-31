@@ -11,6 +11,7 @@
 
 #include <carta-protobuf/enums.pb.h>
 
+#include <casacore/casa/Quanta/Unit.h>
 #include <casacore/measures/Measures/Stokes.h>
 
 #include "Image.h"
@@ -76,6 +77,15 @@ public:
      * @return `true` if the value corresponds to a computed polarization type, otherwise `false`.
      */
     static bool IsComputed(int value);
+
+    /**
+     * @brief Retrieves the unit of the pixel values of a polarization.
+     *
+     * @param[in] value The integer representation of a `CARTA::PolarizationType`.
+     * @param[in] image_unit The unit of the original image.
+     * @return The unit of the angle or percentage for `Pangle`, `PFtotal` and `PFlinear`, otherwise the unit of the original image.
+     */
+    static casacore::Unit PixelUnit(int value, const casacore::Unit& image_unit);
 
     // TODO move FITS mappings here too
 protected:
