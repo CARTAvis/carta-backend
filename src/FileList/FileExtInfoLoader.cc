@@ -689,8 +689,12 @@ void FileExtInfoLoader::AddShapeEntries(CARTA::FileInfoExtended& extended_info, 
     DimsInfo dims(axes, shape);
 
     Message::SetDimensions(extended_info, num_dims, dims.width, dims.height, dims.depth, dims.num_stokes);
-    // Change to 1-based axis indices
-    Message::AddAxesNumbers(extended_info, axes.spatial_x + 1, axes.spatial_y + 1, axes.spectral + 1, axes.stokes + 1, axes.z + 1);
+
+    // Axis numbers refer to the header entries, which can have an axis more than the image. Change to 1-based axis indices.
+    int removed_axis = GetRemovedStokesAxis(extended_info, num_dims);
+    auto header_axis = [&](int axis) { return (removed_axis >= 0 && axis >= removed_axis ? axis + 2 : axis + 1); };
+    Message::AddAxesNumbers(extended_info, header_axis(axes.spatial_x), header_axis(axes.spatial_y), header_axis(axes.spectral),
+        (removed_axis >= 0 ? removed_axis + 1 : axes.stokes + 1), header_axis(axes.z));
 
     if (axes_names.empty()) {
         // Set axis names with respect to axis numbers 1~4
@@ -712,6 +716,13 @@ void FileExtInfoLoader::AddShapeEntries(CARTA::FileInfoExtended& extended_info, 
                         axes_names[3] = entry_value;
                     }
                 }
+            }
+        }
+
+        if (removed_axis >= 0) {
+            // Set axis names with respect to the image axes
+            for (int i = removed_axis; i < 3; ++i) {
+                axes_names[i] = axes_names[i + 1];
             }
         }
     }
@@ -748,6 +759,31 @@ void FileExtInfoLoader::AddShapeEntries(CARTA::FileInfoExtended& extended_info, 
         Message::AddComputedEntry(
             extended_info, "Number of polarizations", std::to_string(dims.num_stokes), CARTA::EntryType::INT, dims.num_stokes);
     }
+}
+
+int FileExtInfoLoader::GetRemovedStokesAxis(const CARTA::FileInfoExtended& extended_info, int image_num_dims) {
+    // casacore removes a degenerate stokes axis with an undefined stokes value (e.g. 0) from a FITS image, but it is still in the header.
+    // Returns the 0-based index of this axis in the header, or -1 if the image has all axes.
+    std::unordered_map<std::string, const CARTA::HeaderEntry*> entries;
+    for (auto& entry : extended_info.header_entries()) {
+        entries[entry.name()] = &entry;
+    }
+
+    if (!entries.count("NAXIS") || entries["NAXIS"]->numeric_value() != image_num_dims + 1) {
+        return -1;
+    }
+
+    for (int i = 0; i <= image_num_dims; ++i) {
+        std::string ctype("CTYPE" + std::to_string(i + 1)), naxis("NAXIS" + std::to_string(i + 1));
+        if (entries.count(ctype) && entries.count(naxis) && entries[naxis]->numeric_value() == 1) {
+            std::string value(entries[ctype]->value());
+            std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) { return std::toupper(c); });
+            if (value == "STOKES") {
+                return i;
+            }
+        }
+    }
+    return -1;
 }
 
 void FileExtInfoLoader::AddComputedEntries(CARTA::FileInfoExtended& extended_info, casacore::ImageInterface<float>* image,
