@@ -377,7 +377,7 @@ void SessionManager::CloseFileHandler(Session* session, std::string_view sv_mess
 
 void SessionManager::StartAnimationHandler(Session* session, std::string_view sv_message, const EventHeader& head) {
     auto message = Message::DecodeMessage<CARTA::StartAnimation>(sv_message);
-    session->CancelExistingAnimation();
+    session->StopAnimation();
     OnMessageTask* tsk = new StartAnimationTask(session, message, head.request_id);
     ThreadManager::QueueTask(tsk);
 };

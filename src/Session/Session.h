@@ -125,15 +125,11 @@ public:
     SessionContext& AnimationContext() {
         return _animation_context;
     }
-    bool BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id);
-    bool ExecuteAnimationFrame();
+    std::shared_ptr<AnimationObject> BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id);
+    bool ExecuteAnimationFrame(const std::shared_ptr<AnimationObject>& animation);
     void ExecuteAnimationFrameInner(AnimationObject& animation, int animation_id);
     void StopAnimation();
     void HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message);
-    int CurrentFlowWindowSize() {
-        return std::atomic_load(&_animation_object)->CurrentFlowWindowSize();
-    }
-    void CancelExistingAnimation();
     void CheckCancelAnimationOnFileClose(int file_id);
     void AddCursorSetting(CARTA::SetCursor message, uint32_t request_id) {
         _cursor_settings.AddCursorSetting(message, request_id);
@@ -172,14 +168,19 @@ public:
     SessionContext& Context() {
         return _base_context;
     }
-    void SetWaitingTask(bool set_wait) {
-        std::atomic_load(&_animation_object)->_waiting_flow_event = set_wait;
+    void SetWaitingTask(const std::shared_ptr<AnimationObject>& animation, bool set_wait) {
+        animation->_waiting_flow_event = set_wait;
     }
     bool AnimationRunning() {
         auto animation = std::atomic_load(&_animation_object);
         return animation && !animation->_stop_called;
     }
-    int CalculateAnimationFlowWindow();
+    // Closing an image or the session cancels only the current animation, but a replaced one may still be making its last frame
+    bool AnimationCancelled(AnimationObject& animation) {
+        auto current = std::atomic_load(&_animation_object);
+        return animation._context.is_group_execution_cancelled() || (current && current->_context.is_group_execution_cancelled());
+    }
+    int CalculateAnimationFlowWindow(const std::shared_ptr<AnimationObject>& animation);
 
     static void SetExitTimeout(int secs);
     static void SetInitExitTimeout(int secs);
