@@ -636,3 +636,44 @@ TEST_F(PvGeneratorTest, PvPreview) {
     EXPECT_TRUE(preview_data.has_histogram_bounds());
     EXPECT_TRUE(preview_data.has_histogram());
 }
+
+TEST_F(PvGeneratorTest, PvPreviewPolyLine) {
+    auto image_path = FitsImages() / "noise_3d.fits"; // 10x10x10 image
+    auto loader = carta::FileLoader::GetLoader(image_path);
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {0.0, 0.0, 3.0, 6.0, 9.0, 9.0};
+    SetPvCut(region_handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+
+    // Request PV image of the same cut, to compare with the preview
+    int width(3), z_min(0), z_max(9); // all channels
+    auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, width, z_min, z_max);
+    auto progress_callback = [&](float progress) {};
+    CARTA::PvResponse pv_response;
+    carta::GeneratedImage pv_image;
+    region_handler.CalculatePvImage(pv_request, frame, progress_callback, pv_response, pv_image);
+    ASSERT_TRUE(pv_response.success());
+    casacore::Array<float> pv_data;
+    pv_image.image->get(pv_data);
+
+    // Request PV preview, without compression
+    auto preview_settings = pv_request.mutable_preview_settings();
+    preview_settings->set_preview_id(0);
+    preview_settings->set_region_id(-1);
+    preview_settings->set_rebin_xy(1);
+    preview_settings->set_rebin_z(1);
+    preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+    CARTA::PvResponse preview_response;
+    carta::GeneratedImage preview_image;
+    region_handler.CalculatePvImage(pv_request, frame, progress_callback, preview_response, preview_image);
+
+    ASSERT_TRUE(preview_response.success()) << preview_response.message();
+    auto preview_data = preview_response.preview_data();
+    ASSERT_EQ(preview_data.width(), pv_data.shape()(0));
+    ASSERT_EQ(preview_data.height(), pv_data.shape()(1));
+    const auto* values = reinterpret_cast<const float*>(preview_data.image_data().data());
+    std::vector<float> preview_values(values, values + preview_data.image_data().size() / sizeof(float));
+    EXPECT_THAT(preview_values, Pointwise(FloatNear(1e-5), pv_data.tovector()));
+}
