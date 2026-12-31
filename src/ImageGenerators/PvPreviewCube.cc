@@ -150,7 +150,7 @@ RegionState PvPreviewCube::GetPvCutRegion(const RegionState& source_region_state
         preview_line_points.push_back(line_point);
     }
 
-    return RegionState(preview_frame_id, CARTA::RegionType::LINE, preview_line_points, source_region_state.rotation);
+    return RegionState(preview_frame_id, source_region_state.type, preview_line_points, source_region_state.rotation);
 }
 
 bool PvPreviewCube::GetRegionProfile(const casacore::Slicer& region_bounding_box, const casacore::ArrayLattice<casacore::Bool>& mask,
