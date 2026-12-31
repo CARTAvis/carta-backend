@@ -186,8 +186,9 @@ public:
     }
 };
 
-// Writes HDUs (header cards, data) to a gzip FITS file, padding each part to 2880 bytes
-static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus) {
+// Writes HDUs (header cards, data) to a gzip FITS file (uncompressed if mode is "wbT"), padding each part to 2880 bytes
+static void WriteGzFits(
+    const fs::path& path, const std::vector<std::pair<std::vector<std::string>, std::string>>& hdus, const char* mode = "wb") {
     std::string fits;
     auto pad = [&](char c) { fits.append((2880 - fits.size() % 2880) % 2880, c); };
     for (const auto& [cards, data] : hdus) {
@@ -199,7 +200,7 @@ static void WriteGzFits(const fs::path& path, const std::vector<std::pair<std::v
         fits += data;
         pad('\0');
     }
-    gzFile file = gzopen(path.c_str(), "wb");
+    gzFile file = gzopen(path.c_str(), mode);
     gzwrite(file, fits.data(), fits.size());
     gzclose(file);
 }
@@ -249,6 +250,41 @@ public:
         }
     }
 
+    // Image with a degenerate stokes axis and a spectral axis of 3 channels, given their 1-based axis numbers
+    void TestDegenerateStokesAxis(int stokes_axis, int spectral_axis, const std::string& stokes_value, const std::string& expect_shape) {
+        auto stokes(std::to_string(stokes_axis)), spectral(std::to_string(spectral_axis));
+        std::vector<std::string> cards = {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "4"), Card("NAXIS1", "2"),
+            Card("NAXIS2", "2"), Card("NAXIS3", spectral_axis == 3 ? "3" : "1"), Card("NAXIS4", spectral_axis == 4 ? "3" : "1"),
+            Card("CTYPE1", "'RA---SIN'"), Card("CRVAL1", "150.0"), Card("CRPIX1", "1.0"), Card("CDELT1", "-0.001"), Card("CUNIT1", "'deg'"),
+            Card("CTYPE2", "'DEC--SIN'"), Card("CRVAL2", "2.0"), Card("CRPIX2", "1.0"), Card("CDELT2", "0.001"), Card("CUNIT2", "'deg'"),
+            Card("CTYPE" + stokes, "'STOKES'"), Card("CRVAL" + stokes, stokes_value), Card("CRPIX" + stokes, "1.0"),
+            Card("CDELT" + stokes, "1.0"), Card("CTYPE" + spectral, "'FREQ'"), Card("CRVAL" + spectral, "1.0E11"),
+            Card("CRPIX" + spectral, "1.0"), Card("CDELT" + spectral, "1.0E6"), Card("CUNIT" + spectral, "'Hz'")};
+        auto folder = TestRoot() / "data" / "generated";
+        std::string filename = "stokes_axis_" + stokes + "_" + stokes_value + ".fits"; // the session caches the image of a file name
+        WriteGzFits(folder / filename, {{cards, std::string(48, '\0')}}, "wbT");
+
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        CARTA::FileInfo file_info;
+        string message;
+        ASSERT_TRUE(FillExtendedFileInfo(extended_info_map, file_info, folder, filename, "0", false, message)) << message;
+        ASSERT_EQ(extended_info_map.size(), 1);
+
+        auto& extended_info = extended_info_map.begin()->second;
+        EXPECT_EQ(extended_info.axes_numbers().spatial_x(), 1);
+        EXPECT_EQ(extended_info.axes_numbers().spatial_y(), 2);
+        EXPECT_EQ(extended_info.axes_numbers().spectral(), spectral_axis);
+        EXPECT_EQ(extended_info.axes_numbers().depth(), spectral_axis);
+        EXPECT_EQ(extended_info.axes_numbers().stokes(), stokes_axis);
+        EXPECT_EQ(extended_info.depth(), 3);
+        EXPECT_EQ(extended_info.stokes(), 1);
+        for (auto& entry : extended_info.computed_entries()) {
+            if (entry.name() == "Shape") {
+                EXPECT_EQ(entry.value(), expect_shape);
+            }
+        }
+    }
+
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
 };
@@ -288,6 +324,15 @@ TEST_F(FileExtInfoLoaderTest, MiriadFile) {
 TEST_F(SessionFileInfoTest, CasaFile) {
     TestSession t_session;
     t_session.TestFileInfo("M17_SWex_unit.image", CARTA::FileType::CASA);
+}
+
+TEST_F(FileExtInfoLoaderTest, FitsDegenerateStokesAxis) {
+    // casacore removes the stokes axis with the value 0 from the image, but the axis numbers are for the header
+    TestSession t_session;
+    t_session.TestDegenerateStokesAxis(3, 4, "1.0", "[2, 2, 1, 3] (RA, DEC, STOKES, FREQ)");
+    t_session.TestDegenerateStokesAxis(3, 4, "0.0", "[2, 2, 3] (RA, DEC, FREQ)");
+    t_session.TestDegenerateStokesAxis(4, 3, "1.0", "[2, 2, 3, 1] (RA, DEC, FREQ, STOKES)");
+    t_session.TestDegenerateStokesAxis(4, 3, "0.0", "[2, 2, 3] (RA, DEC, FREQ)");
 }
 
 TEST_F(FileExtInfoLoaderTest, FitsHistoryEntries) {
