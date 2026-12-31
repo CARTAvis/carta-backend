@@ -275,10 +275,10 @@ bool Table::ConstructFromFITS(bool header_only) {
     // Read table dimensions
     long long rows = 0;
     int num_cols = 0;
-    int total_width = 0;
     fits_get_num_rowsll(file_ptr, &rows, &status);
     fits_get_num_cols(file_ptr, &num_cols, &status);
-    fits_read_key(file_ptr, TINT, "NAXIS1", &total_width, nullptr, &status);
+    // The width that the column offsets are based on. A search for NAXIS1 could find a second card with another value
+    long long total_width = file_ptr->Fptr->rowlength;
     // Number of rows to allocate and read from the table. When reading the header, this will always be zero
     _num_rows = header_only ? 0 : rows;
     // Number of rows in the table itself
@@ -290,10 +290,15 @@ bool Table::ConstructFromFITS(bool header_only) {
         return false;
     }
 
-    // Keep track of column offset when reading data
-    size_t col_offset = 0;
+    std::size_t size_bytes = 0;
+    if (total_width > std::numeric_limits<int>::max() || __builtin_mul_overflow(total_width, _num_rows, &size_bytes)) {
+        _parse_error_message = "Table is too large!";
+        fits_close_file(file_ptr, &status);
+        return false;
+    }
+
     for (auto i = 1; i <= num_cols; i++) {
-        auto& column = _columns.emplace_back(Column::FromFitsPtr(file_ptr, i, col_offset));
+        auto& column = _columns.emplace_back(Column::FromFitsPtr(file_ptr, i));
         // Resize column's entries vector to contain all rows
         column->Resize(_num_rows);
         // Add columns to map
@@ -303,7 +308,6 @@ bool Table::ConstructFromFITS(bool header_only) {
     }
     if (_num_rows) {
         // Read entire table into a memory buffer
-        std::size_t size_bytes = total_width * _num_rows;
         auto buffer = std::make_unique<uint8_t[]>(size_bytes);
         fits_read_tblbytes(file_ptr, 1, 1, size_bytes, buffer.get(), &status);
         // File is no longer needed after table is read
