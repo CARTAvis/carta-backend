@@ -651,7 +651,8 @@ TEST_F(PvGeneratorTest, PvImageUnitOfComputedStokes) {
         {CARTA::PolarizationType::Pangle, "deg"}};
     for (auto& [stokes, unit] : stokes_units) {
         std::string message;
-        ASSERT_TRUE(frame->SetImageChannels(0, stokes, message)) << message;
+        frame->SetImageChannels(0, stokes, message); // returns false if the stokes is already the current one
+        ASSERT_EQ(frame->CurrentStokes(), stokes) << message;
 
         auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 3);
         CARTA::PvResponse pv_response;
