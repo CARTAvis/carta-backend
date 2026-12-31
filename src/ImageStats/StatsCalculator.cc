@@ -12,6 +12,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <regex>
 
 #include <casacore/casa/Arrays/ArrayMath.h>
 #include <casacore/images/Images/SubImage.h>
@@ -401,7 +402,12 @@ bool ComputeFluxDensityFromSum(const casacore::ImageInterface<float>& image, con
     // Separate unit parts
     casacore::String flux_unit(bunit);
     casacore::String per_unit;
-    if (bunit.contains("/")) {
+    // AIPS writes the beam as "B", e.g. "JY/B*M/S" for a moment 0 image. This is not a casacore unit, so it is not normalized on loading.
+    static const std::regex aips_unit("J[Yy]/B(?![A-Za-z0-9])");
+    if (std::regex_search(bunit, aips_unit)) {
+        flux_unit = "Jy";
+        per_unit = "beam";
+    } else if (bunit.contains("/")) {
         flux_unit = bunit.before("/");
         per_unit = bunit.after("/");
     }
