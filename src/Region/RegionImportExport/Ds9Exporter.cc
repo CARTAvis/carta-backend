@@ -429,7 +429,7 @@ void Ds9Exporter::AddStyle(const CARTA::RegionStyle& region_style, std::string& 
     file_line.append(" width=" + std::to_string(region_style.line_width()));
 
     bool is_text_region = file_line.find("text") != std::string::npos;
-    bool region_has_font = is_text_region || file_line.find("compass") != std::string::npos;
+    bool region_has_font = is_text_region || file_line.find("compass") != std::string::npos || file_line.find("ruler") != std::string::npos;
 
     // Region name as 'text' if not text region, and font style for regions with font
     if (!region_style.name().empty() && !is_text_region) {

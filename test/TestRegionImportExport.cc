@@ -467,3 +467,35 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
         EXPECT_EQ(import_ack.regions_size(), num_regions) << (file_type == CARTA::CRTF ? "CRTF" : "DS9");
     }
 }
+
+TEST_F(RegionImportExportTest, Ds9RulerFont) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    for (std::string name : {"", "named"}) {
+        carta::RegionHandler region_handler;
+        int file_id(0), region_id(-1);
+        ASSERT_TRUE(SetRegion(region_handler, file_id, region_id, CARTA::ANNRULER, {5.0, 5.0, 4.0, 3.0}, 0.0, frame->CoordinateSystem()));
+        auto style = GetRegionStyle(CARTA::ANNRULER);
+        style.set_name(name);
+        style.mutable_annotation_style()->set_font("Times");
+        style.mutable_annotation_style()->set_font_size(14);
+        style.mutable_annotation_style()->set_font_style("Bold");
+        std::map<int, CARTA::RegionStyle> region_style_map = {{region_id, style}};
+
+        std::string filename;
+        CARTA::ExportRegionAck export_ack;
+        region_handler.ExportRegion(file_id, frame, CARTA::DS9_REG, CARTA::PIXEL, region_style_map, filename, false, export_ack);
+        ASSERT_TRUE(export_ack.success());
+        auto contents = ConcatContents({export_ack.contents().begin(), export_ack.contents().end()});
+
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(file_id, frame, CARTA::DS9_REG, contents, false, import_ack);
+        ASSERT_EQ(import_ack.region_styles_size(), 1);
+        auto& imported_style = import_ack.region_styles().begin()->second;
+        EXPECT_EQ(imported_style.name(), name);
+        EXPECT_EQ(imported_style.annotation_style().font(), "Times") << contents;
+        EXPECT_EQ(imported_style.annotation_style().font_size(), 14) << contents;
+        EXPECT_EQ(imported_style.annotation_style().font_style(), "bold") << contents;
+    }
+}
