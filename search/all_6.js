@@ -107,7 +107,7 @@ var searchData=
   ['from_104',['from',['../structAxisRange.html#a649a21f3357a105599ab3ced83a0053d',1,'AxisRange']]],
   ['fromaxis_105',['FromAxis',['../structDimsInfo.html#a0f1d3df9ecaa2894673e373748c222ad',1,'DimsInfo']]],
   ['fromfield_106',['FromField',['../classcarta_1_1Column.html#a8d71da2b6ddb31d356a1b0836ac81409',1,'carta::Column']]],
-  ['fromfitsptr_107',['FromFitsPtr',['../classcarta_1_1Column.html#a7ad943a3b7cb58607b5bd38c84317d05',1,'carta::Column']]],
+  ['fromfitsptr_107',['FromFitsPtr',['../classcarta_1_1Column.html#a22ef5fc568c388088a0a81342310d930',1,'carta::Column']]],
   ['fromtext_108',['FromText',['../classcarta_1_1DataColumn.html#a34bafc86e0e1fe9c838dca2c82d18afe',1,'carta::DataColumn']]],
   ['fromvalues_109',['FromValues',['../classcarta_1_1Column.html#a2df953c1e95a4a397a8bd8254e8c34c6',1,'carta::Column']]],
   ['frontend_5ffolder_110',['frontend_folder',['../structcarta_1_1ProgramSettings.html#a3cf6f38321c0e0439b745db850cd94e8',1,'carta::ProgramSettings']]],

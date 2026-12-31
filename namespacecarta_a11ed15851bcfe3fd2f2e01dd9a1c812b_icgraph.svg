@@ -66,7 +66,7 @@ var sectionId = 'dynsection-17';
 <!-- Node2 -->
 <g id="Node000002" class="node">
 <title>Node2</title>
-<g id="a_Node000002"><a xlink:href="classcarta_1_1Column.html#a7ad943a3b7cb58607b5bd38c84317d05" target="_top" xlink:title=" ">
+<g id="a_Node000002"><a xlink:href="classcarta_1_1Column.html#a22ef5fc568c388088a0a81342310d930" target="_top" xlink:title=" ">
 <polygon fill="white" stroke="#666666" points="493,-19 347,-19 347,0 493,0 493,-19"/>
 <text text-anchor="middle" x="420" y="-7" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Column::FromFitsPtr</text>
 </a>

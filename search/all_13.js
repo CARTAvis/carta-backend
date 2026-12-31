@@ -204,7 +204,7 @@ var searchData=
   ['stokessource_201',['stokessource',['../structcarta_1_1StokesSource.html#a51b8253e6357616b02cabe3e68542b0f',1,'carta::StokesSource::StokesSource()'],['../structcarta_1_1StokesSource.html',1,'carta::StokesSource'],['../structcarta_1_1StokesSource.html#a036be5bbc678f28288d40266f226de7a',1,'carta::StokesSource::StokesSource()'],['../structcarta_1_1StokesSource.html#ae345334af07434130a3e3ae31bf486a2',1,'carta::StokesSource::StokesSource(int stokes_, AxisRange z_range_)']]],
   ['stokestypes_202',['StokesTypes',['../classcarta_1_1PolarizationCalculator.html#afc9d48a46c208f167c451d9f640ddee1',1,'carta::PolarizationCalculator']]],
   ['stop_5ffitting_203',['stop_fitting',['../structcarta_1_1FitData.html#a60f3e4db41efafd0df57bc9fea53219d',1,'carta::FitData']]],
-  ['stopanimation_204',['StopAnimation',['../classcarta_1_1Session.html#a50f48862a67578a8c056016e9f1e4ef5',1,'carta::Session']]],
+  ['stopanimation_204',['StopAnimation',['../classcarta_1_1Session.html#a0dcb6c044f7a5e104c141879b6876c2d',1,'carta::Session']]],
   ['stopanimationhandler_205',['StopAnimationHandler',['../classcarta_1_1SessionManager.html#a6b132e61c8991a91c7c71535dd8c02d1',1,'carta::SessionManager']]],
   ['stopcalculation_206',['stopcalculation',['../classcarta_1_1MomentGenerator.html#a9e1ada610d110e112818c18f6942864d',1,'carta::MomentGenerator::StopCalculation()'],['../classcarta_1_1ImageMoments.html#ae3871029a49730bf6ee0c380f07215b9',1,'carta::ImageMoments::StopCalculation()'],['../classcarta_1_1Image2DConvolver.html#a94e0ee0945df68de13016655dcf2da71',1,'carta::Image2DConvolver::StopCalculation()']]],
   ['stopcatalogfilelist_207',['StopCatalogFileList',['../classcarta_1_1Session.html#aa75e4c6948ef56606187c9b30a022a01',1,'carta::Session']]],

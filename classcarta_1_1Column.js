@@ -6,7 +6,7 @@ var classcarta_1_1Column =
     [ "FillFromBuffer", "classcarta_1_1Column.html#a9e47f62f301e8aa183eb4bd2db724e33", null ],
     [ "FilterIndices", "classcarta_1_1Column.html#aaab77c078586ede33eb6a14f0945c11a", null ],
     [ "FromField", "classcarta_1_1Column.html#a8d71da2b6ddb31d356a1b0836ac81409", null ],
-    [ "FromFitsPtr", "classcarta_1_1Column.html#a7ad943a3b7cb58607b5bd38c84317d05", null ],
+    [ "FromFitsPtr", "classcarta_1_1Column.html#a22ef5fc568c388088a0a81342310d930", null ],
     [ "FromValues", "classcarta_1_1Column.html#a2df953c1e95a4a397a8bd8254e8c34c6", null ],
     [ "NumEntries", "classcarta_1_1Column.html#a67245941f2ccebabd2e37de41acc55ec", null ],
     [ "Resize", "classcarta_1_1Column.html#a52eb2e759904fe4ce28392d9f3e10845", null ],

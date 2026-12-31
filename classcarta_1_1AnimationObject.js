@@ -10,7 +10,6 @@ var classcarta_1_1AnimationObject =
     [ "_current_frame", "classcarta_1_1AnimationObject.html#a115c3e39ddd5c30d972a560df0e35ee7", null ],
     [ "_delta_frame", "classcarta_1_1AnimationObject.html#a70fdbbd553a32df0fb0524dafb31b70d", null ],
     [ "_file_id", "classcarta_1_1AnimationObject.html#a0d69be0b7239a7d3c4e7ab934586455b", null ],
-    [ "_file_open", "classcarta_1_1AnimationObject.html#afbd626743f0a1c0e76675169c0c2a895", null ],
     [ "_first_frame", "classcarta_1_1AnimationObject.html#a91a31b2ed1bd10181876649255c0c50f", null ],
     [ "_frame_interval", "classcarta_1_1AnimationObject.html#aafaf7465d3eaedaf19f6aa86b25ee9cd", null ],
     [ "_frame_rate", "classcarta_1_1AnimationObject.html#aee1cc72c0181d88e3b2dc7f731c0fccc", null ],

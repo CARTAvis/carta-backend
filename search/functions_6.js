@@ -60,7 +60,7 @@ var searchData=
   ['frameset_57',['FrameSet',['../classcarta_1_1RegionHandler.html#a16e8f0e73ba63be909517151bf11a450',1,'carta::RegionHandler']]],
   ['fromaxis_58',['FromAxis',['../structDimsInfo.html#a0f1d3df9ecaa2894673e373748c222ad',1,'DimsInfo']]],
   ['fromfield_59',['FromField',['../classcarta_1_1Column.html#a8d71da2b6ddb31d356a1b0836ac81409',1,'carta::Column']]],
-  ['fromfitsptr_60',['FromFitsPtr',['../classcarta_1_1Column.html#a7ad943a3b7cb58607b5bd38c84317d05',1,'carta::Column']]],
+  ['fromfitsptr_60',['FromFitsPtr',['../classcarta_1_1Column.html#a22ef5fc568c388088a0a81342310d930',1,'carta::Column']]],
   ['fromtext_61',['FromText',['../classcarta_1_1DataColumn.html#a34bafc86e0e1fe9c838dca2c82d18afe',1,'carta::DataColumn']]],
   ['fromvalues_62',['FromValues',['../classcarta_1_1Column.html#a2df953c1e95a4a397a8bd8254e8c34c6',1,'carta::Column']]],
   ['full_63',['Full',['../structcarta_1_1TilePool.html#a122765fee330ff04ca7462238518d525',1,'carta::TilePool']]],

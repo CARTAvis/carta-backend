@@ -1188,7 +1188,7 @@ var sectionId = 'dynsection-1';
 <title>Node233</title>
 <g id="a_Node000233"><a xlink:title=" ">
 <polygon fill="#fff0f0" stroke="red" points="870.5,-239 745.5,-239 745.5,-209 870.5,-209 870.5,-239"/>
-<text text-anchor="start" x="753.5" y="-227" font-family="Helvetica,sans-Serif" font-size="10.00">std::unique_ptr&lt; carta</text>
+<text text-anchor="start" x="753.5" y="-227" font-family="Helvetica,sans-Serif" font-size="10.00">std::shared_ptr&lt; carta</text>
 <text text-anchor="middle" x="808" y="-216" font-family="Helvetica,sans-Serif" font-size="10.00">::AnimationObject &gt;</text>
 </a>
 </g>
