@@ -636,3 +636,30 @@ TEST_F(PvGeneratorTest, PvPreview) {
     EXPECT_TRUE(preview_data.has_histogram_bounds());
     EXPECT_TRUE(preview_data.has_histogram());
 }
+
+TEST_F(PvGeneratorTest, PvImageUnitOfComputedStokes) {
+    auto image_path = FitsImages() / "noise_iquv.fits"; // 10x10x5x4 image
+    std::shared_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(image_path), "0"));
+    frame->GetImage()->setUnits(casacore::Unit("Jy/beam"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {0.0, 0.0, 9.0, 9.0};
+    SetPvCut(region_handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+
+    std::vector<std::pair<int, std::string>> stokes_units = {{0, "Jy/beam"}, {1, "Jy/beam"}, {CARTA::PolarizationType::Ptotal, "Jy/beam"},
+        {CARTA::PolarizationType::Plinear, "Jy/beam"}, {CARTA::PolarizationType::PFtotal, "%"}, {CARTA::PolarizationType::PFlinear, "%"},
+        {CARTA::PolarizationType::Pangle, "deg"}};
+    for (auto& [stokes, unit] : stokes_units) {
+        std::string message;
+        frame->SetImageChannels(0, stokes, message); // returns false if the stokes is already the current one
+        ASSERT_EQ(frame->CurrentStokes(), stokes) << message;
+
+        auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 3);
+        CARTA::PvResponse pv_response;
+        carta::GeneratedImage pv_image;
+        region_handler.CalculatePvImage(pv_request, frame, [](float progress) {}, pv_response, pv_image);
+
+        ASSERT_TRUE(pv_response.success()) << pv_response.message();
+        EXPECT_EQ(std::string(pv_image.image->units().getName()), unit) << "stokes " << stokes;
+    }
+}

@@ -121,3 +121,19 @@ std::string Stokes::Description(CARTA::PolarizationType type) {
 bool Stokes::IsComputed(int value) {
     return (value >= CARTA::PolarizationType::Ptotal) && (value <= CARTA::PolarizationType::Pangle);
 }
+
+/**
+ * @details The polarization angle is computed in degrees, and the fractional polarizations in percent.
+ * All other polarizations, computed or not, keep the unit of the original image.
+ */
+casacore::Unit Stokes::PixelUnit(int value, const casacore::Unit& image_unit) {
+    switch (value) {
+        case CARTA::PolarizationType::Pangle:
+            return casacore::Unit("deg");
+        case CARTA::PolarizationType::PFtotal:
+        case CARTA::PolarizationType::PFlinear:
+            return casacore::Unit("%");
+        default:
+            return image_unit;
+    }
+}

@@ -6,6 +6,7 @@
 
 #include "PolarizationCalculator.h"
 #include "Logger/Logger.h"
+#include "Util/Stokes.h"
 
 using namespace carta;
 
@@ -140,7 +141,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::Compute
     auto node = MakeTotalPolarizedIntensityNode();
     casacore::LatticeExpr<float> lattice_expr(node);
     auto image_expr = std::make_shared<casacore::ImageExpr<float>>(lattice_expr, casacore::String("Ptotal"));
-    image_expr->setUnits(_image->units());
+    image_expr->setUnits(Stokes::PixelUnit(CARTA::PolarizationType::Ptotal, _image->units()));
     SetImageStokesInfo(*image_expr, Q);
     FiddleStokesCoordinate(*image_expr, casacore::Stokes::StokesTypes::Ptotal);
     return image_expr;
@@ -159,7 +160,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::Compute
     auto node = 100.0 * MakeTotalPolarizedIntensityNode() / (*_stokes_images[I]);
     casacore::LatticeExpr<float> lattice_expr(node);
     auto image_expr = std::make_shared<casacore::ImageExpr<float>>(lattice_expr, casacore::String("PFtotal"));
-    image_expr->setUnits(casacore::Unit("%"));
+    image_expr->setUnits(Stokes::PixelUnit(CARTA::PolarizationType::PFtotal, _image->units()));
     SetImageStokesInfo(*image_expr, I);
     FiddleStokesCoordinate(*image_expr, casacore::Stokes::StokesTypes::PFtotal);
     return image_expr;
@@ -178,7 +179,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::Compute
     auto node = MakePolarizedIntensityNode();
     casacore::LatticeExpr<float> lattice_expr(node);
     auto image_expr = std::make_shared<casacore::ImageExpr<float>>(lattice_expr, casacore::String("Plinear"));
-    image_expr->setUnits(_image->units());
+    image_expr->setUnits(Stokes::PixelUnit(CARTA::PolarizationType::Plinear, _image->units()));
     SetImageStokesInfo(*image_expr, Q);
     FiddleStokesCoordinate(*image_expr, casacore::Stokes::StokesTypes::Plinear);
     return image_expr;
@@ -197,7 +198,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::Compute
     auto node = 100.0 * MakePolarizedIntensityNode() / (*_stokes_images[I]);
     casacore::LatticeExpr<float> lattice_expr(node);
     auto image_expr = std::make_shared<casacore::ImageExpr<float>>(lattice_expr, casacore::String("PFlinear"));
-    image_expr->setUnits(casacore::Unit("%"));
+    image_expr->setUnits(Stokes::PixelUnit(CARTA::PolarizationType::PFlinear, _image->units()));
     SetImageStokesInfo(*image_expr, I);
     FiddleStokesCoordinate(*image_expr, casacore::Stokes::StokesTypes::PFlinear);
     return image_expr;
@@ -216,7 +217,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PolarizationCalculator::Compute
     casacore::LatticeExprNode node(casacore::pa(*_stokes_images[U], *_stokes_images[Q]));
     casacore::LatticeExpr<float> lattice_expr(node);
     auto image_expr = std::make_shared<casacore::ImageExpr<float>>(lattice_expr, casacore::String("Pangle"));
-    image_expr->setUnits(casacore::Unit("deg"));
+    image_expr->setUnits(Stokes::PixelUnit(CARTA::PolarizationType::Pangle, _image->units()));
     casacore::ImageInfo image_info = _image->imageInfo();
 
     // Since multiple beams can vary with stokes/polarization, they will not be copied to the output image

@@ -98,7 +98,8 @@ std::shared_ptr<casacore::ImageInterface<casacore::Float>> PvGenerator::SetupPvI
     std::shared_ptr<casacore::ImageInterface<casacore::Float>> image(
         new casacore::TempImage<casacore::Float>(casacore::TiledShape(pv_shape), pv_csys));
 
-    image->setUnits(input_image->units());
+    // The PV data of a computed polarization can have another unit than the input image
+    image->setUnits(Stokes::PixelUnit(stokes, input_image->units()));
     image->setMiscInfo(input_image->miscInfo());
     auto image_info = input_image->imageInfo();
     if (image_info.hasMultipleBeams()) {
