@@ -53,6 +53,7 @@ set(TEST_SOURCES
         TestNormalizedUnits.cc
         TestProgramSettings.cc
         TestPvGenerator.cc
+        TestRasterTiles.cc
         TestRegion.cc
         TestRegionHistogram.cc
         TestRegionImportExport.cc

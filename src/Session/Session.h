@@ -251,6 +251,14 @@ protected:
         return _last_file_id + 1;
     }
 
+    /**
+     * @brief Get the frame of an open file, for use outside the event loop.
+     * @details The returned pointer keeps the frame while it is used, even if the file is closed. Call with or without _frame_mutex held.
+     * @return The frame, or nullptr if the file is not open.
+     */
+    std::shared_ptr<Frame> GetFrame(int file_id);
+    // Add the frame of a newly opened file. Call with _frame_mutex held.
+    void AddFrame(int file_id, std::shared_ptr<Frame> frame);
     // Delete Frame(s)
     void DeleteFrame(int file_id);
 
@@ -300,6 +308,8 @@ protected:
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
     int _last_file_id;
     std::mutex _frame_mutex;
+    // Held only while a file is added to, found in or removed from _frames, never during a calculation. Lock it after _frame_mutex.
+    std::mutex _frame_map_mutex;
 
     // Statistics work of this session. One stats task at a time applies the queued requirements and calculates the queued statistics,
     // so that the shared event threads never wait for a statistics calculation.

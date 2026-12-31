@@ -543,7 +543,7 @@ bool Session::OnOpenFile(const CARTA::OpenFile& message, uint32_t request_id, bo
                     DeleteFrame(file_id);
                 }
                 std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
-                _frames[file_id] = std::move(frame);
+                AddFrame(file_id, std::move(frame));
                 _last_file_id = file_id;
                 lock.unlock();
 
@@ -615,7 +615,7 @@ bool Session::OnOpenFile(
                 DeleteFrame(file_id);
             }
             std::unique_lock<std::mutex> lock(_frame_mutex); // open/close lock
-            _frames[file_id] = std::move(frame);
+            AddFrame(file_id, std::move(frame));
             _last_file_id = file_id;
             lock.unlock();
 
@@ -654,21 +654,37 @@ void Session::OnCloseFile(const CARTA::CloseFile& message) {
     DeleteFrame(file_id);
 }
 
+std::shared_ptr<Frame> Session::GetFrame(int file_id) {
+    std::lock_guard<std::mutex> lock(_frame_map_mutex);
+    auto it = _frames.find(file_id);
+    return it == _frames.end() ? nullptr : it->second;
+}
+
+void Session::AddFrame(int file_id, std::shared_ptr<Frame> frame) {
+    std::lock_guard<std::mutex> lock(_frame_map_mutex);
+    _frames[file_id] = std::move(frame);
+}
+
 void Session::DeleteFrame(int file_id) {
-    // call destructor and erase from map
     std::unique_lock<std::mutex> lock(_frame_mutex);
+    // Frames removed from the map. They are destroyed at the end, unless a task still uses them, so that no task finds a destroyed frame.
+    std::unordered_map<int, std::shared_ptr<Frame>> closed_frames;
     if (file_id == ALL_FILES) {
         for (auto& frame : _frames) {
             frame.second->WaitForTaskCancellation(); // call to stop Frame's jobs and wait for jobs finished
-            frame.second.reset();                    // delete Frame
         }
-        _frames.clear();
+        {
+            std::lock_guard<std::mutex> map_lock(_frame_map_mutex);
+            closed_frames.swap(_frames);
+        }
         _image_channel_mutexes.clear();
         _image_channel_task_active.clear();
     } else if (_frames.count(file_id)) {
         _frames[file_id]->WaitForTaskCancellation(); // call to stop Frame's jobs and wait for jobs finished
-        _frames[file_id].reset();
-        _frames.erase(file_id);
+        {
+            std::lock_guard<std::mutex> map_lock(_frame_map_mutex);
+            closed_frames.insert(_frames.extract(file_id));
+        }
         _image_channel_mutexes.erase(file_id);
         _image_channel_task_active.erase(file_id);
     }
@@ -683,13 +699,15 @@ void Session::DeleteFrame(int file_id) {
 void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, int animation_id, bool skip_data) {
     auto file_id = message.file_id();
 
-    if (!_frames.count(file_id)) {
+    // Keep the frame until the tiles are done, because the file can be closed at any time
+    auto frame = GetFrame(file_id);
+    if (!frame) {
         return;
     }
 
     if (skip_data) {
         // Update view settings and skip sending data
-        _frames.at(file_id)->SetAnimationViewSettings(message);
+        frame->SetAnimationViewSettings(message);
         return;
     }
 
@@ -704,9 +722,9 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
     int requested_z(z);
     bool is_current_z(z == CURRENT_Z);
     if (is_current_z) {
-        requested_z = _frames.at(file_id)->CurrentZ();
+        requested_z = frame->CurrentZ();
     }
-    auto stokes = _frames.at(file_id)->CurrentStokes();
+    auto stokes = frame->CurrentStokes();
     auto sync_id = ++_sync_id;
 
     int num_tiles = message.tiles_size();
@@ -729,8 +747,8 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
                 auto tile = Tile::Decode(encoded_coordinate);
                 auto raster_tile_data = Message::RasterTileData(file_id, sync_id, animation_id);
                 bool tile_error(false);
-                if (_frames.count(file_id) && _frames.at(file_id)->FillRasterTileData(raster_tile_data, tile, requested_z, stokes,
-                                                  compression_type, compression_quality, is_current_z, tile_error)) {
+                if (frame->IsConnected() && frame->FillRasterTileData(raster_tile_data, tile, requested_z, stokes, compression_type,
+                                                compression_quality, is_current_z, tile_error)) {
                     // Only use deflate on outgoing message if the raster image compression type is NONE
                     SendFileEvent(
                         file_id, CARTA::EventType::RASTER_TILE_DATA, 0, raster_tile_data, compression_type == CARTA::CompressionType::NONE);
@@ -2220,7 +2238,7 @@ void Session::SendEvent(CARTA::EventType event_type, uint32_t event_id, const go
 void Session::SendFileEvent(
     int32_t file_id, CARTA::EventType event_type, uint32_t event_id, google::protobuf::MessageLite& message, bool compress) {
     // do not send if file is closed
-    if (_frames.count(file_id)) {
+    if (GetFrame(file_id)) {
         SendEvent(event_type, event_id, message, compress);
     }
 }
