@@ -1,0 +1,115 @@
+<map id="carta::Session::ExecuteAnimationFrame" name="carta::Session::ExecuteAnimationFrame">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,410,244,450"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1Session.html#a221e52aa75762bab335970eb195fe19d" title=" " alt="" coords="292,410,531,450"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="244,427,278,427,278,433,244,433"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1Session.html#ac19f8d085b22071099e1198dab26ea68" title=" " alt="" coords="607,806,795,846"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="429,449,679,793,675,796,425,452"/>
+<area shape="rect" id="Node000005" href="$classcarta_1_1Timer.html#aad2702a80259920b910fb76642f97b88" title=" " alt="" coords="1445,332,1605,357"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="446,407,507,378,578,353,695,329,816,314,937,307,1055,305,1269,314,1432,329,1432,335,1269,319,1055,310,938,312,817,320,696,334,579,358,509,383,449,412"/>
+<area shape="rect" id="Node000006" href="$structcarta_1_1TimeDelta.html#a90b2dc0a7d70b0aa6f668f4bbad7fa58" title=" " alt="" coords="1446,5,1605,31"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="422,408,446,371,481,324,525,277,577,237,687,179,804,133,924,96,1043,68,1157,47,1263,33,1432,18,1432,24,1264,38,1158,52,1044,73,925,101,806,138,689,184,580,242,529,281,485,328,450,374,427,411"/>
+<area shape="rect" id="Node000007" href="$classcarta_1_1Session.html#a8ccc0be97ed2f62a4d267fc6f66b7110" title=" " alt="" coords="1133,226,1355,266"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="426,408,451,378,487,343,529,309,578,282,646,258,718,241,791,230,863,223,1001,220,1119,227,1119,233,1001,226,864,228,791,235,719,246,648,264,580,287,532,313,490,347,455,382,430,412"/>
+<area shape="rect" id="Node000020" href="$classcarta_1_1Session.html#a9614e33dea4622ec90432fa7aad7a451" title=" " alt="" coords="1419,480,1632,505"/>
+<area shape="poly" id="edge30_Node000002_Node000020" title=" " alt="" coords="531,422,579,421,799,417,971,421,1143,433,1362,459,1453,475,1452,480,1361,465,1142,439,971,426,799,423,579,426,531,427"/>
+<area shape="rect" id="Node000022" href="$classcarta_1_1Session.html#a7347c9a4f9337fcc6460709028c3ce64" title=" " alt="" coords="1127,341,1361,367"/>
+<area shape="poly" id="edge24_Node000002_Node000022" title=" " alt="" coords="475,407,578,383,720,366,864,356,1113,350,1113,355,864,361,721,371,579,389,476,412"/>
+<area shape="rect" id="Node000026" href="$classcarta_1_1Session.html#a64e272e7aec6edd051745e773d47c0f2" title=" " alt="" coords="871,493,1078,533"/>
+<area shape="poly" id="edge31_Node000002_Node000026" title=" " alt="" coords="479,447,579,471,724,492,858,504,858,509,723,497,578,477,478,453"/>
+<area shape="rect" id="Node000027" href="$classcarta_1_1Session.html#a2535a06bd2e8a13e99c775d895f6024a" title=" " alt="" coords="1147,543,1341,583"/>
+<area shape="poly" id="edge32_Node000002_Node000027" title=" " alt="" coords="531,423,648,423,786,430,934,447,1008,461,1079,478,1145,503,1202,534,1199,539,1143,508,1078,483,1007,466,933,452,785,435,647,428,531,428"/>
+<area shape="rect" id="Node000028" href="$classcarta_1_1Session.html#aef4b334b4727ea531b229d242c3108b2" title=" " alt="" coords="581,568,821,593"/>
+<area shape="poly" id="edge35_Node000002_Node000028" title=" " alt="" coords="446,448,580,525,656,560,654,565,577,530,443,452"/>
+<area shape="rect" id="Node000046" href="$classcarta_1_1Session.html#ac86d5f7886628a9429955f05426f25ab" title=" " alt="" coords="579,617,823,643"/>
+<area shape="poly" id="edge63_Node000002_Node000046" title=" " alt="" coords="428,449,453,483,487,525,531,567,580,602,597,610,595,615,577,607,527,571,483,529,448,486,424,452"/>
+<area shape="rect" id="Node000004" href="$classcarta_1_1SessionContext.html#a28e9e5c979d1c244253a92f69b156c39" title=" " alt="" coords="1443,928,1607,983"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="795,838,1430,938,1429,943,794,843"/>
+<area shape="poly" id="edge10_Node000007_Node000005" title=" " alt="" coords="1318,264,1363,282,1387,300,1411,317,1434,326,1432,331,1408,322,1384,305,1360,287,1316,269"/>
+<area shape="poly" id="edge11_Node000007_Node000006" title=" " alt="" coords="1265,224,1310,178,1359,120,1372,98,1380,78,1389,58,1408,40,1431,27,1434,32,1411,44,1393,62,1384,80,1377,100,1364,124,1314,182,1269,228"/>
+<area shape="rect" id="Node000008" href="$classcarta_1_1Session.html#ae5fd18bfcf840d630f3c136e9c5671a8" title=" " alt="" coords="1431,105,1619,145"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="1276,224,1336,189,1408,154,1429,146,1431,151,1410,159,1338,194,1278,228"/>
+<area shape="rect" id="Node000009" href="$classcarta_1_1ThreadManager.html#a82cbb5d8370c091ac96c24d0fc4984dc" title=" " alt="" coords="1443,169,1608,209"/>
+<area shape="poly" id="edge8_Node000007_Node000009" title=" " alt="" coords="1342,223,1428,206,1429,211,1343,229"/>
+<area shape="rect" id="Node000010" href="$structcarta_1_1Tile.html#a3bb9a6a862540de876a281145ab80e92" title="Decodes a 32&#45;bit integer into a Tile object." alt="" coords="1453,233,1597,259"/>
+<area shape="poly" id="edge9_Node000007_Node000010" title=" " alt="" coords="1355,243,1440,243,1440,249,1355,249"/>
+<area shape="rect" id="Node000011" href="$classMessage.html#a15e63a0047135f16b920dd30c1e1d080" title=" " alt="" coords="1433,283,1618,308"/>
+<area shape="poly" id="edge12_Node000007_Node000011" title=" " alt="" coords="1356,263,1439,278,1438,283,1355,268"/>
+<area shape="rect" id="Node000012" href="$classMessage.html#a4219aad3d558ca35844027283d980b33" title=" " alt="" coords="1433,55,1618,80"/>
+<area shape="poly" id="edge13_Node000007_Node000012" title=" " alt="" coords="1259,224,1319,158,1361,121,1408,90,1427,82,1429,87,1411,95,1364,125,1323,162,1263,228"/>
+<area shape="rect" id="Node000013" href="$classcarta_1_1Session.html#ae6ff58d2a61d3872bc741f12ed2b91d7" title=" " alt="" coords="1437,537,1613,577"/>
+<area shape="poly" id="edge14_Node000007_Node000013" title=" " alt="" coords="1289,264,1328,290,1347,308,1364,327,1377,354,1384,379,1384,425,1387,470,1395,492,1411,515,1427,528,1423,532,1407,518,1390,495,1381,471,1379,426,1379,379,1373,356,1359,330,1343,311,1325,295,1286,268"/>
+<area shape="poly" id="edge21_Node000007_Node000020" title=" " alt="" coords="1287,264,1327,291,1363,327,1375,347,1381,366,1384,401,1389,434,1397,450,1411,465,1418,471,1415,475,1408,469,1393,453,1384,436,1379,402,1376,367,1370,349,1359,330,1323,295,1284,268"/>
+<area shape="rect" id="Node000014" href="$classcarta_1_1Session.html#af5f45b72e3fb7d4ad6fbf32fcc9da912" title=" " alt="" coords="1723,529,1914,555"/>
+<area shape="poly" id="edge15_Node000013_Node000014" title=" " alt="" coords="1613,550,1709,545,1710,550,1614,555"/>
+<area shape="rect" id="Node000015" href="$classMessage.html#ad7554f7b047d88c0106266229a2f7f74" title="Encodes a protobuf message with a CARTA event header for transmission." alt="" coords="2015,423,2208,448"/>
+<area shape="poly" id="edge16_Node000014_Node000015" title=" " alt="" coords="1913,529,1947,514,1961,501,1970,487,1978,471,1994,457,2007,451,2009,455,1998,462,1983,475,1974,489,1966,505,1949,519,1915,533"/>
+<area shape="rect" id="Node000016" href="$namespacecarta_1_1logger.html#ab9e339746ee51ea21696ab43b50841d5" title=" " alt="" coords="1996,472,2227,497"/>
+<area shape="poly" id="edge17_Node000014_Node000016" title=" " alt="" coords="1884,527,2032,497,2033,503,1885,532"/>
+<area shape="rect" id="Node000018" href="$classcarta_1_1concurrent__queue.html#ab1a11795f017e1c7dd870fce5da5ede1" title=" " alt="" coords="2022,522,2201,562"/>
+<area shape="poly" id="edge19_Node000014_Node000018" title=" " alt="" coords="1914,539,2008,539,2008,545,1914,545"/>
+<area shape="rect" id="Node000019" href="$classcarta_1_1concurrent__queue.html#a44dc990ae7a71921648cad573058357d" title=" " alt="" coords="2022,586,2201,626"/>
+<area shape="poly" id="edge20_Node000014_Node000019" title=" " alt="" coords="1878,552,2009,581,2008,586,1877,557"/>
+<area shape="rect" id="Node000017" href="$namespacecarta_1_1logger.html#a23c9bf75209165cf69eb8d50f64b81b4" title=" " alt="" coords="2275,465,2429,505"/>
+<area shape="poly" id="edge18_Node000016_Node000017" title=" " alt="" coords="2227,482,2261,482,2261,487,2227,487"/>
+<area shape="poly" id="edge23_Node000020_Node000014" title=" " alt="" coords="1602,503,1729,524,1728,530,1601,508"/>
+<area shape="rect" id="Node000021" href="$classMessage.html#a99e84f303d54a46b1cf582bf343c7f29" title=" " alt="" coords="1743,480,1894,505"/>
+<area shape="poly" id="edge22_Node000020_Node000021" title=" " alt="" coords="1632,490,1730,490,1730,495,1632,495"/>
+<area shape="poly" id="edge28_Node000022_Node000013" title=" " alt="" coords="1257,365,1317,435,1361,477,1411,514,1440,529,1437,534,1408,519,1358,481,1313,439,1253,369"/>
+<area shape="poly" id="edge29_Node000022_Node000020" title=" " alt="" coords="1325,364,1363,384,1380,405,1388,426,1394,446,1411,465,1422,472,1419,477,1408,469,1390,449,1383,428,1376,407,1360,388,1323,369"/>
+<area shape="rect" id="Node000023" href="$classMessage.html#a281caf592c92b9f16c878afc8446188b" title=" " alt="" coords="1420,381,1631,407"/>
+<area shape="poly" id="edge25_Node000022_Node000023" title=" " alt="" coords="1334,364,1423,377,1422,382,1334,369"/>
+<area shape="rect" id="Node000024" href="$namespacecarta.html#a075ee64ae108d46c43cdb9a37b54d442" title=" " alt="" coords="1411,431,1639,456"/>
+<area shape="poly" id="edge26_Node000022_Node000024" title=" " alt="" coords="1307,364,1363,384,1387,400,1411,416,1435,424,1433,429,1408,420,1384,404,1360,388,1305,369"/>
+<area shape="rect" id="Node000025" href="$namespacecarta.html#ae0d37b236270de77bb23613108e10258" title=" " alt="" coords="1737,431,1900,456"/>
+<area shape="poly" id="edge27_Node000024_Node000025" title=" " alt="" coords="1639,441,1724,441,1724,446,1639,446"/>
+<area shape="poly" id="edge33_Node000027_Node000013" title=" " alt="" coords="1342,558,1424,556,1424,562,1342,564"/>
+<area shape="poly" id="edge34_Node000027_Node000020" title=" " alt="" coords="1324,541,1460,506,1461,511,1325,546"/>
+<area shape="poly" id="edge62_Node000028_Node000026" title=" " alt="" coords="752,565,880,533,881,539,754,570"/>
+<area shape="rect" id="Node000029" href="$classcarta_1_1Session.html#ac5fbce602c9342f5a7a38e49666a17d6" title="Queue sending the statistics of a region for the stats task, instead of calculating them on this thre..." alt="" coords="871,709,1079,749"/>
+<area shape="poly" id="edge36_Node000028_Node000029" title=" " alt="" coords="804,591,824,603,836,614,843,625,850,649,856,673,873,695,879,699,875,704,869,699,851,675,845,651,838,628,832,617,821,607,802,596"/>
+<area shape="rect" id="Node000032" href="$classcarta_1_1Session.html#a36ede4133a5424416c8e085af6387fee" title=" " alt="" coords="875,645,1074,685"/>
+<area shape="poly" id="edge39_Node000028_Node000032" title=" " alt="" coords="786,591,824,602,848,616,872,630,890,637,888,642,869,635,846,621,822,607,784,596"/>
+<area shape="rect" id="Node000045" href="$classcarta_1_1Session.html#a120e85ac57a07414f829a228618ab5fe" title=" " alt="" coords="875,581,1074,621"/>
+<area shape="poly" id="edge58_Node000028_Node000045" title=" " alt="" coords="821,587,862,590,862,595,821,592"/>
+<area shape="rect" id="Node000030" href="$classcarta_1_1Session.html#a04e6dae0e651767598de3df40120999c" title="Queue a stats task unless one is queued or running. Call with _stats_queue_mutex held." alt="" coords="1154,818,1334,858"/>
+<area shape="poly" id="edge37_Node000029_Node000030" title=" " alt="" coords="1026,746,1182,810,1180,815,1024,751"/>
+<area shape="rect" id="Node000031" href="$classcarta_1_1ThreadManager.html#af82ce2e6799b3efd3cef9fbadb962328" title=" " alt="" coords="1443,863,1608,903"/>
+<area shape="poly" id="edge38_Node000030_Node000031" title=" " alt="" coords="1335,850,1430,865,1429,871,1334,855"/>
+<area shape="poly" id="edge56_Node000032_Node000013" title=" " alt="" coords="1074,658,1211,643,1287,629,1360,610,1384,599,1408,586,1431,578,1432,583,1410,591,1387,604,1362,615,1288,634,1212,648,1074,663"/>
+<area shape="poly" id="edge57_Node000032_Node000020" title=" " alt="" coords="1060,642,1077,631,1088,619,1094,606,1099,580,1105,554,1112,541,1125,529,1146,518,1174,510,1244,498,1325,491,1404,489,1405,494,1325,497,1245,503,1175,515,1148,523,1128,534,1117,544,1110,556,1104,581,1099,608,1092,622,1080,635,1063,647"/>
+<area shape="rect" id="Node000033" href="$classcarta_1_1Session.html#aa9e908b20d1e35ff162cc1f361dbfe56" title=" " alt="" coords="1153,709,1335,749"/>
+<area shape="poly" id="edge40_Node000032_Node000033" title=" " alt="" coords="1060,682,1147,703,1145,708,1059,687"/>
+<area shape="poly" id="edge51_Node000033_Node000004" title=" " alt="" coords="1289,747,1327,771,1363,804,1380,834,1386,862,1393,888,1411,913,1432,928,1429,933,1407,917,1388,890,1381,863,1375,836,1359,808,1324,776,1286,751"/>
+<area shape="poly" id="edge48_Node000033_Node000005" title=" " alt="" coords="1267,707,1314,658,1339,628,1359,594,1371,561,1375,531,1373,475,1372,448,1375,421,1386,394,1408,367,1431,351,1434,356,1411,371,1391,397,1380,422,1377,448,1378,475,1381,531,1376,563,1364,596,1343,631,1318,662,1271,710"/>
+<area shape="poly" id="edge54_Node000033_Node000013" title=" " alt="" coords="1331,706,1360,688,1370,676,1377,664,1382,638,1389,612,1396,599,1408,587,1423,576,1426,580,1411,591,1400,602,1393,614,1388,640,1382,666,1375,679,1363,692,1333,711"/>
+<area shape="poly" id="edge55_Node000033_Node000020" title=" " alt="" coords="1262,707,1308,656,1359,594,1372,573,1380,556,1390,539,1408,523,1435,508,1437,513,1411,527,1394,542,1385,558,1377,576,1363,597,1312,660,1266,710"/>
+<area shape="rect" id="Node000034" href="$classcarta_1_1Histogram.html#a56e2b8bfafd357f89b9197487c20446e" title=" " alt="" coords="1443,700,1607,725"/>
+<area shape="poly" id="edge41_Node000033_Node000034" title=" " alt="" coords="1335,721,1429,715,1430,721,1336,726"/>
+<area shape="rect" id="Node000041" href="$Message_8cc.html#aadf644bd365f0198b09a7196f9990511" title=" " alt="" coords="1471,749,1580,775"/>
+<area shape="poly" id="edge49_Node000033_Node000041" title=" " alt="" coords="1336,737,1457,751,1457,757,1335,742"/>
+<area shape="rect" id="Node000042" href="$structcarta_1_1HistogramConfig.html#aee3b990962e991922bcf9f3779401bcd" title=" " alt="" coords="1439,799,1611,839"/>
+<area shape="poly" id="edge50_Node000033_Node000042" title=" " alt="" coords="1299,746,1410,785,1437,793,1435,798,1409,790,1298,751"/>
+<area shape="rect" id="Node000043" href="$structcarta_1_1BasicStats.html#a536adffa874e62bc21b8764a77ce09fd" title=" " alt="" coords="1444,601,1607,627"/>
+<area shape="poly" id="edge52_Node000033_Node000043" title=" " alt="" coords="1323,706,1360,688,1374,675,1383,662,1392,648,1408,636,1430,626,1432,631,1411,640,1396,652,1387,665,1378,679,1363,692,1325,711"/>
+<area shape="rect" id="Node000044" href="$classMessage.html#a730c49c8e93e27faf31796d44748088b" title=" " alt="" coords="1409,651,1641,676"/>
+<area shape="poly" id="edge53_Node000033_Node000044" title=" " alt="" coords="1322,706,1409,685,1447,676,1448,681,1410,690,1323,711"/>
+<area shape="rect" id="Node000035" href="$classcarta_1_1Histogram.html#a81787c73b6b71a8495c8c3ffcf4d7c46" title=" " alt="" coords="1709,693,1928,733"/>
+<area shape="poly" id="edge42_Node000034_Node000035" title=" " alt="" coords="1608,710,1696,710,1696,715,1608,715"/>
+<area shape="rect" id="Node000040" href="$classcarta_1_1Histogram.html#a936adf02e45fce7f353783ba6699493a" title=" " alt="" coords="1689,757,1948,783"/>
+<area shape="poly" id="edge47_Node000034_Node000040" title=" " alt="" coords="1592,723,1740,752,1739,757,1591,728"/>
+<area shape="rect" id="Node000036" href="$classcarta_1_1Histogram.html#a1002f37e381eb1de20add01e234a8083" title=" " alt="" coords="2006,651,2217,676"/>
+<area shape="poly" id="edge43_Node000035_Node000036" title=" " alt="" coords="1928,692,2021,676,2022,681,1929,697"/>
+<area shape="rect" id="Node000037" href="$classcarta_1_1Histogram.html#ae1f537df539939fde102e25b0b42a9aa" title=" " alt="" coords="2006,700,2217,725"/>
+<area shape="poly" id="edge44_Node000035_Node000037" title=" " alt="" coords="1928,710,1992,710,1992,715,1928,715"/>
+<area shape="rect" id="Node000038" href="$classcarta_1_1Histogram.html#a751eb7e111b661cf77a44995db151a3b" title=" " alt="" coords="2008,749,2215,775"/>
+<area shape="poly" id="edge45_Node000035_Node000038" title=" " alt="" coords="1929,728,2022,744,2021,750,1928,734"/>
+<area shape="rect" id="Node000039" href="$classcarta_1_1Histogram.html#a70adaf5681547ca8d7aa22550bfb3206" title=" " alt="" coords="2012,799,2211,824"/>
+<area shape="poly" id="edge46_Node000035_Node000039" title=" " alt="" coords="1921,730,1949,742,1964,753,1974,764,1983,775,1997,785,2013,792,2011,797,1995,790,1980,779,1970,768,1961,757,1947,747,1919,735"/>
+<area shape="poly" id="edge59_Node000045_Node000013" title=" " alt="" coords="1074,603,1211,603,1286,600,1361,593,1441,577,1442,583,1362,598,1287,605,1211,608,1074,608"/>
+<area shape="poly" id="edge60_Node000045_Node000020" title=" " alt="" coords="1020,578,1049,562,1077,543,1091,527,1099,512,1108,497,1126,485,1176,473,1246,469,1326,472,1405,477,1405,482,1326,477,1247,475,1177,478,1128,490,1112,501,1103,515,1095,530,1080,547,1052,567,1023,583"/>
+<area shape="poly" id="edge61_Node000045_Node000045" title=" " alt="" coords="925,581,922,571,930,562,948,556,975,554,1006,557,1023,564,1021,569,1005,562,975,559,949,561,933,566,927,572,930,579"/>
+<area shape="poly" id="edge67_Node000046_Node000026" title=" " alt="" coords="794,615,821,602,836,589,845,574,853,558,869,543,879,537,881,541,872,547,857,561,849,576,841,592,824,607,797,620"/>
+<area shape="poly" id="edge64_Node000046_Node000029" title=" " alt="" coords="733,640,872,694,894,702,892,707,870,699,731,645"/>
+<area shape="poly" id="edge65_Node000046_Node000032" title=" " alt="" coords="802,640,862,648,861,653,801,645"/>
+<area shape="poly" id="edge66_Node000046_Node000045" title=" " alt="" coords="819,615,862,610,862,615,820,620"/>
+</map>

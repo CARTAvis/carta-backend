@@ -114,7 +114,7 @@ var searchData=
   ['setuppvimage_111',['SetupPvImage',['../classcarta_1_1PvGenerator.html#acb8bac5a8aa0866966279c935dcc5dbd',1,'carta::PvGenerator']]],
   ['setvectoroverlayparameters_112',['SetVectorOverlayParameters',['../classcarta_1_1Frame.html#a417351073847f379144fb3beb1d72dac',1,'carta::Frame']]],
   ['setvectoroverlayparametershandler_113',['SetVectorOverlayParametersHandler',['../classcarta_1_1SessionManager.html#a9727fb75c80c2096765c3f9e4b70d342',1,'carta::SessionManager']]],
-  ['setwaitingtask_114',['SetWaitingTask',['../classcarta_1_1Session.html#a11e3951ed077904a627355c1194ffdd5',1,'carta::Session']]],
+  ['setwaitingtask_114',['SetWaitingTask',['../classcarta_1_1Session.html#a3be76d87b9de187cae84901e05dce2ee',1,'carta::Session']]],
   ['shape_115',['shape',['../classcarta_1_1CartaFitsImage.html#a86de5f9be94faf098f3529bb1afc506b',1,'carta::CartaFitsImage::shape()'],['../classcarta_1_1CartaHdf5Image.html#ac8ff052eb1036a7fb701497d25df6092',1,'carta::CartaHdf5Image::shape()']]],
   ['size_116',['size',['../classcarta_1_1concurrent__queue.html#a1859a351293cdfa480edca9852267fa8',1,'carta::concurrent_queue']]],
   ['smoothimage_117',['SmoothImage',['../classcarta_1_1ImageMoments.html#aeca7753ea580348e423a4d2ad2a674e7',1,'carta::ImageMoments']]],

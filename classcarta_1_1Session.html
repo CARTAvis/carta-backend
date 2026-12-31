@@ -213,20 +213,16 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a82ee3b3fe4244a25beaa15199182d4f3"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a12393e8335f3a70db47fa5f12e928a8e" id="r_a12393e8335f3a70db47fa5f12e928a8e"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classcarta_1_1SessionContext.html">SessionContext</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a12393e8335f3a70db47fa5f12e928a8e">AnimationContext</a> ()</td></tr>
 <tr class="separator:a12393e8335f3a70db47fa5f12e928a8e"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:ab5e210a4e6fa850ee38cd4565fcd92f7" id="r_ab5e210a4e6fa850ee38cd4565fcd92f7"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ab5e210a4e6fa850ee38cd4565fcd92f7">BuildAnimationObject</a> (CARTA::StartAnimation &amp;msg, uint32_t request_id)</td></tr>
-<tr class="separator:ab5e210a4e6fa850ee38cd4565fcd92f7"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aa7cbd24871105659a8520975e92d4eab" id="r_aa7cbd24871105659a8520975e92d4eab"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aa7cbd24871105659a8520975e92d4eab">ExecuteAnimationFrame</a> ()</td></tr>
-<tr class="separator:aa7cbd24871105659a8520975e92d4eab"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:acfefc51d8958d7b2ebe8fadf79466493" id="r_acfefc51d8958d7b2ebe8fadf79466493"><td class="memItemLeft" align="right" valign="top">std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#acfefc51d8958d7b2ebe8fadf79466493">BuildAnimationObject</a> (CARTA::StartAnimation &amp;msg, uint32_t request_id)</td></tr>
+<tr class="separator:acfefc51d8958d7b2ebe8fadf79466493"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a4fe0004390b03d6dac9486f769c294d5" id="r_a4fe0004390b03d6dac9486f769c294d5"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a4fe0004390b03d6dac9486f769c294d5">ExecuteAnimationFrame</a> (const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;animation)</td></tr>
+<tr class="separator:a4fe0004390b03d6dac9486f769c294d5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a221e52aa75762bab335970eb195fe19d" id="r_a221e52aa75762bab335970eb195fe19d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a221e52aa75762bab335970eb195fe19d">ExecuteAnimationFrameInner</a> (<a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &amp;animation, int animation_id)</td></tr>
 <tr class="separator:a221e52aa75762bab335970eb195fe19d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a0dcb6c044f7a5e104c141879b6876c2d" id="r_a0dcb6c044f7a5e104c141879b6876c2d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a0dcb6c044f7a5e104c141879b6876c2d">StopAnimation</a> ()</td></tr>
 <tr class="separator:a0dcb6c044f7a5e104c141879b6876c2d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5738e575acc2761f8fa66254811b38e4" id="r_a5738e575acc2761f8fa66254811b38e4"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a5738e575acc2761f8fa66254811b38e4">HandleAnimationFlowControlEvt</a> (CARTA::AnimationFlowControl &amp;message)</td></tr>
 <tr class="separator:a5738e575acc2761f8fa66254811b38e4"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a2056d6a966688ba48bd90bbd5bea5539" id="r_a2056d6a966688ba48bd90bbd5bea5539"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a2056d6a966688ba48bd90bbd5bea5539">CurrentFlowWindowSize</a> ()</td></tr>
-<tr class="separator:a2056d6a966688ba48bd90bbd5bea5539"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:aa327e6cdf6b555ab5248aeec956d9e7d" id="r_aa327e6cdf6b555ab5248aeec956d9e7d"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#aa327e6cdf6b555ab5248aeec956d9e7d">CancelExistingAnimation</a> ()</td></tr>
-<tr class="separator:aa327e6cdf6b555ab5248aeec956d9e7d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a52f5c3d0a8e54f6e14f54d5b2b4d1915" id="r_a52f5c3d0a8e54f6e14f54d5b2b4d1915"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a52f5c3d0a8e54f6e14f54d5b2b4d1915">CheckCancelAnimationOnFileClose</a> (int file_id)</td></tr>
 <tr class="separator:a52f5c3d0a8e54f6e14f54d5b2b4d1915"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a6f3187e3a8df59e5750672be1781c0cc" id="r_a6f3187e3a8df59e5750672be1781c0cc"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a6f3187e3a8df59e5750672be1781c0cc">AddCursorSetting</a> (CARTA::SetCursor message, uint32_t request_id)</td></tr>
@@ -251,12 +247,14 @@ Public Member Functions</h2></td></tr>
 <tr class="separator:a09409ce8999f2b2e87e7c8f12278fda2"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a9f325eaa0fb3e63ac092342a5cc31f2f" id="r_a9f325eaa0fb3e63ac092342a5cc31f2f"><td class="memItemLeft" align="right" valign="top"><a class="el" href="classcarta_1_1SessionContext.html">SessionContext</a> &amp;&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a9f325eaa0fb3e63ac092342a5cc31f2f">Context</a> ()</td></tr>
 <tr class="separator:a9f325eaa0fb3e63ac092342a5cc31f2f"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a11e3951ed077904a627355c1194ffdd5" id="r_a11e3951ed077904a627355c1194ffdd5"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a11e3951ed077904a627355c1194ffdd5">SetWaitingTask</a> (bool set_wait)</td></tr>
-<tr class="separator:a11e3951ed077904a627355c1194ffdd5"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3be76d87b9de187cae84901e05dce2ee" id="r_a3be76d87b9de187cae84901e05dce2ee"><td class="memItemLeft" align="right" valign="top">void&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a3be76d87b9de187cae84901e05dce2ee">SetWaitingTask</a> (const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;animation, bool set_wait)</td></tr>
+<tr class="separator:a3be76d87b9de187cae84901e05dce2ee"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:ae5fd18bfcf840d630f3c136e9c5671a8" id="r_ae5fd18bfcf840d630f3c136e9c5671a8"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ae5fd18bfcf840d630f3c136e9c5671a8">AnimationRunning</a> ()</td></tr>
 <tr class="separator:ae5fd18bfcf840d630f3c136e9c5671a8"><td class="memSeparator" colspan="2">&#160;</td></tr>
-<tr class="memitem:a6e3719e8d244e28cdf5a80725b0727ff" id="r_a6e3719e8d244e28cdf5a80725b0727ff"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a6e3719e8d244e28cdf5a80725b0727ff">CalculateAnimationFlowWindow</a> ()</td></tr>
-<tr class="separator:a6e3719e8d244e28cdf5a80725b0727ff"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ac19f8d085b22071099e1198dab26ea68" id="r_ac19f8d085b22071099e1198dab26ea68"><td class="memItemLeft" align="right" valign="top">bool&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#ac19f8d085b22071099e1198dab26ea68">AnimationCancelled</a> (<a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &amp;animation)</td></tr>
+<tr class="separator:ac19f8d085b22071099e1198dab26ea68"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a3c538c44f5c6b490c7cecba112dc250e" id="r_a3c538c44f5c6b490c7cecba112dc250e"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a3c538c44f5c6b490c7cecba112dc250e">CalculateAnimationFlowWindow</a> (const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;animation)</td></tr>
+<tr class="separator:a3c538c44f5c6b490c7cecba112dc250e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:af5809caae2e483a5506e9cf98132dc27" id="r_af5809caae2e483a5506e9cf98132dc27"><td class="memItemLeft" align="right" valign="top">uint32_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#af5809caae2e483a5506e9cf98132dc27">GetId</a> ()</td></tr>
 <tr class="separator:af5809caae2e483a5506e9cf98132dc27"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a888ef79747998fc994670a974d6e8b3f" id="r_a888ef79747998fc994670a974d6e8b3f"><td class="memItemLeft" align="right" valign="top">std::string&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="classcarta_1_1Session.html#a888ef79747998fc994670a974d6e8b3f">GetAddress</a> ()</td></tr>
@@ -643,6 +641,42 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
+<a id="ac19f8d085b22071099e1198dab26ea68" name="ac19f8d085b22071099e1198dab26ea68"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ac19f8d085b22071099e1198dab26ea68">&#9670;&#160;</a></span>AnimationCancelled()</h2>
+
+<div class="memitem">
+<div class="memproto">
+<table class="mlabels">
+  <tr>
+  <td class="mlabels-left">
+      <table class="memname">
+        <tr>
+          <td class="memname">bool carta::Session::AnimationCancelled </td>
+          <td>(</td>
+          <td class="paramtype"><a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &amp;&#160;</td>
+          <td class="paramname"><em>animation</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+  </td>
+  <td class="mlabels-right">
+<span class="mlabels"><span class="mlabel">inline</span></span>  </td>
+  </tr>
+</table>
+</div><div class="memdoc">
+<div class="dynheader">
+Here is the call graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ac19f8d085b22071099e1198dab26ea68_cgraph.svg" width="411" height="66"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+</div>
+<div class="dynheader">
+Here is the caller graph for this function:</div>
+<div class="dyncontent">
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ac19f8d085b22071099e1198dab26ea68_icgraph.svg" width="100%" height="300"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+</div>
+
+</div>
+</div>
 <a id="a12393e8335f3a70db47fa5f12e928a8e" name="a12393e8335f3a70db47fa5f12e928a8e"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a12393e8335f3a70db47fa5f12e928a8e">&#9670;&#160;</a></span>AnimationContext()</h2>
 
@@ -698,14 +732,14 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="ab5e210a4e6fa850ee38cd4565fcd92f7" name="ab5e210a4e6fa850ee38cd4565fcd92f7"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#ab5e210a4e6fa850ee38cd4565fcd92f7">&#9670;&#160;</a></span>BuildAnimationObject()</h2>
+<a id="acfefc51d8958d7b2ebe8fadf79466493" name="acfefc51d8958d7b2ebe8fadf79466493"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#acfefc51d8958d7b2ebe8fadf79466493">&#9670;&#160;</a></span>BuildAnimationObject()</h2>
 
 <div class="memitem">
 <div class="memproto">
       <table class="memname">
         <tr>
-          <td class="memname">bool Session::BuildAnimationObject </td>
+          <td class="memname">std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; Session::BuildAnimationObject </td>
           <td>(</td>
           <td class="paramtype">CARTA::StartAnimation &amp;&#160;</td>
           <td class="paramname"><em>msg</em>, </td>
@@ -726,18 +760,18 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ab5e210a4e6fa850ee38cd4565fcd92f7_cgraph.svg" width="100%" height="461"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_acfefc51d8958d7b2ebe8fadf79466493_cgraph.svg" width="100%" height="461"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_ab5e210a4e6fa850ee38cd4565fcd92f7_icgraph.svg" width="471" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_acfefc51d8958d7b2ebe8fadf79466493_icgraph.svg" width="471" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
 </div>
-<a id="a6e3719e8d244e28cdf5a80725b0727ff" name="a6e3719e8d244e28cdf5a80725b0727ff"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a6e3719e8d244e28cdf5a80725b0727ff">&#9670;&#160;</a></span>CalculateAnimationFlowWindow()</h2>
+<a id="a3c538c44f5c6b490c7cecba112dc250e" name="a3c538c44f5c6b490c7cecba112dc250e"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3c538c44f5c6b490c7cecba112dc250e">&#9670;&#160;</a></span>CalculateAnimationFlowWindow()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -745,7 +779,8 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">int Session::CalculateAnimationFlowWindow </td>
           <td>(</td>
-          <td class="paramname"></td><td>)</td>
+          <td class="paramtype">const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;&#160;</td>
+          <td class="paramname"><em>animation</em></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -753,7 +788,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a6e3719e8d244e28cdf5a80725b0727ff_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a3c538c44f5c6b490c7cecba112dc250e_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -800,28 +835,6 @@ Here is the call graph for this function:</div>
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
 <div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aa9e908b20d1e35ff162cc1f361dbfe56_icgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
-</div>
-
-</div>
-</div>
-<a id="aa327e6cdf6b555ab5248aeec956d9e7d" name="aa327e6cdf6b555ab5248aeec956d9e7d"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa327e6cdf6b555ab5248aeec956d9e7d">&#9670;&#160;</a></span>CancelExistingAnimation()</h2>
-
-<div class="memitem">
-<div class="memproto">
-      <table class="memname">
-        <tr>
-          <td class="memname">void Session::CancelExistingAnimation </td>
-          <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-</div><div class="memdoc">
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aa327e6cdf6b555ab5248aeec956d9e7d_icgraph.svg" width="455" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -991,36 +1004,6 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="a2056d6a966688ba48bd90bbd5bea5539" name="a2056d6a966688ba48bd90bbd5bea5539"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a2056d6a966688ba48bd90bbd5bea5539">&#9670;&#160;</a></span>CurrentFlowWindowSize()</h2>
-
-<div class="memitem">
-<div class="memproto">
-<table class="mlabels">
-  <tr>
-  <td class="mlabels-left">
-      <table class="memname">
-        <tr>
-          <td class="memname">int carta::Session::CurrentFlowWindowSize </td>
-          <td>(</td>
-          <td class="paramname"></td><td>)</td>
-          <td></td>
-        </tr>
-      </table>
-  </td>
-  <td class="mlabels-right">
-<span class="mlabels"><span class="mlabel">inline</span></span>  </td>
-  </tr>
-</table>
-</div><div class="memdoc">
-<div class="dynheader">
-Here is the caller graph for this function:</div>
-<div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a2056d6a966688ba48bd90bbd5bea5539_icgraph.svg" width="100%" height="386"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
-</div>
-
-</div>
-</div>
 <a id="a8e85b273c852b8da7eff9b48251276db" name="a8e85b273c852b8da7eff9b48251276db"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#a8e85b273c852b8da7eff9b48251276db">&#9670;&#160;</a></span>DecreaseRefCount()</h2>
 
@@ -1082,8 +1065,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="aa7cbd24871105659a8520975e92d4eab" name="aa7cbd24871105659a8520975e92d4eab"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#aa7cbd24871105659a8520975e92d4eab">&#9670;&#160;</a></span>ExecuteAnimationFrame()</h2>
+<a id="a4fe0004390b03d6dac9486f769c294d5" name="a4fe0004390b03d6dac9486f769c294d5"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a4fe0004390b03d6dac9486f769c294d5">&#9670;&#160;</a></span>ExecuteAnimationFrame()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -1091,7 +1074,8 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">bool Session::ExecuteAnimationFrame </td>
           <td>(</td>
-          <td class="paramname"></td><td>)</td>
+          <td class="paramtype">const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;&#160;</td>
+          <td class="paramname"><em>animation</em></td><td>)</td>
           <td></td>
         </tr>
       </table>
@@ -1099,12 +1083,12 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aa7cbd24871105659a8520975e92d4eab_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a4fe0004390b03d6dac9486f769c294d5_cgraph.svg" width="100%" height="600"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_aa7cbd24871105659a8520975e92d4eab_icgraph.svg" width="456" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a4fe0004390b03d6dac9486f769c294d5_icgraph.svg" width="456" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -1695,7 +1679,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the call graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a5738e575acc2761f8fa66254811b38e4_cgraph.svg" width="494" height="179"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a5738e575acc2761f8fa66254811b38e4_cgraph.svg" width="476" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
@@ -4041,7 +4025,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a64e272e7aec6edd051745e773d47c0f2_icgraph.svg" width="100%" height="566"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
+<div class="center"><div class="zoom"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a64e272e7aec6edd051745e773d47c0f2_icgraph.svg" width="100%" height="565"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div></div>
 </div>
 
 </div>
@@ -4250,8 +4234,8 @@ Here is the caller graph for this function:</div>
 
 </div>
 </div>
-<a id="a11e3951ed077904a627355c1194ffdd5" name="a11e3951ed077904a627355c1194ffdd5"></a>
-<h2 class="memtitle"><span class="permalink"><a href="#a11e3951ed077904a627355c1194ffdd5">&#9670;&#160;</a></span>SetWaitingTask()</h2>
+<a id="a3be76d87b9de187cae84901e05dce2ee" name="a3be76d87b9de187cae84901e05dce2ee"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#a3be76d87b9de187cae84901e05dce2ee">&#9670;&#160;</a></span>SetWaitingTask()</h2>
 
 <div class="memitem">
 <div class="memproto">
@@ -4262,9 +4246,19 @@ Here is the caller graph for this function:</div>
         <tr>
           <td class="memname">void carta::Session::SetWaitingTask </td>
           <td>(</td>
-          <td class="paramtype">bool&#160;</td>
-          <td class="paramname"><em>set_wait</em></td><td>)</td>
+          <td class="paramtype">const std::shared_ptr&lt; <a class="el" href="classcarta_1_1AnimationObject.html">AnimationObject</a> &gt; &amp;&#160;</td>
+          <td class="paramname"><em>animation</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
           <td></td>
+          <td class="paramtype">bool&#160;</td>
+          <td class="paramname"><em>set_wait</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
         </tr>
       </table>
   </td>
@@ -4276,7 +4270,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a11e3951ed077904a627355c1194ffdd5_icgraph.svg" width="438" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a3be76d87b9de187cae84901e05dce2ee_icgraph.svg" width="438" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>
@@ -4298,7 +4292,7 @@ Here is the caller graph for this function:</div>
 <div class="dynheader">
 Here is the caller graph for this function:</div>
 <div class="dyncontent">
-<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a0dcb6c044f7a5e104c141879b6876c2d_icgraph.svg" width="454" height="51"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
+<div class="center"><iframe scrolling="no" frameborder="0" src="classcarta_1_1Session_a0dcb6c044f7a5e104c141879b6876c2d_icgraph.svg" width="455" height="115"><p><b>This browser is not able to show SVG: try Firefox, Chrome, Safari, or Opera instead.</b></p></iframe></div>
 </div>
 
 </div>

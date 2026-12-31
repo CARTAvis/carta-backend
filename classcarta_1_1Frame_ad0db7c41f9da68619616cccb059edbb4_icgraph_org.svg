@@ -39,18 +39,18 @@
 <g id="Node000003" class="node">
 <title>Node3</title>
 <g id="a_Node000003"><a xlink:href="classcarta_1_1Frame.html#ac139750e3eed058f47720776a77b6d31" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="317,-177.5 185,-177.5 185,-147.5 317,-147.5 317,-177.5"/>
-<text text-anchor="start" x="193" y="-165.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::FillRegion</text>
-<text text-anchor="middle" x="251" y="-154.5" font-family="Helvetica,sans-Serif" font-size="10.00">HistogramData</text>
+<polygon fill="white" stroke="#666666" points="317,-153.5 185,-153.5 185,-123.5 317,-123.5 317,-153.5"/>
+<text text-anchor="start" x="193" y="-141.5" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::FillRegion</text>
+<text text-anchor="middle" x="251" y="-130.5" font-family="Helvetica,sans-Serif" font-size="10.00">HistogramData</text>
 </a>
 </g>
 </g>
 <!-- Node1&#45;&gt;Node3 -->
-<g id="edge7_Node000001_Node000003" class="edge">
+<g id="edge8_Node000001_Node000003" class="edge">
 <title>Node1&#45;&gt;Node3</title>
-<g id="a_edge7_Node000001_Node000003"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M594.04,-107.05C581.58,-109.62 568.34,-112.25 556,-114.5 473.87,-129.5 378.75,-144.07 317.09,-153.15"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="594.76,-110.48 603.83,-105.01 593.33,-103.62 594.76,-110.48"/>
+<g id="a_edge8_Node000001_Node000003"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M597.2,-107.13C583.87,-109.89 569.44,-112.58 556,-114.5 474.11,-126.19 378.93,-132.55 317.2,-135.73"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="598.1,-110.52 607.15,-105.02 596.65,-103.67 598.1,-110.52"/>
 </a>
 </g>
 </g>
@@ -83,9 +83,9 @@
 </g>
 </g>
 <!-- Node1&#45;&gt;Node8 -->
-<g id="edge8_Node000001_Node000008" class="edge">
+<g id="edge9_Node000001_Node000008" class="edge">
 <title>Node1&#45;&gt;Node8</title>
-<g id="a_edge8_Node000001_Node000008"><a xlink:title=" ">
+<g id="a_edge9_Node000001_Node000008"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M597.36,-83.59C576.41,-78.61 551.83,-72.77 529.67,-67.51"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="596.79,-87.05 607.33,-85.96 598.41,-80.24 596.79,-87.05"/>
 </a>
@@ -101,9 +101,9 @@
 </g>
 </g>
 <!-- Node1&#45;&gt;Node9 -->
-<g id="edge9_Node000001_Node000009" class="edge">
+<g id="edge10_Node000001_Node000009" class="edge">
 <title>Node1&#45;&gt;Node9</title>
-<g id="a_edge9_Node000001_Node000009"><a xlink:title=" ">
+<g id="a_edge10_Node000001_Node000009"><a xlink:title=" ">
 <path fill="none" stroke="#63b8ff" d="M629.78,-78.93C612.33,-63.54 584.26,-41.14 556,-28.5 547.3,-24.61 537.76,-21.5 528.26,-19.01"/>
 <polygon fill="#63b8ff" stroke="#63b8ff" points="627.68,-81.75 637.45,-85.85 632.37,-76.55 627.68,-81.75"/>
 </a>
@@ -113,8 +113,17 @@
 <g id="edge2_Node000002_Node000003" class="edge">
 <title>Node2&#45;&gt;Node3</title>
 <g id="a_edge2_Node000002_Node000003"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M364.94,-167.28C348.73,-166.6 332.3,-165.9 317.19,-165.26"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="364.86,-170.78 375,-167.71 365.15,-163.79 364.86,-170.78"/>
+<path fill="none" stroke="#63b8ff" d="M393.33,-160.45C368.73,-156.63 341.29,-152.37 317.19,-148.62"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="392.9,-163.92 403.32,-162 393.98,-157.01 392.9,-163.92"/>
+</a>
+</g>
+</g>
+<!-- Node4&#45;&gt;Node3 -->
+<g id="edge4_Node000004_Node000003" class="edge">
+<title>Node4&#45;&gt;Node3</title>
+<g id="a_edge4_Node000004_Node000003"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M407.37,-107.06C379.55,-112.69 345.97,-119.48 317.16,-125.31"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="408.23,-110.46 417.34,-105.04 406.84,-103.6 408.23,-110.46"/>
 </a>
 </g>
 </g>
@@ -122,17 +131,17 @@
 <g id="Node000005" class="node">
 <title>Node5</title>
 <g id="a_Node000005"><a xlink:href="classcarta_1_1Frame.html#a79ce1feaf284a71a3f640073c1012246" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="334,-113 168,-113 168,-94 334,-94 334,-113"/>
-<text text-anchor="middle" x="251" y="-101" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::GetImageRegion</text>
+<polygon fill="white" stroke="#666666" points="334,-105 168,-105 168,-86 334,-86 334,-105"/>
+<text text-anchor="middle" x="251" y="-93" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::GetImageRegion</text>
 </a>
 </g>
 </g>
 <!-- Node4&#45;&gt;Node5 -->
-<g id="edge4_Node000004_Node000005" class="edge">
+<g id="edge5_Node000004_Node000005" class="edge">
 <title>Node4&#45;&gt;Node5</title>
-<g id="a_edge4_Node000004_Node000005"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M394.54,-98.13C375.28,-98.86 354.2,-99.65 334.3,-100.4"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="394.88,-101.62 404.74,-97.75 394.62,-94.63 394.88,-101.62"/>
+<g id="a_edge5_Node000004_Node000005"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M394.54,-95.5C375.28,-95.5 354.2,-95.5 334.3,-95.5"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="394.74,-99 404.74,-95.5 394.74,-92 394.74,-99"/>
 </a>
 </g>
 </g>
@@ -140,17 +149,17 @@
 <g id="Node000007" class="node">
 <title>Node7</title>
 <g id="a_Node000007"><a xlink:href="classcarta_1_1Frame.html#ab9d76715b355e3d68f6280bc031ba7da" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="339,-76 163,-76 163,-57 339,-57 339,-76"/>
-<text text-anchor="middle" x="251" y="-64" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::SetImageChannels</text>
+<polygon fill="white" stroke="#666666" points="339,-68 163,-68 163,-49 339,-49 339,-68"/>
+<text text-anchor="middle" x="251" y="-56" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::SetImageChannels</text>
 </a>
 </g>
 </g>
 <!-- Node4&#45;&gt;Node7 -->
-<g id="edge6_Node000004_Node000007" class="edge">
+<g id="edge7_Node000004_Node000007" class="edge">
 <title>Node4&#45;&gt;Node7</title>
-<g id="a_edge6_Node000004_Node000007"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M394.56,-85.96C371.2,-82.77 345.18,-79.22 321.83,-76.03"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="394.36,-89.46 404.74,-87.34 395.31,-82.52 394.36,-89.46"/>
+<g id="a_edge7_Node000004_Node000007"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M399.92,-84.25C370.2,-79.08 335.33,-73.01 306.91,-68.06"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="399.32,-87.7 409.78,-85.97 400.52,-80.81 399.32,-87.7"/>
 </a>
 </g>
 </g>
@@ -158,17 +167,17 @@
 <g id="Node000006" class="node">
 <title>Node6</title>
 <g id="a_Node000006"><a xlink:href="classcarta_1_1Frame.html#aeb6afc8204ae9f00c0517b4f28be32d5" target="_top" xlink:title=" ">
-<polygon fill="white" stroke="#666666" points="127,-113 0,-113 0,-94 127,-94 127,-113"/>
-<text text-anchor="middle" x="63.5" y="-101" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::FitImage</text>
+<polygon fill="white" stroke="#666666" points="127,-105 0,-105 0,-86 127,-86 127,-105"/>
+<text text-anchor="middle" x="63.5" y="-93" font-family="Helvetica,sans-Serif" font-size="10.00">carta::Frame::FitImage</text>
 </a>
 </g>
 </g>
 <!-- Node5&#45;&gt;Node6 -->
-<g id="edge5_Node000005_Node000006" class="edge">
+<g id="edge6_Node000005_Node000006" class="edge">
 <title>Node5&#45;&gt;Node6</title>
-<g id="a_edge5_Node000005_Node000006"><a xlink:title=" ">
-<path fill="none" stroke="#63b8ff" d="M157.54,-103.5C147.23,-103.5 136.92,-103.5 127.11,-103.5"/>
-<polygon fill="#63b8ff" stroke="#63b8ff" points="157.83,-107 167.83,-103.5 157.83,-100 157.83,-107"/>
+<g id="a_edge6_Node000005_Node000006"><a xlink:title=" ">
+<path fill="none" stroke="#63b8ff" d="M157.54,-95.5C147.23,-95.5 136.92,-95.5 127.11,-95.5"/>
+<polygon fill="#63b8ff" stroke="#63b8ff" points="157.83,-99 167.83,-95.5 157.83,-92 157.83,-99"/>
 </a>
 </g>
 </g>

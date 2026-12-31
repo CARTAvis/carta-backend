@@ -1,5 +1,7 @@
 <map id="carta::Session::StopAnimation" name="carta::Session::StopAnimation">
-<area shape="rect" id="Node000001" title=" " alt="" coords="231,13,448,38"/>
-<area shape="rect" id="Node000002" href="$classcarta_1_1SessionManager.html#a6b132e61c8991a91c7c71535dd8c02d1" title=" " alt="" coords="5,5,183,45"/>
-<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="217,28,183,28,183,23,217,23"/>
+<area shape="rect" id="Node000001" title=" " alt="" coords="232,45,449,70"/>
+<area shape="rect" id="Node000002" href="$classcarta_1_1SessionManager.html#a00c0b61255b32deb2de151faf89ae2fa" title=" " alt="" coords="5,5,184,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="229,46,184,40,184,34,230,40"/>
+<area shape="rect" id="Node000003" href="$classcarta_1_1SessionManager.html#a6b132e61c8991a91c7c71535dd8c02d1" title=" " alt="" coords="6,69,183,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="230,74,184,80,183,75,229,69"/>
 </map>

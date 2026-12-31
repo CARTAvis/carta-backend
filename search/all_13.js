@@ -123,7 +123,7 @@ var searchData=
   ['setuppvimage_120',['SetupPvImage',['../classcarta_1_1PvGenerator.html#acb8bac5a8aa0866966279c935dcc5dbd',1,'carta::PvGenerator']]],
   ['setvectoroverlayparameters_121',['SetVectorOverlayParameters',['../classcarta_1_1Frame.html#a417351073847f379144fb3beb1d72dac',1,'carta::Frame']]],
   ['setvectoroverlayparametershandler_122',['SetVectorOverlayParametersHandler',['../classcarta_1_1SessionManager.html#a9727fb75c80c2096765c3f9e4b70d342',1,'carta::SessionManager']]],
-  ['setwaitingtask_123',['SetWaitingTask',['../classcarta_1_1Session.html#a11e3951ed077904a627355c1194ffdd5',1,'carta::Session']]],
+  ['setwaitingtask_123',['SetWaitingTask',['../classcarta_1_1Session.html#a3be76d87b9de187cae84901e05dce2ee',1,'carta::Session']]],
   ['severity_124',['severity',['../structcarta_1_1FileListHandler_1_1ResultMsg.html#aaa1187d8635ce35e0e4a34b92bf967aa',1,'carta::FileListHandler::ResultMsg']]],
   ['shape_125',['shape',['../classcarta_1_1CartaFitsImage.html#a86de5f9be94faf098f3529bb1afc506b',1,'carta::CartaFitsImage::shape()'],['../classcarta_1_1CartaHdf5Image.html#ac8ff052eb1036a7fb701497d25df6092',1,'carta::CartaHdf5Image::shape()']]],
   ['sigma_5fto_5ffwhm_126',['SIGMA_TO_FWHM',['../InitialValueCalculator_8cc.html#a3355b9a8b480529ec6893294a2833088',1,'InitialValueCalculator.cc']]],
