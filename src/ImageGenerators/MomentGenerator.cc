@@ -7,6 +7,7 @@
 #include "MomentGenerator.h"
 
 #include "../Logger/Logger.h"
+#include "ImageData/CartaMiriadImage.h"
 #include "ImageGenerator.h"
 
 using namespace carta;
@@ -195,11 +196,38 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     // Reset the sub-image
     _sub_image.reset(new casacore::SubImage<casacore::Float>(*_image, image_region));
 
+    // The moments are in radio velocity by default
+    bool is_optical_velocity = IsOpticalVelocity();
+    if (is_optical_velocity) {
+        // For the coordinates of the maximum, minimum and median, which use the velocity of the image coordinates
+        auto csys = _sub_image->coordinates();
+        auto spectral_coord = csys.spectralCoordinate();
+        spectral_coord.setVelocity("km/s", casacore::MDoppler::OPTICAL);
+        csys.replaceCoordinate(spectral_coord, csys.findCoordinate(casacore::Coordinate::SPECTRAL));
+        _sub_image->setCoordinateInfo(csys);
+    }
+
     casacore::LogOrigin log("MomentGenerator", "MomentGenerator", WHERE);
     casacore::LogIO os(log);
 
     // Make an ImageMoments object and overwrite the output file if it already exists
     _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
+
+    if (is_optical_velocity) {
+        // For the other moments
+        _image_moments->setVelocityType(casacore::MDoppler::OPTICAL);
+    }
+}
+
+bool MomentGenerator::IsOpticalVelocity() const {
+    // Use the native type of the axis, as the velocity type of the spectral coordinate can be radio for an optical velocity axis
+    if (!_image->coordinates().hasSpectralAxis()) {
+        return false;
+    }
+
+    auto miriad_image = std::dynamic_pointer_cast<CartaMiriadImage>(_image);
+    auto native_type = miriad_image ? miriad_image->NativeType() : _image->coordinates().spectralCoordinate().nativeType();
+    return native_type == casacore::SpectralCoordinate::VOPT;
 }
 
 void MomentGenerator::SetImageRestFrequency(double rest_frequency) {

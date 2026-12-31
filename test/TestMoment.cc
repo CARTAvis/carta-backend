@@ -7,9 +7,13 @@
 #include <gtest/gtest.h>
 
 #include "ImageGenerators/ImageMoments.h"
+#include "ImageGenerators/MomentGenerator.h"
 #include "Logger/Logger.h"
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/PagedImage.h>
+#include <casacore/images/Images/TempImage.h>
+#include <casacore/lattices/LRegions/LCBox.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
 
 #include "CommonTestUtilities.h"
@@ -131,6 +135,59 @@ public:
             CompareImageData(casa_moment_image, carta_moment_image);
         }
     }
+
+    // Check the moments of a cube with channels of 10 km/s from 1500 km/s, and 1 Jy/beam in the channel at 1600 km/s
+    static void CheckVelocityMoments(casacore::MDoppler::Types doppler, casacore::SpectralCoordinate::SpecType native_type) {
+        const int size(4), depth(20), line_channel(10);
+        casacore::Vector<casacore::Double> velocities(depth);
+        for (int i = 0; i < depth; ++i) {
+            velocities(i) = 1500.0 + 10.0 * i;
+        }
+
+        casacore::SpectralCoordinate spectral_coord(casacore::MFrequency::LSRK, doppler, velocities, "km/s", 115.2712e9);
+        spectral_coord.setNativeType(native_type);
+        // The velocity type of an image can be radio although its spectral axis is optical velocity
+        spectral_coord.setVelocity("km/s", casacore::MDoppler::RADIO);
+
+        auto csys = casacore::CoordinateUtil::defaultCoords2D();
+        csys.addCoordinate(spectral_coord);
+        casacore::IPosition shape(3, size, size, depth);
+        std::shared_ptr<casacore::ImageInterface<float>> image =
+            std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(shape), csys);
+        image->setUnits(casacore::Unit("Jy/beam"));
+        image->set(0.0);
+        image->putSlice(casacore::Array<float>(casacore::IPosition(3, size, size, 1), 1.0f), casacore::IPosition(3, 0, 0, line_channel));
+
+        CARTA::MomentRequest request;
+        request.set_axis(CARTA::MomentAxis::SPECTRAL);
+        request.set_mask(CARTA::MomentMask::Include);
+        request.mutable_pixel_range()->set_min(0.5);
+        request.mutable_pixel_range()->set_max(2.0);
+        request.set_rest_freq(115.2712e9);
+        request.mutable_spectral_range()->set_max(depth - 1);
+        std::vector<std::pair<CARTA::Moment, double>> expected_values = {{CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM, 10.0},
+            {CARTA::Moment::INTENSITY_WEIGHTED_COORD, 1600.0}, {CARTA::Moment::MEDIAN_COORDINATE, 1600.0},
+            {CARTA::Moment::COORD_OF_THE_MAX_OF_THE_SPECTRUM, 1600.0}, {CARTA::Moment::COORD_OF_THE_MIN_OF_THE_SPECTRUM, 1600.0}};
+        for (auto& [moment, value] : expected_values) {
+            request.add_moments(moment);
+        }
+
+        MomentGenerator generator("cube", image);
+        CARTA::MomentResponse response;
+        std::vector<GeneratedImage> results;
+        casacore::ImageRegion region(casacore::LCBox(casacore::IPosition(3, 0), shape - 1, shape));
+        generator.CalculateMoments(0, region, 2, -1, 0, [](float progress) {}, request, response, results, RegionState(), "");
+        ASSERT_TRUE(response.success()) << response.message();
+        ASSERT_EQ(results.size(), expected_values.size());
+
+        for (size_t i = 0; i < results.size(); ++i) {
+            auto data = results[i].image->get();
+            EXPECT_NEAR(data(casacore::IPosition(data.ndim(), 0)), expected_values[i].second, 1e-2) << results[i].name;
+        }
+
+        // The input image is not changed
+        EXPECT_EQ(image->coordinates().spectralCoordinate().velocityDoppler(), casacore::MDoppler::RADIO);
+    }
 };
 
 TEST_F(MomentTest, CheckConsistency) {
@@ -147,4 +204,12 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     int moment_axis(2);
 
     GenerateMoments(image, moment_axis);
+}
+
+TEST_F(MomentTest, OpticalVelocity) {
+    CheckVelocityMoments(casacore::MDoppler::OPTICAL, casacore::SpectralCoordinate::VOPT);
+}
+
+TEST_F(MomentTest, RadioVelocity) {
+    CheckVelocityMoments(casacore::MDoppler::RADIO, casacore::SpectralCoordinate::VRAD);
 }
