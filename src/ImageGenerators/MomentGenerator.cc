@@ -394,7 +394,9 @@ void MomentGenerator::SetMomentImageLogger(
         spectral_units(0) = ((spectral_units(0) == "Hz") ? "GHz" : spectral_units(0));
         spectral_coord.setWorldAxisUnits(spectral_units);
         std::string velocity_units("km/s");
-        spectral_coord.setVelocity(velocity_units);
+        // Use the same velocity definition as the moments
+        bool is_optical_velocity = IsOpticalVelocity();
+        spectral_coord.setVelocity(velocity_units, is_optical_velocity ? casacore::MDoppler::OPTICAL : casacore::MDoppler::RADIO);
         std::vector<double> frequencies(2);
         std::vector<double> velocities(2);
 
@@ -403,7 +405,8 @@ void MomentGenerator::SetMomentImageLogger(
         }
         if ((spectral_coord.restFrequency() != 0) && spectral_coord.pixelToVelocity(velocities[0], z_min) &&
             spectral_coord.pixelToVelocity(velocities[1], z_max)) {
-            spectral_range += fmt::format(", [{:.4f}, {:.4f}]({})", velocities[0], velocities[1], velocity_units);
+            spectral_range += fmt::format(
+                ", [{:.4f}, {:.4f}]({}, {})", velocities[0], velocities[1], velocity_units, is_optical_velocity ? "optical" : "radio");
         }
     }
     spectral_range += "\n";

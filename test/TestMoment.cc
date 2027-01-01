@@ -183,6 +183,15 @@ public:
         for (size_t i = 0; i < results.size(); ++i) {
             auto data = results[i].image->get();
             EXPECT_NEAR(data(casacore::IPosition(data.ndim(), 0)), expected_values[i].second, 1e-2) << results[i].name;
+
+            // The history has the velocity range in the velocity definition of the moments
+            std::string history;
+            const auto& logger = results[i].image->logger();
+            for (auto it = logger.begin(); it != logger.end(); ++it) {
+                history += it->message();
+            }
+            std::string definition = doppler == casacore::MDoppler::OPTICAL ? "optical" : "radio";
+            EXPECT_NE(history.find("[1500.0000, 1690.0000](km/s, " + definition + ")"), std::string::npos) << history;
         }
 
         // The input image is not changed

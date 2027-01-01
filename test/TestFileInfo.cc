@@ -6,6 +6,9 @@
 
 #include <gtest/gtest.h>
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/TempImage.h>
+
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
 #include "FileList/FileInfoLoader.h"
@@ -309,6 +312,32 @@ TEST_F(FileExtInfoLoaderTest, FitsHistoryEntries) {
         }
     }
     EXPECT_EQ(num_history_entries, 15);
+}
+
+TEST_F(FileExtInfoLoaderTest, VelocityRangeUsesVelocityDefinition) {
+    for (auto doppler : {casacore::MDoppler::OPTICAL, casacore::MDoppler::RADIO}) {
+        // Channels at 1500, 1600 and 1700 km/s in the velocity definition of the image
+        casacore::Vector<casacore::Double> velocities(3);
+        casacore::indgen(velocities, 1500.0, 100.0);
+        casacore::SpectralCoordinate spectral_coord(casacore::MFrequency::LSRK, doppler, velocities, "km/s", 115.2712e9);
+        spectral_coord.setVelocity("km/s", doppler);
+        auto csys = casacore::CoordinateUtil::defaultCoords2D();
+        csys.addCoordinate(spectral_coord);
+        auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(casacore::IPosition(3, 4, 4, 3)), csys);
+        image->set(0.0);
+
+        FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(image, "cube"));
+        CARTA::FileInfoExtended extended_info;
+        std::string message;
+        ASSERT_TRUE(ext_info_loader.FillFileExtInfo(extended_info, "cube", "", message)) << message;
+
+        std::map<std::string, std::string> entries;
+        for (const auto& entry : extended_info.computed_entries()) {
+            entries[entry.name()] = entry.value();
+        }
+        EXPECT_EQ(entries["Velocity definition"], std::string(casacore::MDoppler::showType(doppler)));
+        EXPECT_EQ(entries["Velocity range"], "[1500.0000, 1700.0000] (km/s)");
+    }
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsAxisKeywordsBeyondNaxis) {

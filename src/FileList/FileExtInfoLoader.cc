@@ -1462,7 +1462,8 @@ void FileExtInfoLoader::AddCoordRanges(
 
         // Convert to desired units
         spectral_coord.setWorldAxisUnits(spectral_units);
-        spectral_coord.setVelocity(velocity_units);
+        // Keep the image's velocity definition. setVelocity uses RADIO unless it is given one.
+        spectral_coord.setVelocity(velocity_units, spectral_coord.velocityDoppler());
 
         double start_pixel = 0;
         double end_pixel = image_shape[coord_system.spectralAxisNumber()] - 1;
