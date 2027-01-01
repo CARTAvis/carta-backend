@@ -18,6 +18,8 @@
 #include "Util/FileSystem.h"
 
 const std::regex GILDAS_REGEX(" *[a-zA-Z]+[ .]+\\(T[a-zA-Z_]+[*.]*\\) *");
+// AIPS writes the beam as "B", e.g. "JY/B*M/S" for a moment 0 image. The B has to be a whole word, unlike in "Jy/Bq".
+const std::regex AIPS_BEAM_REGEX("Jy/B(?![A-Za-z0-9])");
 
 /**
  * @details This function constructs an absolute file path using a specified root directory,
@@ -409,6 +411,13 @@ void NormalizeUnit(casacore::String& unit) {
     unit.gsub("Pixel", "pixel");
     unit.gsub("DEGREE", "deg");
     unit.gsub("\"", "");
+    if (std::regex_search(unit, AIPS_BEAM_REGEX)) {
+        unit = std::regex_replace(unit, AIPS_BEAM_REGEX, "Jy/beam");
+        // Units of the moment axis. casacore knows these in upper case only after it has added the FITS units.
+        unit.gsub("KM/S", "km/s");
+        unit.gsub("M/S", "m/s");
+        unit.gsub("HZ", "Hz");
+    }
 
     // Convert unit without prefix
     try {

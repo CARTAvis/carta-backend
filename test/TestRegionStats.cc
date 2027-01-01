@@ -9,6 +9,7 @@
 
 #include <casacore/coordinates/Coordinates/CoordinateUtil.h>
 #include <casacore/images/Images/TempImage.h>
+#include <fitsio.h>
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,7 @@
 
 #include "CommonTestUtilities.h"
 #include "ExpectedStatistics.h"
+#include "FileList/FileExtInfoLoader.h"
 #include "ImageData/FileLoader.h"
 #include "ImageStats/StatsCalculator.h"
 #include "ReadHookImage.h"
@@ -745,6 +747,65 @@ TEST_F(RegionStatsTest, TestQuantileStatisticsReadLargeImageInTiles) {
                 ASSERT_EQ(stats_values[type].size(), expected_pixels.size()) << CARTA::StatsType_Name(type);
                 EXPECT_DOUBLE_EQ(stats_values[type][i], value) << CARTA::StatsType_Name(type) << " " << i;
             }
+        }
+    }
+}
+
+TEST_F(RegionStatsTest, AipsBeamUnitInHeaderAndFluxDensity) {
+    // The frontend takes the unit of the flux density from BUNIT without "/beam", so BUNIT needs the normalized unit too
+    std::vector<std::pair<std::string, std::string>> bunits = {{"Jy/beam.km/s", "Jy/beam.km/s"}, {"JY/B*KM/S", "Jy/beam.km/s"},
+        {"JY/B*M/S", "Jy/beam.m/s"}, {"JY/B", "Jy/beam"}, {"Jy/Bq", "Jy/Bq"}};
+    for (size_t i = 0; i < bunits.size(); ++i) {
+        auto& [bunit, expected_unit] = bunits[i];
+        SCOPED_TRACE(bunit);
+
+        // Image with pixels of 1 arcsec and a beam of 4 x 2 arcsec
+        auto path = TestRoot() / "data" / "generated" / fmt::format("bunit_test_{}.fits", i);
+        fitsfile* fptr(nullptr);
+        int status(0);
+        long shape[] = {4, 4};
+        std::vector<float> pixels(16, 1.0);
+        fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+        fits_create_img(fptr, FLOAT_IMG, 2, shape, &status);
+        std::vector<std::pair<std::string, std::string>> strings = {
+            {"CTYPE1", "RA---SIN"}, {"CTYPE2", "DEC--SIN"}, {"CUNIT1", "deg"}, {"CUNIT2", "deg"}, {"BUNIT", bunit}};
+        for (auto& [key, value] : strings) {
+            fits_update_key_str(fptr, key.c_str(), value.c_str(), nullptr, &status);
+        }
+        std::vector<std::pair<std::string, double>> numbers = {{"CRVAL1", 0.0}, {"CRVAL2", 0.0}, {"CRPIX1", 1.0}, {"CRPIX2", 1.0},
+            {"CDELT1", -1.0 / 3600.0}, {"CDELT2", 1.0 / 3600.0}, {"BMAJ", 4.0 / 3600.0}, {"BMIN", 2.0 / 3600.0}, {"BPA", 0.0}};
+        for (auto& [key, value] : numbers) {
+            fits_update_key_dbl(fptr, key.c_str(), value, -15, nullptr, &status);
+        }
+        fits_write_img(fptr, TFLOAT, 1, pixels.size(), pixels.data(), &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        std::shared_ptr<carta::FileLoader> loader = carta::FileLoader::GetLoader(path);
+        CARTA::FileInfoExtended extended_info;
+        std::string message;
+        ASSERT_TRUE(FileExtInfoLoader(loader).FillFileExtInfo(extended_info, path, "0", message)) << message;
+        std::vector<std::string> units;
+        for (const auto& entry : extended_info.header_entries()) {
+            if (entry.name() == "BUNIT") {
+                units.push_back(entry.value());
+            }
+        }
+        for (const auto& entry : extended_info.computed_entries()) {
+            if (entry.name() == "Pixel unit") {
+                units.push_back(entry.value());
+            }
+        }
+        EXPECT_EQ(units, std::vector<std::string>(2, expected_unit));
+
+        std::vector<double> flux;
+        ASSERT_TRUE(ComputeFluxDensityFromSum(*loader->GetImage(), {16.0}, {16.0}, flux));
+        if (bunit == "Jy/Bq") {
+            EXPECT_TRUE(flux.empty());
+        } else {
+            double beam_area = M_PI / (4.0 * std::log(2.0)) * 4.0 * 2.0;
+            ASSERT_EQ(flux.size(), 1);
+            ExpectRelativelyNear(flux[0], 16.0 / beam_area, 1e-6, bunit);
         }
     }
 }

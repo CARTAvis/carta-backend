@@ -50,3 +50,23 @@ TEST(NormalizedUnitsTest, BunitPrefixLowerM) {
         EXPECT_EQ(bunit, norm_bunit);
     }
 }
+
+TEST(NormalizedUnitsTest, AipsBeam) {
+    // AIPS writes the beam as "B"
+    std::vector<std::pair<casacore::String, casacore::String>> aips_bunits = {{"JY/B", "Jy/beam"}, {"Jy/B", "Jy/beam"},
+        {"mJY/B", "mJy/beam"}, {"JY/B*M/S", "Jy/beam.m/s"}, {"JY/B*KM/S", "Jy/beam.km/s"}, {"\"JY/B*KM/S\"", "Jy/beam.km/s"},
+        {"JY/B.M/S", "Jy/beam.m/s"}, {"JY/B M/S", "Jy/beam.m/s"}, {"JY/B*HZ", "Jy/beam.Hz"}, {"MJY/B*M/S", "MJy/beam.m/s"}};
+    for (auto& [bunit, norm_bunit] : aips_bunits) {
+        casacore::String unit(bunit);
+        NormalizeUnit(unit);
+        EXPECT_EQ(unit, norm_bunit) << bunit;
+        EXPECT_TRUE(casacore::UnitVal::check(unit)) << bunit;
+    }
+
+    // Other units which start with B
+    for (casacore::String bunit : {"Jy/Bq", "Jy/beam", "Jy/Bq.s"}) {
+        casacore::String unit(bunit);
+        NormalizeUnit(unit);
+        EXPECT_EQ(unit, bunit);
+    }
+}
