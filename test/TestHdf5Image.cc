@@ -5,9 +5,11 @@
 */
 #include <unordered_set>
 
+#include <casacore/images/Images/PagedImage.h>
 #include <gtest/gtest.h>
 
 #include "ImageData/FileLoader.h"
+#include "ImageData/StokesFilesConnector.h"
 #include "src/Frame/Frame.h"
 
 #include "CommonTestUtilities.h"
@@ -136,4 +138,50 @@ TEST_F(Hdf5ImageTest, CorrectShape4dImages) {
     EXPECT_EQ(frame->Depth(), 5);
     EXPECT_EQ(frame->NumStokes(), 2);
     EXPECT_EQ(frame->StokesAxis(), 2);
+}
+
+// A stored mask of a hypercube would be a copy in memory for the whole of each file
+TEST_F(Hdf5ImageTest, HypercubeMasksBlanksWithoutStoredMask) {
+    CARTA::ConcatStokesFiles message;
+    for (auto type : {CARTA::PolarizationType::I, CARTA::PolarizationType::Q}) {
+        auto stokes_file = message.add_stokes_files();
+        stokes_file->set_file("10x10x2_nans.hdf5");
+        stokes_file->set_polarization_type(type);
+    }
+
+    StokesFilesConnector connector(Hdf5Images().string());
+    CARTA::ConcatStokesFilesAck ack;
+    std::shared_ptr<casacore::ImageConcat<float>> hypercube;
+    std::string name;
+    ASSERT_TRUE(connector.DoConcat(message, ack, hypercube, name)) << ack.message();
+
+    EXPECT_FALSE(hypercube->hasPixelMask());
+    EXPECT_TRUE(hypercube->isMasked());
+    casacore::Array<bool> mask = hypercube->getMask();
+    EXPECT_TRUE(anyEQ(mask, false));
+    EXPECT_TRUE(allEQ(mask, isFinite(hypercube->get())));
+}
+
+TEST_F(Hdf5ImageTest, SavedCasaImageMasksBlanks) {
+    auto folder = fs::temp_directory_path() / fmt::format("carta_hdf5_mask_{}", getpid());
+    fs::create_directories(folder);
+
+    Frame frame(0, carta::FileLoader::GetLoader(Hdf5Images() / "10x10_nans.hdf5"), "0");
+    CARTA::SaveFile save_file;
+    save_file.set_output_file_directory(folder.string());
+    save_file.set_output_file_name("saved.image");
+    save_file.set_output_file_type(CARTA::FileType::CASA);
+    save_file.set_rest_freq(NAN);
+    save_file.set_keep_degenerate(true);
+    CARTA::SaveFileAck ack;
+    frame.SaveFile("/", save_file, ack, nullptr);
+    ASSERT_TRUE(ack.success()) << ack.message();
+
+    {
+        casacore::PagedImage<float> saved((folder / "saved.image").string());
+        casacore::Array<bool> mask = saved.getMask();
+        EXPECT_TRUE(anyEQ(mask, false));
+        EXPECT_TRUE(allEQ(mask, isFinite(saved.get())));
+    }
+    fs::remove_all(folder);
 }

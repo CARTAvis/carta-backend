@@ -264,6 +264,17 @@ TEST(NormalizeUnitTest, NormalizeCommonUnits) {
     unit = "DEGREE";
     NormalizeUnit(unit);
     EXPECT_EQ(unit, "deg");
+
+    unit = "DEGREES";
+    NormalizeUnit(unit);
+    EXPECT_EQ(unit, "deg");
+}
+
+TEST(NormalizeUnitTest, VeryLongUnitIsLeftAlone) {
+    const casacore::String long_unit(std::string(60000, 'A') + '"');
+    casacore::String unit(long_unit);
+    NormalizeUnit(unit);
+    EXPECT_TRUE(unit == long_unit);
 }
 
 TEST(UtilTest, CheckGildasUnit) {

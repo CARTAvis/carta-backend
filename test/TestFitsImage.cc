@@ -252,6 +252,8 @@ TEST_F(FitsImageTest, IntegerMaskReadsOnlySection) {
         image.getMaskSlice(mask, section);
         ASSERT_TRUE(mask.shape().isEqual(casacore::IPosition(3, 3, 2, 1))) << "BITPIX " << bitpix;
         EXPECT_EQ(mask.tovector(), std::vector<bool>({true, false, true, true, true, true})) << "BITPIX " << bitpix;
+        // The mask of the whole image can't be read, which hypercubes rely on being told
+        EXPECT_THROW(image.pixelMask(), casacore::AipsError) << "BITPIX " << bitpix;
     }
     fs::remove(path);
 }

@@ -241,7 +241,12 @@ bool CompressedFits::GetFirstImageHdu(string& hduname) {
         // Read headers
         size_t bufsize(FITS_BLOCK_SIZE);
         std::string buffer(bufsize, 0);
-        size_t bytes_read = gzread(zip_file, buffer.data(), bufsize);
+        int bytes_read = gzread(zip_file, buffer.data(), bufsize);
+
+        if (bytes_read <= 0) {
+            // gzeof never becomes true after damaged data
+            break;
+        }
 
         if ((buffer.substr(0, 6) == "SIMPLE") || (buffer.substr(0, 8) == "XTENSION")) {
             // New hdu
@@ -373,12 +378,8 @@ void CompressedFits::ParseFitsCard(
     }
 
     // Split keyword, remainder of line
-    std::vector<std::string> keyword_remainder;
-    SplitString(fits_card, '=', keyword_remainder);
-    if (keyword_remainder.empty()) { // only equals signs
-        return;
-    }
-    keyword = keyword_remainder[0];
+    auto equals_pos = fits_card.find('=');
+    keyword = fits_card.substr(0, equals_pos);
     keyword.trim();
     if (keyword[0] == '#') {
         comment = keyword;
@@ -386,27 +387,25 @@ void CompressedFits::ParseFitsCard(
         return;
     }
 
-    if (keyword_remainder.size() > 1) {
-        casacore::String remainder = keyword_remainder[1];
+    if (equals_pos != std::string::npos) {
+        casacore::String remainder = fits_card.substr(equals_pos + 1);
         remainder.trim();
 
-        std::vector<std::string> value_comment;
-        if (remainder.startsWith("'")) {
+        bool is_text = remainder.startsWith("'");
+        if (is_text) {
             auto end_pos = remainder.find("'", 1);
             value = remainder.substr(1, end_pos - 1);
-            value.trim();
             remainder = remainder.after(end_pos);
-            SplitString(remainder, '/', value_comment);
-        } else {
-            SplitString(remainder, '/', value_comment);
-            if (!value_comment.empty()) {
-                value = value_comment[0];
-                value.trim();
-            }
         }
 
-        if (value_comment.size() > 1) {
-            comment = value_comment[1];
+        auto slash_pos = remainder.find('/');
+        if (!is_text) {
+            value = remainder.substr(0, slash_pos);
+        }
+        value.trim();
+
+        if (slash_pos != std::string::npos) {
+            comment = remainder.substr(slash_pos + 1);
             comment.trim();
         }
     }
@@ -565,17 +564,21 @@ void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_i
 
     int nchan(beam_table_info.nchan), npol(beam_table_info.npol), nrow(beam_table_info.nrow);
 
-    _beam_set.resize(nchan, npol);
-    _beam_set.set(casacore::GaussianBeam::NULL_BEAM);
+    casacore::ImageBeamSet beam_set(nchan, npol, casacore::GaussianBeam::NULL_BEAM);
 
     size_t bufsize(FITS_BLOCK_SIZE);
     unsigned char buffer[bufsize];
     int err(0), nrow_read(0);
 
     while (nrow_read < beam_table_info.nrow) {
-        size_t bytes_read = gzread(zip_file, buffer, bufsize);
+        int bytes_read = gzread(zip_file, buffer, bufsize);
 
         auto nrow_in_block = bytes_read / beam_table_info.nbytes_per_row;
+        if (nrow_in_block <= 0) {
+            spdlog::warn("Beam table is incomplete, ignoring its beams.");
+            return;
+        }
+
         auto nrow_to_read = nrow - nrow_read;
         if (nrow_in_block > nrow_to_read) {
             nrow_in_block = nrow_to_read;
@@ -622,9 +625,11 @@ void CompressedFits::ReadBeamsTable(gzFile zip_file, BeamTableInfo& beam_table_i
             }
 
             casacore::GaussianBeam beam(bmajq, bminq, bpaq);
-            _beam_set.setBeam(chan, pol, beam);
+            beam_set.setBeam(chan, pol, beam);
         }
     }
+
+    _beam_set = beam_set;
 }
 
 unsigned long long CompressedFits::GetDecompressSize() {

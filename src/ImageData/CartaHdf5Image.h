@@ -28,7 +28,6 @@ public:
         casacore::MaskSpecifier = casacore::MaskSpecifier());
     // Copy constructor
     CartaHdf5Image(const CartaHdf5Image& other);
-    ~CartaHdf5Image() override;
 
     // Function to open a CARTA HDF5 image
     static casacore::LatticeBase* OpenCartaHdf5Image(const casacore::String& name, const casacore::MaskSpecifier& spec);
@@ -58,9 +57,6 @@ public:
 
     // implement functions in other casacore Image classes
     casacore::Bool isMasked() const override;
-    casacore::Bool hasPixelMask() const override;
-    const casacore::Lattice<bool>& pixelMask() const override;
-    casacore::Lattice<bool>& pixelMask() override;
     casacore::Bool doGetMaskSlice(casacore::Array<bool>& buffer, const casacore::Slicer& section) override;
 
     casacore::Vector<casacore::String> FitsHeaderStrings();
@@ -78,7 +74,6 @@ private:
 
     casacore::MaskSpecifier _mask_spec;
     casacore::HDF5Lattice<float> _lattice;
-    casacore::Lattice<bool>* _pixel_mask;
     casacore::IPosition _shape;
     casacore::Vector<casacore::String> _fits_header_strings;
 };
