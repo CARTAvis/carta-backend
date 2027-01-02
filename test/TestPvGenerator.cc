@@ -872,7 +872,7 @@ TEST_F(PvGeneratorTest, PvPreviewOfCutOnMatchedImage) {
 }
 
 TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
-    // CASA image with the channel number in every pixel. The mask hides x = 4 and 5, and all of channel 1.
+    // CASA image with the channel number in every pixel. The mask hides x = 3 to 6, and all of channel 1.
     auto path = TestRoot() / "data" / "generated" / "masked_preview.image";
     {
         std::shared_ptr<casacore::ImageInterface<float>> source;
@@ -885,7 +885,7 @@ TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
             image.putSlice(casacore::Array<float>(casacore::IPosition(3, 10, 10, 1), float(z)), start);
             mask(start, casacore::IPosition(3, 9, 9, z)) = (z != 1);
         }
-        mask(casacore::IPosition(3, 4, 0, 0), casacore::IPosition(3, 5, 9, 9)) = false;
+        mask(casacore::IPosition(3, 3, 0, 0), casacore::IPosition(3, 6, 9, 9)) = false;
         image.pixelMask().put(mask);
     }
     std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
