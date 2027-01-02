@@ -5,6 +5,9 @@
 */
 
 #include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <fstream>
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileListHandler.h"
@@ -164,6 +167,31 @@ TEST_F(FileListTest, AccessSymlinkedFolder) {
     fs::remove_all(top_level_folder);
 }
 
+TEST_F(FileListTest, NoPreviewOfHugeRegionFile) {
+    auto folder = fs::weakly_canonical(fs::temp_directory_path()) / "carta_huge_region_file_test";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+    std::ofstream(folder / "huge.crtf") << "#CRTF\n#";
+    CARTA::RegionFileInfoRequest request;
+    request.set_directory(".");
+    request.set_file("huge.crtf");
+    FileListHandler file_list_handler(folder.string(), "");
+    FileListHandler::ResultMsg result_msg;
+
+    CARTA::RegionFileInfoResponse response;
+    file_list_handler.OnRegionFileInfoRequest(request, response, result_msg);
+    EXPECT_TRUE(response.success());
+
+    // Sparse, so it takes no space on disk
+    fs::resize_file(folder / "huge.crtf", 110'000'000);
+    CARTA::RegionFileInfoResponse huge_response;
+    file_list_handler.OnRegionFileInfoRequest(request, huge_response, result_msg);
+    EXPECT_FALSE(huge_response.success());
+    EXPECT_FALSE(huge_response.message().empty());
+
+    fs::remove_all(folder);
+}
+
 TEST_F(FileListTest, TestFilterModes) {
     // Test dir has 14 items:
     // - 4 images (2 dir and 2 file)
@@ -196,4 +224,31 @@ TEST_F(FileListTest, TestFilterModes) {
     auto request4 = FileListTest::FileListRequest("data/images/mix/M17_SWex_unit.image", CARTA::FileListFilterMode::AllFiles);
     response = RequestFileList(TestRoot(), "", request4);
     TestFileListResponse(response, 1, 0);
+}
+
+TEST_F(FileListTest, ImageWithUnreadableSubfolder) {
+    // Adding up the size of the image fails, which must give an error response and not an exception
+    auto top_level_folder = fs::weakly_canonical(fs::temp_directory_path()) / "carta_unreadable_test";
+    fs::remove_all(top_level_folder);
+    fs::create_directories(top_level_folder);
+    fs::copy(MixedImages() / "M17_SWex_unit.image", top_level_folder / "test.image", fs::copy_options::recursive);
+    auto private_folder = top_level_folder / "test.image" / "private";
+    fs::create_directory(private_folder);
+    fs::permissions(private_folder, fs::perms::none);
+    bool can_read = access(private_folder.c_str(), R_OK) == 0;
+
+    CARTA::FileListResponse response;
+    if (!can_read) {
+        EXPECT_NO_THROW(
+            response = RequestFileList(top_level_folder, "", FileListRequest("test.image", CARTA::FileListFilterMode::AllFiles)));
+    }
+
+    fs::permissions(private_folder, fs::perms::owner_all);
+    fs::remove_all(top_level_folder);
+
+    if (can_read) {
+        GTEST_SKIP() << "This user, such as root, can read every folder.";
+    }
+    EXPECT_FALSE(response.success());
+    EXPECT_FALSE(response.message().empty());
 }

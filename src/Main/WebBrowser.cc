@@ -27,12 +27,14 @@ WebBrowser::WebBrowser(const std::string& url, const std::string& browser_cmd) {
     }
     if (_cmd.size() > 0) {
 #if defined(__APPLE__)
-        spdlog::debug("WebBrowser: custom command is {}, attempting to open the browser now.", _cmd);
+        spdlog::debug("WebBrowser: custom command is {}, attempting to open the browser now.", browser_cmd);
         OpenBrowser();
 #else
         if (_path_exists) {
-            spdlog::debug("WebBrowser: custom command is {}, attempting to open the browser now.", _cmd);
+            spdlog::debug("WebBrowser: custom command is {}, attempting to open the browser now.", browser_cmd);
             OpenBrowser();
+        } else {
+            spdlog::warn("Can't find the browser of the command {} in PATH, please check.", browser_cmd);
         }
 #endif
     } else {
@@ -63,11 +65,7 @@ void WebBrowser::ParseCmd() {
         path = SearchPath(_args[0]);
     }
 
-    if (path.empty()) {
-        spdlog::warn("Can't find {} in PATH, please check.", _args[0]);
-    } else {
-        _path_exists = true;
-    }
+    _path_exists = !path.empty();
     _args[0] = path.string();
 #endif
 }
@@ -78,8 +76,8 @@ void WebBrowser::OpenSystemBrowser() {
 #else
     std::string cmd = "xdg-open";
 #endif
-    cmd = fmt::format("{} \"{}\"", cmd, _url).c_str();
     spdlog::debug("WebBrowser: Trying to launch CARTA with the default browser using: {}", cmd);
+    cmd = fmt::format("{} \"{}\"", cmd, _url).c_str();
     const int ans = std::system(cmd.c_str());
     if (ans) {
         _status = false;
@@ -88,7 +86,6 @@ void WebBrowser::OpenSystemBrowser() {
 }
 
 void WebBrowser::OpenBrowser() {
-    spdlog::debug("WebBrowser: Trying to launch CARTA with user provided browser command: {}", _cmd);
 #if defined(__APPLE__)
     std::string cmd = "open -a " + _cmd;
     const int ans = std::system(cmd.c_str());

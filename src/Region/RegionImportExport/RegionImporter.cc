@@ -6,6 +6,10 @@
 
 #include "RegionImporter.h"
 
+#include <spdlog/fmt/fmt.h>
+
+#include "Util/File.h"
+
 using namespace carta;
 
 RegionImporter::RegionImporter(std::shared_ptr<casacore::CoordinateSystem> image_coord_sys, int file_id)
@@ -26,6 +30,13 @@ std::vector<std::string> RegionImporter::ReadRegionFile(const std::string& file,
     // Return file lines as string vector
     std::vector<std::string> file_lines;
     if (file_is_filename) {
+        std::error_code error_code;
+        auto file_size = fs::file_size(file, error_code);
+        if (!error_code && file_size > MAX_REGION_FILE_SIZE_MB * 1024 * 1024) {
+            throw casacore::AipsError(
+                fmt::format("Region file is larger than the limit of {} MB for region files.", MAX_REGION_FILE_SIZE_MB));
+        }
+
         std::ifstream region_file;
         region_file.open(file);
         while (!region_file.eof()) {

@@ -116,6 +116,17 @@ void InitLogger() {
     spdlog::flush_every(std::chrono::seconds(3));
 }
 
+void LogInfo(const std::string& console_message, const std::string& file_message) {
+    auto default_logger = spdlog::default_logger();
+    if (default_logger->should_log(spdlog::level::info)) {
+        // InitLogger adds the console sink first
+        const auto& sinks = default_logger->sinks();
+        for (const auto& sink : sinks) {
+            spdlog::logger(default_logger->name(), sink).info("{}", sink == sinks.front() ? console_message : file_message);
+        }
+    }
+}
+
 void LogReceivedEventType(const CARTA::EventType& event_type) {
     if (log_protocol_messages) {
         auto event_name = CARTA::EventType_Name(event_type);

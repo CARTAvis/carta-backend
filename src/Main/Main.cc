@@ -222,7 +222,14 @@ int main(int argc, char* argv[]) {
                             spdlog::warn(wb.Error());
                         }
                     }
-                    spdlog::info("CARTA is accessible at {}", frontend_url);
+
+                    // Other users may be able to read the log file
+                    string logged_url = frontend_url;
+                    if (!auth_token.empty()) {
+                        string token_query = "token=" + auth_token;
+                        logged_url.replace(logged_url.find(token_query, base_url.size()), token_query.size(), "token=<hidden>");
+                    }
+                    carta::logger::LogInfo("CARTA is accessible at " + frontend_url, "CARTA is accessible at " + logged_url);
                 }
 
                 if (!settings.no_database) {

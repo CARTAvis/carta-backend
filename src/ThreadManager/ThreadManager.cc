@@ -6,6 +6,8 @@
 
 #include "ThreadManager.h"
 
+#include <spdlog/spdlog.h>
+
 namespace carta {
 int ThreadManager::_omp_thread_count = 0;
 std::list<Task*> ThreadManager::_task_queue;
@@ -51,7 +53,12 @@ void ThreadManager::StartEventHandlingThreads(int num_threads) {
                 tsk = _task_queue.front();
                 _task_queue.pop_front();
                 lock.unlock();
-                tsk->execute();
+                try {
+                    tsk->execute();
+                } catch (const std::exception& err) {
+                    spdlog::error("Error in worker thread: {}", err.what());
+                    tsk->OnError(err.what());
+                }
                 delete tsk;
             }
 

@@ -20,6 +20,9 @@
 #define FILE_LIST_FIRST_PROGRESS_AFTER_SECS 5
 #define FILE_LIST_PROGRESS_INTERVAL_SECS 2
 
+// Larger region files are not previewed or imported
+#define MAX_REGION_FILE_SIZE_MB 100
+
 // file ids
 #define ALL_FILES -1
 #define TEMP_FILE_ID -100

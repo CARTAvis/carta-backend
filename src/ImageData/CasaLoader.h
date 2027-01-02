@@ -11,8 +11,10 @@
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/images/Images/PagedImage.h>
 #include <casacore/images/Images/TempImage.h>
+#include <casacore/tables/Tables/TableLock.h>
 
 #include "FileLoader.h"
+#include "Util/FileSystem.h"
 
 namespace carta {
 
@@ -22,6 +24,7 @@ public:
 
 private:
     void AllocateImage(const std::string& hdu) override;
+    void CheckLocks();
     casacore::TempImage<float>* ConvertImageToFloat(casacore::LatticeBase* lattice);
 };
 
@@ -29,16 +32,7 @@ CasaLoader::CasaLoader(const std::string& filename) : FileLoader(filename) {}
 
 void CasaLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
-        // Check if image is locked; PagedImage AutoNoReadLocking option tries to acquire a lock and blocks until it is free
-        bool create(false), add_request(false), must_exist(false);
-        auto lock_file =
-            std::unique_ptr<casacore::LockFile>(new casacore::LockFile(_filename + "/table.lock", 5, create, add_request, must_exist));
-
-        if (!lock_file->canLock(casacore::FileLocker::Read)) {
-            throw(casacore::AipsError("Cannot open image, locked by another process."));
-        }
-
-        lock_file.reset(nullptr);
+        CheckLocks();
 
         bool converted(false);
 
@@ -66,6 +60,30 @@ void CasaLoader::AllocateImage(const std::string& /*hdu*/) {
 
         if (!converted) {
             _data_type = _image->dataType();
+        }
+    }
+}
+
+void CasaLoader::CheckLocks() {
+    if (casacore::TableLock::lockingDisabled()) {
+        return;
+    }
+
+    // PagedImage waits without a limit for a lock on the image or on the tables inside it, such as the history and the mask
+    std::vector<fs::path> lock_files{fs::path(_filename) / "table.lock"};
+    std::error_code error;
+    for (fs::directory_iterator it(_filename, error), end; it != end; it.increment(error)) {
+        auto lock_file = it->path() / "table.lock";
+        std::error_code exists_error;
+        if (fs::exists(lock_file, exists_error)) {
+            lock_files.push_back(lock_file);
+        }
+    }
+
+    bool create(false), add_request(false), must_exist(false);
+    for (const auto& lock_file : lock_files) {
+        if (!casacore::LockFile(lock_file.string(), 5, create, add_request, must_exist).canLock(casacore::FileLocker::Read)) {
+            throw(casacore::AipsError("Cannot open image, locked by another process."));
         }
     }
 }

@@ -32,12 +32,17 @@ void SetCursorTask::execute() {
 }
 
 void AnimationTask::execute() {
-    if (_session->ExecuteAnimationFrame(_animation)) {
-        if (_session->CalculateAnimationFlowWindow(_animation) > _animation->CurrentFlowWindowSize()) {
-            _session->SetWaitingTask(_animation, true);
-        } else {
-            ThreadManager::QueueTask(new AnimationTask(_session, _animation));
+    try {
+        if (_session->ExecuteAnimationFrame(_animation)) {
+            if (_session->CalculateAnimationFlowWindow(_animation) > _animation->CurrentFlowWindowSize()) {
+                _session->SetWaitingTask(_animation, true);
+            } else {
+                ThreadManager::QueueTask(new AnimationTask(_session, _animation));
+            }
         }
+    } catch (...) {
+        _session->SetAnimationActive(false); // or the next animation never starts
+        throw;
     }
 
     _session->SetAnimationActive(false);
@@ -48,10 +53,15 @@ void StartAnimationTask::execute() {
         ThreadManager::QueueTask(new StartAnimationTask(_session, _msg, _msg_id));
     } else {
         _session->SetAnimationActive(true);
-        if (auto animation = _session->BuildAnimationObject(_msg, _msg_id)) {
-            ThreadManager::QueueTask(new AnimationTask(_session, animation));
-        } else {
+        try {
+            if (auto animation = _session->BuildAnimationObject(_msg, _msg_id)) {
+                ThreadManager::QueueTask(new AnimationTask(_session, animation));
+            } else {
+                _session->SetAnimationActive(false);
+            }
+        } catch (...) {
             _session->SetAnimationActive(false);
+            throw;
         }
     }
 }

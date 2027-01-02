@@ -9,12 +9,14 @@
 
 #include <casacore/casa/Json/JsonKVMap.h>
 #include <casacore/casa/Json/JsonParser.h>
+#include <casacore/images/Images/FITSImage.h>
 #include <casacore/images/Images/ImageExpr.h>
 #include <casacore/images/Images/ImageExprParse.h>
 #include <casacore/images/Images/ImageOpener.h>
 #include <casacore/lattices/LEL/LatticeExprNode.h>
 
 #include "CartaHdf5Image.h"
+#include "CartaMiriadImage.h"
 #include "FileLoader.h"
 #include "Main/ProgramSettings.h"
 #include "Util/Casacore.h"
@@ -36,12 +38,17 @@ ExprLoader::ExprLoader(const std::string& filename, const std::string& directory
 
 void ExprLoader::AllocateImage(const std::string& /*hdu*/) {
     if (!_image) {
+        // Open HDF5 and MIRIAD images with the CARTA classes. For a type that isn't registered, casacore registers its own MIRIAD
+        // class, which ignores the mask, so register FITS and names that aren't images (such as regions) too.
+        CartaHdf5Image::RegisterOpenFunction();
+        CartaMiriadImage::RegisterOpenFunction();
+        casacore::FITSImage::registerOpenFunction();
+        casacore::ImageOpener::registerOpenImageFunction(casacore::ImageOpener::UNKNOWN,
+            [](const casacore::String&, const casacore::MaskSpecifier&) -> casacore::LatticeBase* { return nullptr; });
+
         if (!_directory.empty()) {
             // create image from LEL expression stored in _filename
             casacore::String expr(_filename);
-
-            // Open HDF5 with CartaHdf5Image
-            CartaHdf5Image::RegisterOpenFunction();
 
             auto expr_node = ParseImageExpression(expr, _directory, ProgramSettings::GetInstance().top_level_folder);
             _image.reset(new casacore::ImageExpr<float>(casacore::LatticeExpr<float>(expr_node), expr));

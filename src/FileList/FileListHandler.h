@@ -58,8 +58,6 @@ private:
     // lock on file list handler
     std::mutex _file_list_mutex;
     std::mutex _region_list_mutex;
-    std::string _filelist_folder;
-    std::string _regionlist_folder;
     std::string _top_level_folder, _starting_folder;
 
     volatile bool _stop_getting_file_list;

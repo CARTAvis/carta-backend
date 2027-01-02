@@ -21,33 +21,20 @@
 #include "Util/File.h"
 #include "Util/Message.h"
 
-#define INVALID_PATH_VALUE {'\0'}
-
 using namespace carta;
 
 // Default constructor
 FileListHandler::FileListHandler(const std::string& top_level_folder, const std::string& starting_folder)
-    : _top_level_folder(top_level_folder),
-      _starting_folder(starting_folder),
-      _filelist_folder(INVALID_PATH_VALUE),
-      _regionlist_folder(INVALID_PATH_VALUE) {}
+    : _top_level_folder(top_level_folder), _starting_folder(starting_folder) {}
 
 void FileListHandler::OnFileListRequest(const CARTA::FileListRequest& request, CARTA::FileListResponse& response, ResultMsg& result_msg) {
     // use scoped lock so that it only processes the file list a time for one user
     // TODO: Do we still need a lock here if there are no API keys?
     std::scoped_lock lock(_file_list_mutex);
     std::string folder = request.directory();
-    // do not process same directory simultaneously (e.g. double-click folder in browser)
-    if (folder == _filelist_folder) {
-        return;
-    }
-
-    _filelist_folder = folder;
 
     // get file list response and result message if any
     GetFileList(response, folder, result_msg, request.filter_mode());
-
-    _filelist_folder = INVALID_PATH_VALUE; // ready for next file list request
 }
 
 void FileListHandler::GetRelativePath(std::string& folder) {
@@ -121,41 +108,41 @@ void FileListHandler::GetFileList(CARTA::FileListResponse& file_list_response, c
 
     bool list_all_files(filter_mode == CARTA::AllFiles);
 
-    if (list_all_files) {
-        // Check if input directory is an image
-        std::string message;
-        casacore::String full_path(folder_path.path().absoluteName());
-        auto carta_file_type = FolderImageType(full_path, message);
-
-        if (carta_file_type != CARTA::FileType::UNKNOWN) {
-            // Add image with file info
-            // Directory is path above image
-            casacore::Path image_path(full_path);
-            std::string directory(image_path.dirName());
-            file_list_response.set_directory(directory);
-            // Parent is path above directory
-            casacore::Path dir_path(directory);
-            std::string parent(dir_path.dirName());
-            file_list_response.set_parent(parent);
-            // Image name is base name of image path
-            std::string name_only = image_path.baseName();
-            auto file_info = Message::AddFile(file_list_response, name_only);
-            // Add file info
-            FileInfoLoader info_loader = FileInfoLoader(full_path, carta_file_type);
-            info_loader.FillFileInfo(*file_info);
-            file_list_response.set_success(true);
-            return;
-        } else if (!message.empty()) {
-            // Unsupported image type
-            file_list_response.set_success(false);
-            file_list_response.set_message(message);
-            result_msg = {message, {"file_list"}, CARTA::ErrorSeverity::DEBUG};
-            return;
-        }
-    }
-
-    // Directory is a directory, not image
     try {
+        if (list_all_files) {
+            // Check if input directory is an image
+            std::string message;
+            casacore::String full_path(folder_path.path().absoluteName());
+            auto carta_file_type = FolderImageType(full_path, message);
+
+            if (carta_file_type != CARTA::FileType::UNKNOWN) {
+                // Add image with file info
+                // Directory is path above image
+                casacore::Path image_path(full_path);
+                std::string directory(image_path.dirName());
+                file_list_response.set_directory(directory);
+                // Parent is path above directory
+                casacore::Path dir_path(directory);
+                std::string parent(dir_path.dirName());
+                file_list_response.set_parent(parent);
+                // Image name is base name of image path
+                std::string name_only = image_path.baseName();
+                auto file_info = Message::AddFile(file_list_response, name_only);
+                // Add file info
+                FileInfoLoader info_loader = FileInfoLoader(full_path, carta_file_type);
+                info_loader.FillFileInfo(*file_info);
+                file_list_response.set_success(true);
+                return;
+            } else if (!message.empty()) {
+                // Unsupported image type
+                file_list_response.set_success(false);
+                file_list_response.set_message(message);
+                result_msg = {message, {"file_list"}, CARTA::ErrorSeverity::DEBUG};
+                return;
+            }
+        }
+
+        // Directory is a directory, not image
         // Iterate through directory to generate file list
         casacore::Directory start_dir(folder_path);
         casacore::DirectoryIterator dir_iter(start_dir);
@@ -284,12 +271,6 @@ void FileListHandler::OnRegionListRequest(
     // use scoped lock so that it only processes the file list a time for one user
     std::scoped_lock lock(_region_list_mutex);
     std::string folder = region_request.directory();
-    // do not process same directory simultaneously (e.g. double-click folder in browser)
-    if (folder == _regionlist_folder) {
-        return;
-    }
-
-    _regionlist_folder = folder;
 
     // get file list response and result message if any
     CARTA::FileListResponse file_response;
@@ -297,8 +278,6 @@ void FileListHandler::OnRegionListRequest(
 
     // copy to region list message
     region_response = Message::RegionListResponse(file_response);
-
-    _regionlist_folder = INVALID_PATH_VALUE; // ready for next file list request
 }
 
 bool FileListHandler::FillRegionFileInfo(
@@ -356,6 +335,8 @@ void FileListHandler::OnRegionFileInfoRequest(
 
             if (file_info.type() == CARTA::FileType::UNKNOWN) {
                 message = "File " + file + " is not a region file.";
+            } else if (file_info.size() > MAX_REGION_FILE_SIZE_MB * 1024 * 1024) {
+                message = fmt::format("File {} is larger than the limit of {} MB for region files.", file, MAX_REGION_FILE_SIZE_MB);
             } else {
                 std::vector<std::string> file_contents;
                 GetRegionFileContents(full_name, file_contents);

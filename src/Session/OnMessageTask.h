@@ -42,6 +42,9 @@ public:
         }
         _session = nullptr;
     }
+    void OnError(const std::string& message) override {
+        _session->SendLogEvent(message, {"event"}, CARTA::ErrorSeverity::ERROR);
+    }
     static void SetSessionManager(shared_ptr<SessionManager>& session_manager) {
         _session_manager = session_manager;
     }

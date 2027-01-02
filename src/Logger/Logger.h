@@ -111,6 +111,7 @@ private:
 namespace carta {
 namespace logger {
 void InitLogger();
+void LogInfo(const std::string& console_message, const std::string& file_message);
 void LogReceivedEventType(const CARTA::EventType& event_type);
 void LogSentEventType(const CARTA::EventType& event_type);
 void FlushLogFile();

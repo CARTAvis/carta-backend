@@ -4,7 +4,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <fcntl.h>
 #include <gtest/gtest.h>
+#include <hdf5.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileExtInfoLoader.h"
@@ -249,6 +254,27 @@ public:
         }
     }
 
+    void TestNumberOutOfRange() {
+        auto folder = TestRoot() / "data" / "generated";
+        std::string filename = "out_of_range_test.hdf5";
+        fs::copy_file(Hdf5Images() / "10x10.hdf5", folder / filename, fs::copy_options::overwrite_existing);
+        fs::permissions(folder / filename, fs::perms::owner_write, fs::perm_options::add);
+
+        // The number in the name of a mipmap says how much smaller it is
+        hid_t file = H5Fopen((folder / filename).c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+        hid_t create_groups = H5Pcreate(H5P_LINK_CREATE);
+        H5Pset_create_intermediate_group(create_groups, 1);
+        EXPECT_GE(H5Lcreate_hard(file, "0/DATA", file, "0/MipMaps/DATA/DATA_XY_99999999999", create_groups, H5P_DEFAULT), 0);
+        H5Pclose(create_groups);
+        H5Fclose(file);
+
+        std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
+        CARTA::FileInfo file_info;
+        string message;
+        EXPECT_FALSE(FillExtendedFileInfo(extended_info_map, file_info, folder, filename, "", false, message));
+        EXPECT_FALSE(message.empty());
+    }
+
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
     FRIEND_TEST(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax);
 };
@@ -324,6 +350,11 @@ TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
         {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
             Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"), Card("CTYPE1A", "'GLAT-SIN'"), Card("CTYPE2A", "'GLON-SIN'")},
         "[2, 2] (RA, DEC)");
+}
+
+TEST_F(SessionFileInfoTest, NumberOutOfRangeIsAnError) {
+    TestSession t_session;
+    t_session.TestNumberOutOfRange();
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
@@ -424,6 +455,44 @@ TEST_F(FileExtInfoLoaderTest, FitsSaveNameIsNotCfitsioSyntax) {
     EXPECT_TRUE(save("x.fits"));
     EXPECT_TRUE(fs::exists(tmp / "x.fits"));
     fs::remove_all(tmp);
+}
+
+TEST_F(FileExtInfoLoaderTest, CasaImageWithLockedSubtable) {
+    auto image = TestRoot() / "data" / "generated" / "locked_subtable.im";
+    fs::copy(CasaImages() / "noise_10px_10px.im", image, fs::copy_options::recursive);
+
+    for (std::string table : {"logtable", "mask0"}) {
+        std::string lock_file = image / table / "table.lock";
+        int fds[2];
+        ASSERT_EQ(pipe(fds), 0);
+
+        // Only a lock of another process counts. It ends after 5 seconds, so that the test fails instead of hanging.
+        pid_t pid = fork();
+        ASSERT_NE(pid, -1);
+        if (pid == 0) {
+            int fd = open(lock_file.c_str(), O_RDWR);
+            struct flock lock = {};
+            lock.l_type = F_WRLCK;
+            lock.l_whence = SEEK_SET;
+            char locked = fcntl(fd, F_SETLK, &lock) == 0;
+            (void)!write(fds[1], &locked, 1);
+            sleep(5);
+            _exit(0);
+        }
+        char locked(0);
+        EXPECT_EQ(read(fds[0], &locked, 1), 1);
+        EXPECT_TRUE(locked);
+
+        auto loader = carta::FileLoader::GetLoader(image.string());
+        EXPECT_THROW(loader->OpenFile(""), casacore::AipsError) << table;
+
+        kill(pid, SIGKILL);
+        waitpid(pid, nullptr, 0);
+        close(fds[0]);
+        close(fds[1]);
+    }
+
+    EXPECT_NO_THROW(carta::FileLoader::GetLoader(image.string())->OpenFile(""));
 }
 
 TEST_F(SessionFileInfoTest, FitsFile) {
