@@ -32,12 +32,13 @@ uint32_t HttpServer::_scripting_request_id = 0;
 
 HttpServer::HttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, fs::path user_directory,
     std::string auth_token, bool read_only_mode, bool enable_frontend, bool enable_database, bool enable_scripting,
-    bool enable_runtime_config, std::string url_prefix)
+    bool enable_runtime_config, std::string url_prefix, fs::path system_directory)
     : _session_manager(session_manager),
       _http_root_folder(root_folder),
       _auth_token(auth_token),
       _read_only_mode(read_only_mode),
       _config_folder(user_directory / "config"),
+      _system_directory(system_directory),
       _enable_frontend(enable_frontend),
       _enable_database(enable_database),
       _enable_scripting(enable_scripting),
@@ -511,7 +512,14 @@ void HttpServer::HandleGetObjects(const std::string& object_type, Res* res, Req*
         return;
     }
 
-    json existing_objects = GetExistingObjects(object_type);
+    json existing_objects;
+    try {
+        existing_objects = GetExistingObjects(object_type);
+    } catch (const fs::filesystem_error& e) {
+        spdlog::warn(e.what());
+        res->writeStatus(HTTP_500)->end();
+        return;
+    }
     res->writeStatus(HTTP_200);
     AddNoCacheHeaders(res);
     res->writeHeader("Content-Type", "application/json");
@@ -623,15 +631,16 @@ nlohmann::json HttpServer::GetExistingObjectList(const std::string& object_type)
 
 nlohmann::json HttpServer::GetObjectFromPath(const fs::path& path, const std::string& object_type) {
     json obj = {};
-    std::ifstream file(path);
-    std::string json_string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
     try {
+        // On Linux, a read error in the stream buffer throws
+        std::ifstream file(path);
+        std::string json_string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         obj = json::parse(json_string);
-    } catch (json::exception e) {
+    } catch (const std::exception& e) {
         std::string type_str(object_type);
         type_str[0] = std::toupper(type_str[0]);
-        spdlog::warn("{} file {} is malformed: {}", type_str, path.string(), e.what());
+        spdlog::warn("{} file {} is unreadable or malformed: {}", type_str, path.string(), e.what());
         return obj;
     }
 
@@ -665,25 +674,70 @@ nlohmann::json HttpServer::GetExistingObject(const std::string& object_type, con
     return obj;
 }
 
-nlohmann::json HttpServer::GetExistingObjects(const std::string& object_type) {
-    auto object_folder = _config_folder / (object_type + "s");
+nlohmann::json HttpServer::GetObjectsFromFolder(
+    const fs::path& object_folder, const std::string& object_type, std::error_code& folder_error) {
     json objects = json::object();
-    std::error_code error_code;
+    std::error_code file_error;
 
-    if (fs::exists(object_folder, error_code)) {
-        for (auto& p : fs::directory_iterator(object_folder)) {
-            std::string filename = p.path().filename().string();
-            std::regex object_regex(R"((.+)\.json)");
-            std::smatch sm;
-            if (fs::is_regular_file(p, error_code) && regex_match(filename, sm, object_regex)) {
-                auto obj = GetObjectFromPath(p.path(), object_type);
-                if (!obj.empty()) {
-                    std::string object_name = sm[1];
+    for (fs::directory_iterator it(object_folder, folder_error), end; !folder_error && it != end; it.increment(folder_error)) {
+        std::string filename = it->path().filename().string();
+        std::regex object_regex(R"((.+)\.json)");
+        std::smatch sm;
+        if (fs::is_regular_file(*it, file_error) && regex_match(filename, sm, object_regex)) {
+            auto obj = GetObjectFromPath(it->path(), object_type);
+            if (!obj.is_object()) {
+                spdlog::warn("Skipping {} file {}: it does not hold a JSON object.", object_type, it->path().string());
+            } else if (!obj.empty()) {
+                std::string object_name = sm[1];
+                try {
+                    // A file name can hold any bytes, but a name that is not valid UTF-8 cannot be sent as JSON
+                    json(object_name).dump();
                     objects[object_name] = obj;
+                } catch (const json::exception& e) {
+                    spdlog::warn("Skipping {} file with an invalid name in {}: {}", object_type, object_folder.string(), e.what());
                 }
             }
         }
     }
+
+    if (folder_error == std::errc::no_such_file_or_directory) {
+        folder_error.clear();
+    } else if (folder_error) {
+        spdlog::warn("Could not read folder {}: {}", object_folder.string(), folder_error.message());
+    }
+    return objects;
+}
+
+nlohmann::json HttpServer::GetExistingObjects(const std::string& object_type) {
+    json objects = json::object();
+    std::error_code folder_error;
+
+    // Site-wide snippets are added first so that user snippets with the same name take precedence
+    if (object_type == "snippet" && !_system_directory.empty()) {
+        auto global_objects = GetObjectsFromFolder(_system_directory / (object_type + "s"), object_type, folder_error);
+        // The frontend saves the last code that a user ran under this name
+        global_objects.erase("_previous");
+        for (auto& [name, obj] : global_objects.items()) {
+            obj["siteScoped"] = true;
+            objects[name] = obj;
+        }
+    }
+
+    auto user_folder = _config_folder / (object_type + "s");
+    auto user_objects = GetObjectsFromFolder(user_folder, object_type, folder_error);
+    if (folder_error) {
+        // An incomplete list would look as if the user had deleted the other objects
+        throw fs::filesystem_error("Could not list the user's " + object_type + "s", user_folder, folder_error);
+    }
+    for (auto& [name, obj] : user_objects.items()) {
+        // The frontend drops invalid snippets, so one must not replace a site-wide snippet
+        if (objects.contains(name) && !ValidateObject(object_type, obj)) {
+            continue;
+        }
+        obj.erase("siteScoped");
+        objects[name] = obj;
+    }
+
     return objects;
 }
 
@@ -760,6 +814,11 @@ std::string_view HttpServer::ClearObjectFromString(const std::string& object_typ
         if (post_data[field_name].is_string()) {
             std::string object_name = post_data[field_name];
             if (!object_name.empty()) {
+                // The path can still lead to a file of the user's, such as a malformed one that the site-wide snippet replaces
+                if (object_type == "snippet" && GetExistingObjects(object_type)[object_name].contains("siteScoped")) {
+                    spdlog::warn("Site-wide snippet {} cannot be deleted.", object_name);
+                    return HTTP_400;
+                }
                 auto object_path = GetObjectPath(object_type, object_name);
                 if (!object_path.empty() && fs::exists(object_path) && fs::is_regular_file(object_path)) {
                     fs::remove(object_path);

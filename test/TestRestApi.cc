@@ -24,9 +24,9 @@ using namespace std::string_literals;
 class TestHttpServer : public carta::HttpServer {
 public:
     TestHttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, std::string auth_token, bool read_only_mode,
-        bool enable_database = true, std::string url_prefix = "")
-        : carta::HttpServer(
-              session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database, false, true, url_prefix) {}
+        bool enable_database = true, std::string url_prefix = "", fs::path system_directory = UserDirectory() / "system_config")
+        : carta::HttpServer(session_manager, root_folder, UserDirectory(), auth_token, read_only_mode, true, enable_database, false, true,
+              url_prefix, system_directory) {}
     FRIEND_TEST(RestApiTest, RuntimeConfigWithDatabase);
     FRIEND_TEST(RestApiTest, RuntimeConfigReadOnly);
     FRIEND_TEST(RestApiTest, RuntimeConfigWithoutDatabase);
@@ -65,6 +65,20 @@ public:
 
     FRIEND_TEST(RestApiTest, EmptyStartingSnippets);
     FRIEND_TEST(RestApiTest, GetExistingSnippets);
+    FRIEND_TEST(RestApiTest, GetGlobalSnippets);
+    FRIEND_TEST(RestApiTest, GlobalSnippetsMergeWithUserSnippets);
+    FRIEND_TEST(RestApiTest, UserSnippetsOverrideGlobalSnippets);
+    FRIEND_TEST(RestApiTest, GlobalSnippetsOnlyApplyToSnippets);
+    FRIEND_TEST(RestApiTest, GlobalSnippetThatIsNotAnObjectIsSkipped);
+    FRIEND_TEST(RestApiTest, UnreadableGlobalSnippetFolderIsSkipped);
+    FRIEND_TEST(RestApiTest, GlobalSnippetWithInvalidNameIsSkipped);
+    FRIEND_TEST(RestApiTest, UnreadableSnippetFileIsSkipped);
+    FRIEND_TEST(RestApiTest, UnreadableUserFolderIsAnError);
+    FRIEND_TEST(RestApiTest, NoGlobalSnippetsWithoutSystemDirectory);
+    FRIEND_TEST(RestApiTest, InvalidUserSnippetDoesNotHideGlobalSnippet);
+    FRIEND_TEST(RestApiTest, PreviousSnippetIsOnlyReadFromUserFolder);
+    FRIEND_TEST(RestApiTest, DeleteGlobalSnippetKeepsUserFile);
+    FRIEND_TEST(RestApiTest, DeleteUserSnippetMarkedSiteScoped);
     FRIEND_TEST(RestApiTest, DeleteSnippet);
     FRIEND_TEST(RestApiTest, DeleteSnippetEmpty);
     FRIEND_TEST(RestApiTest, DeleteSnippetNotJson);
@@ -110,6 +124,7 @@ public:
     fs::path preferences_path;
     fs::path layouts_path;
     fs::path snippets_path;
+    fs::path global_snippets_path;
     fs::path workspaces_path;
     json example_options;
     json new_options;
@@ -122,6 +137,7 @@ public:
         preferences_path = test_user_folder / "config/preferences.json";
         layouts_path = test_user_folder / "config/layouts";
         snippets_path = test_user_folder / "config/snippets";
+        global_snippets_path = test_user_folder / "system_config/snippets";
         workspaces_path = test_user_folder / "config/workspaces";
 
         example_options = R"({
@@ -239,6 +255,11 @@ public:
         std::ofstream((snippets_path / "test_snippet2.json").string()) << example_snippet.dump();
         std::ofstream((snippets_path / "test_snippet3.json").string()) << "this is not a json file!";
         std::ofstream((snippets_path / "bad_snippet_name").string()) << example_snippet.dump(4);
+    }
+
+    void WriteDefaultGlobalSnippets() {
+        fs::create_directories(global_snippets_path);
+        std::ofstream((global_snippets_path / "global_snippet.json").string()) << example_snippet.dump(4);
     }
 
     void WriteDefaultWorkspaces() {
@@ -557,6 +578,139 @@ TEST_F(RestApiTest, GetExistingSnippets) {
     auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
     EXPECT_EQ(existing_snippets["test_snippet"], example_snippet);
     EXPECT_EQ(existing_snippets["test_snippet2"], example_snippet);
+}
+
+TEST_F(RestApiTest, GetGlobalSnippets) {
+    WriteDefaultGlobalSnippets();
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_TRUE(existing_snippets["global_snippet"]["siteScoped"] == true);
+}
+
+TEST_F(RestApiTest, GlobalSnippetsMergeWithUserSnippets) {
+    WriteDefaultGlobalSnippets();
+    WriteDefaultSnippets();
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_TRUE(existing_snippets["global_snippet"]["siteScoped"] == true);
+    EXPECT_EQ(existing_snippets["test_snippet"], example_snippet);
+}
+
+TEST_F(RestApiTest, UserSnippetsOverrideGlobalSnippets) {
+    // A global snippet that shares a name with a user snippet
+    fs::create_directories(global_snippets_path);
+    std::ofstream((global_snippets_path / "test_snippet.json").string()) << example_snippet.dump(4);
+    WriteDefaultSnippets();
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    // The user snippet wins, so it is not marked site-scoped
+    EXPECT_TRUE(existing_snippets["test_snippet"]["siteScoped"].is_null());
+}
+
+TEST_F(RestApiTest, GlobalSnippetsOnlyApplyToSnippets) {
+    // Site-wide scoping must not leak into other object types
+    auto global_layouts_path = test_user_folder / "system_config/layouts";
+    fs::create_directories(global_layouts_path);
+    std::ofstream((global_layouts_path / "global_layout.json").string()) << example_layout.dump(4);
+    auto existing_layouts = _frontend_server->GetExistingObjects("layout");
+    EXPECT_TRUE(existing_layouts["global_layout"].is_null());
+}
+
+TEST_F(RestApiTest, GlobalSnippetThatIsNotAnObjectIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    std::ofstream((global_snippets_path / "array.json").string()) << "[1]";
+    std::ofstream((global_snippets_path / "string.json").string()) << "\"code\"";
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_EQ(existing_snippets.size(), 1);
+    EXPECT_TRUE(existing_snippets.contains("global_snippet"));
+}
+
+TEST_F(RestApiTest, UnreadableGlobalSnippetFolderIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    WriteDefaultSnippets();
+    fs::permissions(global_snippets_path, fs::perms::none);
+    json existing_snippets;
+    EXPECT_NO_THROW(existing_snippets = _frontend_server->GetExistingObjects("snippet"));
+    fs::permissions(global_snippets_path, fs::perms::owner_all);
+    EXPECT_TRUE(existing_snippets.contains("test_snippet"));
+}
+
+TEST_F(RestApiTest, GlobalSnippetWithInvalidNameIsSkipped) {
+    WriteDefaultGlobalSnippets();
+    // Latin-1 e acute, which is not valid UTF-8
+    std::ofstream file((global_snippets_path / "caf\xe9.json").string());
+    if (!file) {
+        GTEST_SKIP() << "The file system only accepts names in UTF-8";
+    }
+    file << example_snippet.dump(4);
+    file.close();
+    auto existing_snippets = _frontend_server->GetExistingObjects("snippet");
+    EXPECT_NO_THROW(existing_snippets.dump());
+    EXPECT_EQ(existing_snippets.size(), 1);
+}
+
+TEST_F(RestApiTest, UnreadableSnippetFileIsSkipped) {
+    // A regular file that opens, but gives an I/O error when it is read
+    if (!fs::exists("/proc/self/mem")) {
+        GTEST_SKIP() << "Only Linux has a file that cannot be read";
+    }
+    WriteDefaultGlobalSnippets();
+    fs::create_symlink("/proc/self/mem", global_snippets_path / "unreadable.json");
+    json existing_snippets;
+    EXPECT_NO_THROW(existing_snippets = _frontend_server->GetExistingObjects("snippet"));
+    EXPECT_EQ(existing_snippets.size(), 1);
+}
+
+TEST_F(RestApiTest, UnreadableUserFolderIsAnError) {
+    // The frontend resets the startup layout if it is missing from a list that looks complete
+    fs::create_directories(layouts_path.parent_path());
+    fs::create_symlink("layouts", layouts_path);
+    EXPECT_THROW(_frontend_server->GetExistingObjects("layout"), fs::filesystem_error);
+}
+
+TEST_F(RestApiTest, NoGlobalSnippetsWithoutSystemDirectory) {
+    // An empty system directory must not become the relative path "snippets"
+    TestHttpServer server(nullptr, "/", "my_test_key", false, true, "", "");
+    WriteDefaultGlobalSnippets();
+    auto previous_directory = fs::current_path();
+    fs::current_path(global_snippets_path.parent_path());
+    auto existing_snippets = server.GetExistingObjects("snippet");
+    fs::current_path(previous_directory);
+    EXPECT_TRUE(existing_snippets.empty());
+}
+
+TEST_F(RestApiTest, InvalidUserSnippetDoesNotHideGlobalSnippet) {
+    WriteDefaultGlobalSnippets();
+    fs::create_directories(snippets_path);
+    std::ofstream((snippets_path / "global_snippet.json").string()) << R"({"code": "no version"})";
+    EXPECT_TRUE(_frontend_server->GetExistingObjects("snippet")["global_snippet"]["siteScoped"] == true);
+}
+
+TEST_F(RestApiTest, PreviousSnippetIsOnlyReadFromUserFolder) {
+    fs::create_directories(global_snippets_path);
+    std::ofstream((global_snippets_path / "_previous.json").string()) << example_snippet.dump(4);
+    EXPECT_FALSE(_frontend_server->GetExistingObjects("snippet").contains("_previous"));
+    fs::create_directories(snippets_path);
+    std::ofstream((snippets_path / "_previous.json").string()) << example_snippet.dump(4);
+    EXPECT_TRUE(_frontend_server->GetExistingObjects("snippet").contains("_previous"));
+}
+
+TEST_F(RestApiTest, DeleteGlobalSnippetKeepsUserFile) {
+    // The user's file is malformed, so the list shows the site-wide snippet of the same name
+    WriteDefaultGlobalSnippets();
+    fs::create_directories(snippets_path);
+    auto user_file = snippets_path / "global_snippet.json";
+    std::ofstream(user_file.string()) << "{\"code\": \"my work\",}";
+    json body = {{"snippetName", "global_snippet"}};
+    EXPECT_EQ(_frontend_server->ClearObjectFromString("snippet", body.dump()), HTTP_400);
+    EXPECT_TRUE(fs::exists(user_file));
+}
+
+TEST_F(RestApiTest, DeleteUserSnippetMarkedSiteScoped) {
+    fs::create_directories(snippets_path);
+    json copied_snippet = example_snippet;
+    copied_snippet["siteScoped"] = true;
+    std::ofstream((snippets_path / "copied.json").string()) << copied_snippet.dump(4);
+    EXPECT_FALSE(_frontend_server->GetExistingObjects("snippet")["copied"].contains("siteScoped"));
+    json body = {{"snippetName", "copied"}};
+    EXPECT_EQ(_frontend_server->ClearObjectFromString("snippet", body.dump()), HTTP_200);
 }
 
 TEST_F(RestApiTest, DeleteSnippet) {
