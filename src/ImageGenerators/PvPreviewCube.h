@@ -61,13 +61,13 @@ public:
     // blc of preview region's bounding box in source image
     void SetPreviewRegionOrigin(const casacore::IPosition& origin);
 
-    // Return cached preview image and cache cube data if not done previously
-    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage(
-        GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
+    // Return cached preview image; nullptr if its cube data are not loaded
+    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage();
 
-    // Create preview image by applying rebinning to SubImage, and cache cube data.
-    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage(
-        casacore::SubImage<float>& sub_image, GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
+    // Create preview image by applying rebinning to SubImage, and cache cube data. Returns nullptr if cancelled or failed.
+    // The mask can be left out if the masked pixels are NaN.
+    std::shared_ptr<casacore::ImageInterface<float>> GetPreviewImage(casacore::SubImage<float>& sub_image, bool apply_mask,
+        GeneratorProgressCallback progress_callback, bool& cancel, std::string& message);
 
     // Check if cube is loaded
     bool CubeLoaded();
@@ -87,8 +87,11 @@ private:
     // Rebin cube parameters > 1
     bool DoRebin();
 
-    // Cache cube data for preview image
-    void LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel);
+    // Cache cube data for preview image, from the SubImage because RebinImage is too slow.
+    // Sets message and removes preview image if cancelled or failed.
+    void LoadCubeData(casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback, bool& cancel,
+        std::string& message);
+    void ReadCubeData(casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback, bool& cancel);
 
     // Cube parameters
     PreviewCubeParameters _cube_parameters;
@@ -101,9 +104,6 @@ private:
 
     // Preview image cube: SubImage with downsampling applied if rebin
     std::shared_ptr<casacore::ImageInterface<float>> _preview_image;
-
-    // SubImage for data access when preview image is RebinImage
-    casacore::SubImage<float> _preview_subimage;
 
     // Image cube cache
     casacore::Array<float> _cube_data;

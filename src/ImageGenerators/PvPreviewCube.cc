@@ -9,6 +9,8 @@
 #include <cmath>
 #include <valarray>
 
+#include <casacore/casa/Arrays/ArrayLogical.h>
+#include <casacore/casa/Arrays/MaskedArray.h>
 #include <casacore/images/Images/RebinImage.h>
 
 #include "DataStream/Smoothing.h"
@@ -55,43 +57,22 @@ void PvPreviewCube::SetPreviewRegionOrigin(const casacore::IPosition& origin) {
     _origin = origin;
 }
 
-std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
-    GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage() {
     // Returns cached preview image; nullptr if not set
-    if (_preview_image && !CubeLoaded()) {
-        LoadCubeData(progress_callback, cancel);
-        if (cancel) {
-            message = _cancel_message;
-        }
-    }
     return _preview_image;
 }
 
-std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
-    casacore::SubImage<float>& sub_image, GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
+std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(casacore::SubImage<float>& sub_image, bool apply_mask,
+    GeneratorProgressCallback progress_callback, bool& cancel, std::string& message) {
     // Input SubImage is preview region, spectral range, and stokes applied to source image.
     // Apply downsampling to this subimage if needed.
     // Returns false if sub_image not set, preview image fails, or cancelled.
     cancel = false;
 
-    if (_preview_image) {
-        // Image already created, load data if cancelled
-        if (!CubeLoaded()) {
-            LoadCubeData(progress_callback, cancel);
-        }
-        if (cancel) {
-            message = _cancel_message;
-        }
-        return _preview_image;
-    }
-
     if (sub_image.ndim() == 0) {
         message = "Preview region failed.";
         return _preview_image;
     }
-
-    // For data access, instead of RebinImage (too slow)
-    _preview_subimage = sub_image;
 
     if (DoRebin()) {
         try {
@@ -127,11 +108,7 @@ std::shared_ptr<casacore::ImageInterface<float>> PvPreviewCube::GetPreviewImage(
         _preview_image.reset(new casacore::SubImage<float>(sub_image));
     }
 
-    LoadCubeData(progress_callback, cancel);
-    if (cancel) {
-        message = _cancel_message;
-    }
-
+    LoadCubeData(sub_image, apply_mask && sub_image.isMasked(), progress_callback, cancel, message);
     return _preview_image;
 }
 
@@ -207,7 +184,26 @@ bool PvPreviewCube::DoRebin() {
     return _cube_parameters.rebin_xy > 1 || _cube_parameters.rebin_z > 1;
 }
 
-void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bool& cancel) {
+void PvPreviewCube::LoadCubeData(casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback,
+    bool& cancel, std::string& message) {
+    try {
+        ReadCubeData(sub_image, apply_mask, progress_callback, cancel);
+        if (cancel) {
+            message = _cancel_message;
+        }
+    } catch (const casacore::AipsError& err) {
+        spdlog::error("Loading PV preview cube failed: {}", err.getMesg());
+        message = "PV preview failed: the image file may be incomplete or have changed.";
+    }
+
+    if (!CubeLoaded()) {
+        // The next request opens the image again: this one may have a part in its cache that could not be read
+        _preview_image.reset();
+    }
+}
+
+void PvPreviewCube::ReadCubeData(
+    casacore::SubImage<float>& sub_image, bool apply_mask, GeneratorProgressCallback progress_callback, bool& cancel) {
     // Cache preview image data in memory
     // First check if user cancelled.
     if (_stop_cube) {
@@ -218,9 +214,8 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
 
     Timer t;
     if (DoRebin()) {
-        casacore::Array<float> carta_cube_data;
-        int spectral_axis(_preview_subimage.coordinates().spectralAxisNumber());
-        auto subimage_shape = _preview_subimage.shape();
+        int spectral_axis(sub_image.coordinates().spectralAxisNumber());
+        auto subimage_shape = sub_image.shape();
 
         // Dimensions
         auto width = subimage_shape(0);
@@ -239,12 +234,15 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
         size_t rebin_width = std::ceil((float)width / (float)rebin_xy);
         size_t rebin_height = std::ceil((float)height / (float)rebin_xy);
         size_t rebin_nchan = std::ceil((float)nchan / (float)rebin_z);
-        _cube_data.resize(casacore::IPosition(3, rebin_width, rebin_height, rebin_nchan));
-        _cube_data = FLOAT_NAN;
+        // Set _cube_data when complete: a moved cut uses it as soon as it isn't empty
+        casacore::Array<float> cube_data(casacore::IPosition(3, rebin_width, rebin_height, rebin_nchan), FLOAT_NAN);
 
         casacore::IPosition rebin_channel_shape(2, rebin_width, rebin_height);
         size_t rebin_channel_size = rebin_width * rebin_height;
         size_t new_chan(0);
+        std::vector<float> channel_sum(rebin_channel_size);
+        std::vector<int> channel_count(rebin_channel_size);
+        std::vector<float> rebinned_data(rebin_xy > 1 ? rebin_channel_size : 0);
 
         // Timer for progress updates
         auto t_start = std::chrono::high_resolution_clock::now();
@@ -252,7 +250,6 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             // Check for cancel
             if (_stop_cube) {
                 cancel = true;
-                _cube_data.resize();
                 _stop_cube = false; // reset for next preview
                 return;
             }
@@ -263,36 +260,45 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             }
 
             // Accumulate rebin_z channels
-            std::vector<float> channel_sum(rebin_channel_size, 0.0);
+            std::fill(channel_sum.begin(), channel_sum.end(), 0.0f);
+            std::fill(channel_count.begin(), channel_count.end(), 0);
 
             for (int rebin_chan = 0; rebin_chan < rebin_z; ++rebin_chan) {
                 // Apply channel slicer to get data and mask for this channel
                 casacore::Array<float> data;
                 start(spectral_axis) = ichan + rebin_chan;
                 casacore::Slicer channel_slicer(start, length);
-                _preview_subimage.getSlice(data, channel_slicer, true);
-                auto channel_data = data.tovector();
+                sub_image.getSlice(data, channel_slicer, true);
+                data.unique(); // contiguous, and not shared with the image
+                if (apply_mask) {
+                    casacore::Array<bool> mask;
+                    sub_image.getMaskSlice(mask, channel_slicer, true);
+                    data(!mask) = FLOAT_NAN;
+                }
+                const float* channel_data = data.data();
 
                 if (rebin_xy > 1) {
                     // Rebin channel data in xy
-                    std::vector<float> rebinned_data(rebin_channel_size, 0.0);
-                    BlockSmooth(channel_data.data(), rebinned_data.data(), width, height, rebin_width, rebin_height, 0, 0, rebin_xy);
+                    BlockSmooth(channel_data, rebinned_data.data(), width, height, rebin_width, rebin_height, 0, 0, rebin_xy);
+                    channel_data = rebinned_data.data();
+                }
 
-                    // Accumulate rebinned channel data
-                    std::transform(channel_sum.begin(), channel_sum.end(), rebinned_data.begin(), channel_sum.begin(), std::plus<float>());
-                } else {
-                    // Accumulate channel data
-                    std::transform(channel_sum.begin(), channel_sum.end(), channel_data.begin(), channel_sum.begin(), std::plus<float>());
+                // Accumulate channel data, without blank pixels
+                for (size_t i = 0; i < rebin_channel_size; ++i) {
+                    bool is_finite = std::isfinite(channel_data[i]); // no branch, so that the loop is vectorized
+                    channel_sum[i] += is_finite ? channel_data[i] : 0.0f;
+                    channel_count[i] += is_finite;
                 }
             }
 
-            // Get mean for rebin_z
-            std::transform(channel_sum.begin(), channel_sum.end(), channel_sum.begin(), [rebin_z](float& s) { return s / (float)rebin_z; });
+            // Get mean for rebin_z: 0 / 0 is NaN for blank pixels
+            std::transform(channel_sum.begin(), channel_sum.end(), channel_count.begin(), channel_sum.begin(),
+                [](float sum, int count) { return sum / count; });
 
             // Reshape vector to 2D and set cube data for this output channel
             casacore::Vector<float> channel_sumv(channel_sum);
             auto channel_cube_data = channel_sumv.reform(rebin_channel_shape);
-            _cube_data[new_chan++] = channel_cube_data;
+            cube_data[new_chan++] = channel_cube_data;
 
             // Update progress at interval
             float progress = (float)ichan / (float)nchan;
@@ -304,21 +310,27 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
             }
         }
 
+        _cube_data.reference(cube_data);
         spdlog::performance("PV preview cube data (rebin) loaded in {:.3f} ms", t.Elapsed().ms());
     } else {
         // No progress updates for each channel, but should be quick
         progress_callback(0.1);
         // Remove only the polarization axis: x, y and channel are needed even if their length is 1
-        auto cube_shape = _preview_subimage.shape();
+        auto cube_shape = sub_image.shape();
         if (cube_shape.size() == 4) {
-            int stokes_axis = _preview_subimage.coordinates().polarizationAxisNumber();
+            int stokes_axis = sub_image.coordinates().polarizationAxisNumber();
             if (stokes_axis < 0) {
-                stokes_axis = _preview_subimage.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
+                stokes_axis = sub_image.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
             }
             cube_shape = cube_shape.removeAxes(casacore::IPosition(1, stokes_axis));
         }
         // Reference avoids a second copy of the cube
-        _cube_data.reference(_preview_subimage.get().reform(cube_shape));
+        auto data = sub_image.get();
+        if (apply_mask) {
+            data.unique(); // it may share the image's pixels
+            data(!sub_image.getMask()) = FLOAT_NAN;
+        }
+        _cube_data.reference(data.reform(cube_shape));
         spdlog::performance("PV preview cube data (no rebin) loaded in {:.3f} ms", t.Elapsed().ms());
     }
 

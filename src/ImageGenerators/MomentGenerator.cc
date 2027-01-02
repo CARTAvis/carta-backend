@@ -34,9 +34,6 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     SetMomentTypes(moment_request);
     SetRestFrequency(moment_request);
 
-    // Save image rest frequency for restore
-    double image_rest_freq = _image->coordinates().spectralCoordinate().restFrequency(); // Hz
-
     // Calculate moments
     try {
         // Reset an ImageMoments rest frequency and subimage
@@ -92,9 +89,6 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
     } catch (AipsError& error) {
         _error_msg = error.getMesg();
     }
-
-    // Restore original rest frequency
-    SetImageRestFrequency(image_rest_freq);
 
     // Set is the moment calculation successful or not
     moment_response.set_success(IsSuccess());
@@ -189,11 +183,11 @@ void MomentGenerator::SetRestFrequency(const CARTA::MomentRequest& moment_reques
 }
 
 void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_region) {
-    // Set the requested rest frequency in the image spectral coordinate
-    SetImageRestFrequency(_rest_frequency);
-
     // Reset the sub-image
     _sub_image.reset(new casacore::SubImage<casacore::Float>(*_image, image_region));
+
+    // Set the requested rest frequency in the sub-image only: setting it in a CASA image locks and changes the file
+    _sub_image->setCoordinateInfo(GetCoordinatesWithRestFrequency(*_sub_image));
 
     casacore::LogOrigin log("MomentGenerator", "MomentGenerator", WHERE);
     casacore::LogIO os(log);
@@ -202,17 +196,13 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
 }
 
-void MomentGenerator::SetImageRestFrequency(double rest_frequency) {
-    auto csys = _image->coordinates();
-    if (rest_frequency != csys.spectralCoordinate().restFrequency()) {
-        casacore::String error;
-        casacore::Quantity new_rest_freq(rest_frequency, "Hz");
-        if (csys.setRestFrequency(error, new_rest_freq)) {
-            _image->setCoordinateInfo(csys);
-        } else {
-            throw(casacore::AipsError(error));
-        }
+casacore::CoordinateSystem MomentGenerator::GetCoordinatesWithRestFrequency(const casacore::ImageInterface<casacore::Float>& image) {
+    auto csys = image.coordinates();
+    casacore::String error;
+    if (!csys.setRestFrequency(error, casacore::Quantity(_rest_frequency, "Hz"))) {
+        throw(casacore::AipsError(error));
     }
+    return csys;
 }
 
 int MomentGenerator::GetMomentMode(CARTA::Moment moment) {
@@ -357,11 +347,11 @@ void MomentGenerator::SetMomentImageLogger(
     int z_max = moment_request.spectral_range().max();
     std::string spectral_range = fmt::format("Spectral range: [{}, {}](channel)", z_min, z_max);
 
-    std::shared_ptr<casacore::CoordinateSystem> coord_sys =
-        std::shared_ptr<casacore::CoordinateSystem>(static_cast<casacore::CoordinateSystem*>(_image->coordinates().clone()));
+    // The channels are those of the whole image, not of the sub-image
+    auto coord_sys = GetCoordinatesWithRestFrequency(*_image);
 
-    if (coord_sys && coord_sys->hasSpectralAxis()) {
-        auto spectral_coord = coord_sys->spectralCoordinate();
+    if (coord_sys.hasSpectralAxis()) {
+        auto spectral_coord = coord_sys.spectralCoordinate();
         casacore::Vector<casacore::String> spectral_units = spectral_coord.worldAxisUnits();
         spectral_units(0) = ((spectral_units(0) == "Hz") ? "GHz" : spectral_units(0));
         spectral_coord.setWorldAxisUnits(spectral_units);

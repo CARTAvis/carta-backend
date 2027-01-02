@@ -927,7 +927,7 @@ casacore::TableRecord RegionConverter::GetEllipseRecord(std::shared_ptr<casacore
 // Utilities for pixel/world conversion
 
 bool RegionConverter::PointsToImagePixels(const std::vector<CARTA::Point>& points, std::shared_ptr<casacore::CoordinateSystem> output_csys,
-    casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y) {
+    casacore::Vector<casacore::Double>& x, casacore::Vector<casacore::Double>& y, bool must_be_visible) {
     // Convert pixel coords in reference image (points) to pixel coords in output image coordinate system (x and y).
     // ref pixels -> ref world -> output world -> output pixels
     bool converted(true);
@@ -943,7 +943,7 @@ bool RegionConverter::PointsToImagePixels(const std::vector<CARTA::Point>& point
             if (CartaPointToWorld(points[i], world_point)) {
                 // Convert world to pixel (output image) [x, y]
                 casacore::Vector<casacore::Double> pixel_point;
-                if (WorldPointToImagePixels(world_point, output_csys, pixel_point)) {
+                if (WorldPointToImagePixels(world_point, output_csys, pixel_point, must_be_visible)) {
                     x(i) = pixel_point(0);
                     y(i) = pixel_point(1);
                 } else { // world to pixel failed
@@ -966,7 +966,7 @@ bool RegionConverter::PointsToImagePixels(const std::vector<CARTA::Point>& point
 }
 
 bool RegionConverter::WorldPointToImagePixels(std::vector<casacore::Quantity>& world_point,
-    std::shared_ptr<casacore::CoordinateSystem> output_csys, casacore::Vector<casacore::Double>& pixel_point) {
+    std::shared_ptr<casacore::CoordinateSystem> output_csys, casacore::Vector<casacore::Double>& pixel_point, bool must_be_visible) {
     // Convert reference world-coord point to output pixel-coord point: ref world -> output world -> output pixels.
     // Both images must have direction coordinates or linear coordinates.
     // Returns pixel points with success or throws exception (catch in calling function).
@@ -983,8 +983,8 @@ bool RegionConverter::WorldPointToImagePixels(std::vector<casacore::Quantity>& w
         }
 
         // Convert output world point to pixel point
-        output_csys->directionCoordinate().toPixel(pixel_point, world_direction);
-        success = true;
+        bool visible = output_csys->directionCoordinate().toPixel(pixel_point, world_direction);
+        success = visible || !must_be_visible;
     } else if (_reference_coord_sys->hasLinearCoordinate() && output_csys->hasLinearCoordinate()) {
         // Get linear axes indices
         auto indices = output_csys->linearAxesNumbers();

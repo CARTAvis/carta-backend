@@ -130,6 +130,16 @@ void FileLoader::CloseImageIfUpdated() {
     }
 }
 
+void FileLoader::CloseImage() {
+    // The computed Stokes image has its own copies of the open image
+    _computed_stokes_image.reset();
+    _stokes_source = StokesSource();
+
+    if (_image) {
+        _image->tempClose();
+    }
+}
+
 bool FileLoader::ImageUpdated() {
     bool changed(false);
 

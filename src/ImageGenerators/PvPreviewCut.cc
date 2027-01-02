@@ -32,6 +32,10 @@ bool PvPreviewCut::HasPreviewCutRegion(int region_id, int region_reference_file)
     return _cut_parameters.HasPreviewCutRegion(region_id, region_reference_file);
 }
 
+int PvPreviewCut::GetRegionId() {
+    return _cut_parameters.region_id;
+}
+
 int PvPreviewCut::GetWidth() {
     return _cut_parameters.width;
 }

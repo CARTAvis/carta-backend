@@ -64,6 +64,7 @@ public:
     bool HasSameParameters(const PreviewCutParameters& parameters);
     bool HasPreviewFileRegionIds(int file_id, int region_id);
     bool HasPreviewCutRegion(int region_id, int region_reference_file);
+    int GetRegionId();
     int GetWidth();
     int GetReverse();
 

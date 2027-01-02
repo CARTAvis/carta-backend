@@ -1926,7 +1926,8 @@ bool Session::SendSpectralProfileData(int file_id, int region_id, bool stokes_ch
                     SendFileEvent(profile_data.file_id(), CARTA::EventType::SPECTRAL_PROFILE_DATA, 0, profile_data);
                 }
             },
-            region_id, file_id, stokes_changed);
+            region_id, file_id, stokes_changed,
+            [&](const std::string& error) { SendLogEvent(error, {"spectral"}, CARTA::ErrorSeverity::ERROR); });
     } else if (region_id == CURSOR_REGION_ID) {
         // Cursor spectral profile
         if (_frames.find(file_id) != _frames.end()) {

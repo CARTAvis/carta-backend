@@ -467,6 +467,73 @@ TEST_F(CursorSpatialProfileTest, FullResHdf5StartEnd) {
     }
 }
 
+TEST_F(CursorSpatialProfileTest, StartEndAreLimitedToImage) {
+    struct Range {
+        int start, end, limited_start, limited_end;
+    };
+
+    // "Qx" and "Qy" are read from the file, the others from the image or tile cache
+    for (const auto& path : {FitsImages() / "noise_iquv.fits", Hdf5Images() / "noise_iquv.hdf5"}) {
+        FitsDataReader reader(FitsImages() / "noise_iquv.fits");
+        std::unique_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(path), "0"));
+        frame->SetCursor(3, 4);
+
+        for (const std::string coordinate : {"x", "y", "Qx", "Qy"}) {
+            int stokes = coordinate.size() - 1;
+            auto full_profile = coordinate.back() == 'x' ? reader.ReadProfileX(4, 0, stokes) : reader.ReadProfileY(3, 0, stokes);
+
+            for (const auto& range : {Range{0, 11, 0, 10}, Range{5, 4000000, 5, 10}, Range{12, 20, 10, 10}, Range{7, 3, 3, 3},
+                     Range{4, 4, 4, 4}, Range{-5, 4, 0, 4}, Range{-5, -2, 0, 0}}) {
+                SCOPED_TRACE(fmt::format("{} {} from {} to {}", path.filename().string(), coordinate, range.start, range.end));
+                frame->SetSpatialRequirements({SpatialConfig(coordinate, range.start, range.end)});
+                std::vector<CARTA::SpatialProfileData> data_vec;
+                ASSERT_TRUE(frame->FillSpatialProfileData(data_vec));
+                ASSERT_EQ(data_vec.size(), 1);
+                ASSERT_EQ(data_vec[0].profiles_size(), 1);
+
+                auto profile = data_vec[0].profiles(0);
+                EXPECT_EQ(profile.start(), range.limited_start);
+                EXPECT_EQ(profile.end(), range.limited_end);
+                CmpVectors<float>(ProfileValues(profile), Segment(full_profile, range.limited_start, range.limited_end));
+            }
+        }
+    }
+}
+
+TEST_F(CursorSpatialProfileTest, LowResStartEndAreLimitedToImage) {
+    // Decimated from the image cache, decimated from the file, and read from mipmaps
+    for (const auto& [path, coordinate, width] : {std::tuple(FitsImages() / "400x300_nans.fits", "x", 400),
+             std::tuple(FitsImages() / "noise_iquv.fits", "Qx", 10), std::tuple(Hdf5Images() / "400x300_nans.hdf5", "x", 400)}) {
+        SCOPED_TRACE(path.filename().string());
+        std::unique_ptr<Frame> frame(new Frame(0, carta::FileLoader::GetLoader(path), "0"));
+        frame->SetCursor(3, 4);
+
+        auto get_profile = [&](int start, int end) {
+            frame->SetSpatialRequirements({SpatialConfig(coordinate, start, end, 4)});
+            std::vector<CARTA::SpatialProfileData> data_vec;
+            frame->FillSpatialProfileData(data_vec);
+            return data_vec.at(0).profiles_size() ? data_vec[0].profiles(0) : CARTA::SpatialProfile();
+        };
+
+        auto full = get_profile(0, 0);
+        EXPECT_FALSE(full.raw_values_fp32().empty());
+        auto beyond = get_profile(0, width * 3);
+        EXPECT_EQ(beyond.end(), width);
+        CmpVectors<float>(ProfileValues(beyond), ProfileValues(full));
+
+        auto outside = get_profile(width + 5, width + 50);
+        EXPECT_EQ(outside.start(), width);
+        EXPECT_EQ(outside.end(), width);
+        EXPECT_TRUE(outside.raw_values_fp32().empty());
+
+        // Inside the image, but both ends are rounded to the same pixel
+        auto rounded = get_profile(1, 3);
+        EXPECT_EQ(rounded.start(), 1);
+        EXPECT_EQ(rounded.end(), 3);
+        EXPECT_TRUE(rounded.raw_values_fp32().empty());
+    }
+}
+
 TEST_F(CursorSpatialProfileTest, LowResFitsStartEnd) {
     auto path = FitsImages() / "400x300_nans.fits";
     auto loader = carta::FileLoader::GetLoader(path);

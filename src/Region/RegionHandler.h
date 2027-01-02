@@ -55,8 +55,8 @@ public:
 
     // Calculations
     bool FillRegionHistogramData(std::function<void(CARTA::RegionHistogramData histogram_data)> cb, int region_id, int file_id);
-    bool FillSpectralProfileData(
-        std::function<void(CARTA::SpectralProfileData profile_data)> cb, int region_id, int file_id, bool stokes_changed);
+    bool FillSpectralProfileData(std::function<void(CARTA::SpectralProfileData profile_data)> cb, int region_id, int file_id,
+        bool stokes_changed, std::function<void(const std::string& error)> error_cb = nullptr);
     bool FillRegionStatsData(std::function<void(CARTA::RegionStatsData stats_data)> cb, int region_id, int file_id);
     bool FillSpatialProfileData(std::function<void(CARTA::SpatialProfileData profile_data)> cb, int file_id, int region_id,
         std::function<void(const std::string& error)> error_cb = nullptr);
@@ -153,9 +153,9 @@ private:
     bool CalculatePvPreviewImage(int file_id, int region_id, int width, AxisRange& spectral_range, bool reverse,
         std::shared_ptr<Frame>& frame, const CARTA::PvPreviewSettings& preview_settings, GeneratorProgressCallback progress_callback,
         CARTA::PvResponse& pv_response, GeneratedImage& pv_image);
-    bool CalculatePvPreviewImage(int frame_id, int preview_id, bool quick_update, std::shared_ptr<PvPreviewCut> preview_cut,
-        std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback, CARTA::PvResponse& pv_response,
-        GeneratedImage& pv_image);
+    bool CalculatePvPreviewImage(std::shared_ptr<Frame> preview_frame, int preview_id, bool quick_update,
+        std::shared_ptr<PvPreviewCut> preview_cut, std::shared_ptr<PvPreviewCube> preview_cube, GeneratorProgressCallback progress_callback,
+        CARTA::PvResponse& pv_response, GeneratedImage& pv_image);
 
     // Regions: key is region_id
     std::unordered_map<int, std::shared_ptr<Region>> _regions;

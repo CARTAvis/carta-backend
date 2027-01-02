@@ -67,6 +67,8 @@ public:
 
     // If not in use, temp close image to prevent caching
     void CloseImageIfUpdated();
+    // Temp close image also if not updated or in use
+    void CloseImage();
 
     // Return the opened casacore image or its class name
     ImageRef GetImage(bool check_data_type = true);
