@@ -91,7 +91,7 @@ private:
 
     fs::path _http_root_folder;
     fs::path _config_folder;
-    bool _frontend_found;
+    bool _frontend_found = false;
     std::string _auth_token;
     bool _read_only_mode;
     bool _enable_frontend;

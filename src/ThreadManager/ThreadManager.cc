@@ -68,6 +68,12 @@ void ThreadManager::StartEventHandlingThreads(int num_threads) {
         } while (true);
     };
 
+    // Without worker threads, queued tasks would never run
+    if (num_threads < 1) {
+        spdlog::warn("Invalid event thread count {}. Using 2 instead.", num_threads);
+        num_threads = 2;
+    }
+
     // Start worker threads
     for (int i = 0; i < num_threads; i++) {
         _workers.push_back(new std::thread(thread_lambda));

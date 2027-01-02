@@ -217,11 +217,12 @@ void CartaMiriadImage::GetPlaneFlags(casacore::Array<bool>& buffer, const casaco
     // Assumes plane has been set (xysetpl_c) and buffer is sized to slicer shape
     casacore::IPosition start_pos(section.start()), end_pos(section.end()), stride(section.stride()), length(section.length());
 
+    std::vector<int> flag_row(shape()(0)); // use size of x-axis for entire row
+
     // Get flags for each row; y is row index in mask file
     for (int y = start_pos(1); y <= end_pos(1); y += stride(1)) {
         // read flags (int) into flag_row
-        int flag_row[shape()(0)];                 // use size of x-axis for entire row
-        xyflgrd_c(_file_handle, y + 1, flag_row); // 1-based row (y) index in mask file
+        xyflgrd_c(_file_handle, y + 1, flag_row.data()); // 1-based row (y) index in mask file
 
         // set buffer flags in slicer x-range for this row (y) and plane
         for (int x = start_pos(0); x <= end_pos(0); ++x) {

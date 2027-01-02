@@ -66,6 +66,7 @@ set(TEST_SOURCES
         TestThreadManager.cc
         TestTileEncoding.cc
         TestVoTable.cc
+        TestWebBrowser.cc
         Util/TestUtilCasacore.cc
         Util/TestUtilFile.cc
         Util/TestUtilImage.cc

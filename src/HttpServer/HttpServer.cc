@@ -30,6 +30,13 @@ const std::unordered_set<std::string> OBJECT_TYPES = {"layout", "snippet", "work
 
 uint32_t HttpServer::_scripting_request_id = 0;
 
+// Follows links in the path
+static bool IsInFolder(const fs::path& path, const fs::path& folder) {
+    std::error_code error_code;
+    auto relative_path = fs::relative(path, folder, error_code).string();
+    return !error_code && !relative_path.empty() && relative_path.find("..") == std::string::npos;
+}
+
 HttpServer::HttpServer(std::shared_ptr<SessionManager> session_manager, fs::path root_folder, fs::path user_directory,
     std::string auth_token, bool read_only_mode, bool enable_frontend, bool enable_database, bool enable_scripting,
     bool enable_runtime_config, std::string url_prefix)
@@ -126,9 +133,9 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     std::string url(req->getUrl());
     fs::path path = _http_root_folder;
 
-    // Trim prefix and any number of slashes before and after it
-    std::regex prefix(fmt::format("^/*{}/*", _url_prefix));
-    url = std::regex_replace(url, prefix, "");
+    // Trim the prefix, which every URL routed here starts with, and any number of slashes after it
+    url.erase(0, _url_prefix.size());
+    url.erase(0, url.find_first_not_of('/'));
 
     if (url.empty()) {
         path /= "index.html";
@@ -136,15 +143,15 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
         path /= url;
     }
 
-    std::error_code error_code;
-    auto relative_path = fs::relative(path, _http_root_folder, error_code).string();
-
     // Prevent serving of any files outside the HTTP root folder
-    if (error_code || !relative_path.size() || relative_path.find("..") != std::string::npos) {
+    // Do not look up paths with "..", because the status would show which folders exist outside the HTTP root folder
+    if (url.find("..") != std::string::npos || !IsInFolder(path, _http_root_folder)) {
         res->writeStatus(HTTP_403);
         res->end();
         return;
     }
+
+    std::error_code error_code;
 
     // Check if we can serve a gzip-compressed alternative
     auto req_encoding_header = req->getHeader("accept-encoding");
@@ -152,7 +159,8 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
     bool gzip_compressed = false;
     auto gzip_path = path;
     gzip_path += ".gz";
-    if (accepts_gzip && fs::exists(gzip_path, error_code) && fs::is_regular_file(gzip_path, error_code)) {
+    if (accepts_gzip && fs::exists(gzip_path, error_code) && fs::is_regular_file(gzip_path, error_code) &&
+        IsInFolder(gzip_path, _http_root_folder)) {
         gzip_compressed = true;
         path = gzip_path;
     }
@@ -169,13 +177,13 @@ void HttpServer::HandleStaticRequest(Res* res, Req* req) {
         file.seekg(0, std::ios::beg);
 
         std::vector<char> buffer(size);
-        if (size && file.read(buffer.data(), size)) {
+        if (size == 0 || file.read(buffer.data(), size)) {
             res->writeStatus(HTTP_200);
 
             if (gzip_compressed) {
                 res->writeHeader("Content-Encoding", "gzip");
             }
-            auto extension = path.extension();
+            auto extension = (gzip_compressed ? path.stem() : path).extension();
             auto it = MimeTypes.find(extension.string());
             if (it != MimeTypes.end()) {
                 auto val = it->second;
@@ -860,10 +868,8 @@ void HttpServer::HandleScriptingAction(Res* res, Req* req) {
             return;
         }
 
-        res->onAborted([this, session_id, res]() {
-            OnScriptingAbort(session_id, _scripting_request_id);
-            res->writeStatus(HTTP_500)->end();
-        });
+        res->onAborted(
+            [this, session_id, scripting_request_id = _scripting_request_id]() { OnScriptingAbort(session_id, scripting_request_id); });
     });
 }
 

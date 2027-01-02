@@ -59,6 +59,7 @@ bool CheckFolderPaths(std::string& top_level_string, std::string& starting_strin
     if (!fs::exists(starting_path) || !fs::is_directory(starting_path)) {
         spdlog::warn("Invalid starting directory, using the provided top level directory instead.");
 
+        starting_path = top_level_path;
         starting_string = top_level_string;
 
     } else {

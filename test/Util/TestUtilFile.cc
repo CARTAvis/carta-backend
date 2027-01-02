@@ -54,6 +54,15 @@ TEST(CheckFolderPathsTest, NonExistentStartingDirectory) {
     EXPECT_TRUE(CheckFolderPaths(top_level, starting));
 }
 
+TEST(CheckFolderPathsTest, NonExistentStartingDirectoryOutsideTopLevel) {
+    auto pwd = TestRoot();
+    std::string top_level = (pwd / "data" / "tables").string();
+    std::string starting = (pwd / "data" / "missing_folder").string();
+
+    EXPECT_TRUE(CheckFolderPaths(top_level, starting));
+    EXPECT_EQ(starting, top_level);
+}
+
 TEST(CheckFolderPathsTest, InvalidTopLevelDirectory) {
     std::string top_level = "/data/nonexistent";
     auto pwd = TestRoot();
