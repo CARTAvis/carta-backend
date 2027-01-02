@@ -121,14 +121,14 @@ std::vector<int32_t> GetNanEncodingsSimple(std::vector<float>& array, int offset
 }
 
 std::vector<int32_t> GetNanEncodingsBlock(std::vector<float>& array, int offset, int w, int h) {
-    // Generate RLE NaN list
+    // Generate RLE NaN list. Infinite values count as NaN, because ZFP scales each block by its largest value
     int length = w * h;
     int32_t prev_index = offset;
     bool prev = false;
     std::vector<int32_t> encoded_array;
 
     for (auto i = offset; i < offset + length; i++) {
-        bool current = std::isnan(array[i]);
+        bool current = !std::isfinite(array[i]);
         if (current != prev) {
             encoded_array.push_back(i - prev_index);
             prev_index = i;
@@ -151,7 +151,7 @@ std::vector<int32_t> GetNanEncodingsBlock(std::vector<float>& array, int offset,
                 for (int x = 0; x < block_width; x++) {
                     for (int y = 0; y < block_height; y++) {
                         float v = array[block_start + (y * w) + x];
-                        if (!std::isnan(v)) {
+                        if (std::isfinite(v)) {
                             valid_count++;
                             sum += v;
                         }
@@ -164,7 +164,7 @@ std::vector<int32_t> GetNanEncodingsBlock(std::vector<float>& array, int offset,
                     for (int x = 0; x < block_width; x++) {
                         for (int y = 0; y < block_height; y++) {
                             float v = array[block_start + (y * w) + x];
-                            if (std::isnan(v)) {
+                            if (!std::isfinite(v)) {
                                 array[block_start + (y * w) + x] = average;
                             }
                         }
