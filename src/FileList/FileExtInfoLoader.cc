@@ -236,8 +236,7 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
     const casacore::Vector<casacore::String>& headers, const std::string& hdu, CARTA::FileInfoExtended& extended_info) {
     // Parse each header in vector and add header entry to FileInfoExtended
     casacore::String extname;
-    casacore::String specsys;          // if separated from VELO ctype
-    casacore::String stokes_ctype_num; // used to set stokes values in loader
+    casacore::String specsys; // if separated from VELO ctype
 
     // CartaHdf5Image shortens keywords to FITS length 8
     std::unordered_map<std::string, std::string> hdf5_keys = {
@@ -313,9 +312,7 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
         }
 
         if (name.startsWith("CTYPE")) {
-            if ((value == "STOKES") || (value == "Stokes") || (value == "stokes")) {
-                stokes_ctype_num = name.back();
-            } else if (value.startsWith("VELO-")) {
+            if (value.startsWith("VELO-")) {
                 if (specsys.empty()) {
                     specsys = value.after('-');
                 }
@@ -349,15 +346,6 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
                 // Set numeric value
                 entry = AddNumericHeaderEntry(extended_info, name, value);
             }
-
-            // Set numeric values for stokes axis in loader
-            if (name == ("CRVAL" + stokes_ctype_num)) {
-                _loader->SetStokesCrval((float)entry->numeric_value());
-            } else if (name == ("CRPIX" + stokes_ctype_num)) {
-                _loader->SetStokesCrpix((float)entry->numeric_value());
-            } else if (name == ("CDELT" + stokes_ctype_num)) {
-                _loader->SetStokesCdelt((int)entry->numeric_value());
-            }
         } else {
             entry = Message::AddHeaderEntry(extended_info, name, "");
         }
@@ -373,6 +361,8 @@ void FileExtInfoLoader::AddEntriesFromHeaderStrings(
         auto entry = Message::AddHeaderEntry(extended_info, "SPECSYS", specsys);
         entry->set_comment("separated from VELO CTYPE");
     }
+
+    SetLoaderStokesAxis(extended_info);
 
     // Create FileInfoExtended computed_entries for hdu, extension name
     if (!hdu.empty()) {
@@ -443,8 +433,6 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
     // Axis or coord number to append to name
     int naxis(0), ntype(1), nval(1), ndelt(1), npix(1);
 
-    casacore::String stokes_axis_num; // stokes values for loader
-
     // Create FileInfoExtended header_entries for each FitsKeyword
     fhi.kw.first(); // go to first card
     casacore::FitsKeyword* fkw = fhi.kw.next();
@@ -476,17 +464,6 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
             name += casacore::String::toString(ndelt++);
         } else if (name == "CRPIX") { // append pix number
             name += casacore::String::toString(npix++);
-        }
-
-        // Fill the first stokes type and the delta value for the stokes index. Set the first stokes type index as 0
-        if (!stokes_axis_num.empty()) {
-            if (name == ("CRVAL" + stokes_axis_num)) {
-                _loader->SetStokesCrval((float)fkw->asDouble());
-            } else if (name == ("CRPIX" + stokes_axis_num)) {
-                _loader->SetStokesCrpix((float)fkw->asDouble());
-            } else if (name == ("CDELT" + stokes_axis_num)) {
-                _loader->SetStokesCdelt((int)fkw->asDouble());
-            }
         }
 
         // Fill HeaderEntry fields
@@ -531,10 +508,6 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
                     if (header_string.startsWith("FREQ")) {
                         // Fix header with "FREQUENCY"
                         header_string = "FREQ";
-                    } else if (header_string.startsWith("STOKES") || header_string.startsWith("Stokes") ||
-                               header_string.startsWith("stokes")) {
-                        // Found CTYPEX = STOKES; set the stokes axis number X
-                        stokes_axis_num = name.back();
                     }
                 }
                 header_entry = Message::AddHeaderEntry(extended_info, name, header_string);
@@ -567,6 +540,40 @@ void FileExtInfoLoader::FitsHeaderInfoToHeaderEntries(casacore::ImageFITSHeaderI
         }
         header_entry->set_comment(fkw->comm());
         fkw = fhi.kw.next(); // get next keyword
+    }
+
+    SetLoaderStokesAxis(extended_info);
+}
+
+void FileExtInfoLoader::SetLoaderStokesAxis(const CARTA::FileInfoExtended& extended_info) {
+    // The loader may still have the values of another hdu
+    _loader->SetStokesCrval(0);
+    _loader->SetStokesCrpix(0);
+    _loader->SetStokesCdelt(0);
+
+    // The other cards of the stokes axis may come before its CTYPE, so find the axis number first
+    std::string stokes_axis_num;
+    for (auto& entry : extended_info.header_entries()) {
+        casacore::String name(entry.name()), value(entry.value());
+        // Skip alternate WCS names such as CTYPE4A
+        if (name.startsWith("CTYPE") && name.size() == 6 &&
+            (value.startsWith("STOKES") || value.startsWith("Stokes") || value.startsWith("stokes"))) {
+            stokes_axis_num = name.back();
+        }
+    }
+
+    if (stokes_axis_num.empty()) {
+        return;
+    }
+
+    for (auto& entry : extended_info.header_entries()) {
+        if (entry.name() == ("CRVAL" + stokes_axis_num)) {
+            _loader->SetStokesCrval((float)entry.numeric_value());
+        } else if (entry.name() == ("CRPIX" + stokes_axis_num)) {
+            _loader->SetStokesCrpix((float)entry.numeric_value());
+        } else if (entry.name() == ("CDELT" + stokes_axis_num)) {
+            _loader->SetStokesCdelt((int)entry.numeric_value());
+        }
     }
 }
 
@@ -1135,7 +1142,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         }
 
         // Make a stokes coordinate (if any) and add it to the coordinate system
-        if (calc_stokes_range && axes.stokes >= 0 && axes.stokes < shape.size()) {
+        // A longer axis than there are Stokes types would repeat some, which StokesCoordinate refuses
+        if (calc_stokes_range && axes.stokes >= 0 && axes.stokes < shape.size() && shape[axes.stokes] > 0 &&
+            shape[axes.stokes] <= casacore::Stokes::NumberOfTypes) {
             if (stokes_crpix != 1) { // Get the stokes type for the first pixel
                 stokes_crval -= stokes_cdelt * (stokes_crpix - 1);
             }
@@ -1143,10 +1152,16 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
             int stokes_size = shape[axes.stokes];
             casacore::Vector<casacore::Int> stokes_types(stokes_size);
             for (int i = 0; i < stokes_size; ++i) {
-                stokes_types[i] = stokes_crval + stokes_cdelt * i;
+                stokes_types[i] = casacore::Stokes::fromFITSValue(stokes_crval + stokes_cdelt * i);
             }
-            casacore::StokesCoordinate stokes_coord(stokes_types);
-            coordsys.addCoordinate(stokes_coord);
+
+            try {
+                casacore::StokesCoordinate stokes_coord(stokes_types);
+                coordsys.addCoordinate(stokes_coord);
+            } catch (const casacore::AipsError& err) {
+                // Thrown for repeated types, such as several planes with unknown codes
+                spdlog::debug("No Stokes coordinate for compressed FITS: {}", err.getMesg());
+            }
         }
 
         // Beams read from header, BEAMS table, or history

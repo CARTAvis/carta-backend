@@ -214,20 +214,11 @@ casacore::Bool CartaFitsImage::doGetMaskSlice(casacore::Array<bool>& buffer, con
         return false;
     }
 
-    if (!_pixel_mask) {
-        if (_bitpix > 0) {
-            SetPixelMask();
-        } else {
-            return doGetNanMaskSlice(buffer, section);
-        }
-    }
-
     if (_pixel_mask) {
-        _pixel_mask->getSlice(buffer, section);
         return _pixel_mask->getSlice(buffer, section);
     }
 
-    return false;
+    return doGetNanMaskSlice(buffer, section);
 }
 
 // private
@@ -1488,8 +1479,9 @@ void CartaFitsImage::SetPixelMask() {
 bool CartaFitsImage::doGetNanMaskSlice(casacore::Array<bool>& buffer, const casacore::Slicer& section) {
     // Create mask from finite (not NaN or infinite) values in slice
     casacore::Array<float> data;
-    if (doGetSlice(data, section)) {
-        buffer = isFinite(data);
+    // Integers are read as float, so that blank pixels are NaN
+    if (_equiv_bitpix > 0 ? GetDataSubset<float>(-32, section, data) : doGetSlice(data, section)) {
+        buffer.reference(isFinite(data));
         return true;
     }
 

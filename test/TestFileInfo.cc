@@ -230,9 +230,9 @@ public:
         SessionFileInfoTest::CheckFileInfoResponse(response, request_filename, request_file_type, request_hdu);
     }
 
-    void TestGzFitsShape(const std::vector<std::string>& cards, const std::string& expect_shape) {
+    void TestGzFitsEntry(const std::vector<std::string>& cards, const std::string& name, const std::string& expect_value) {
         auto folder = TestRoot() / "data" / "generated";
-        std::string filename = "shape_test.fits.gz";
+        std::string filename = "entry_test.fits.gz";
         WriteGzFits(folder / filename, {{cards, std::string(16, '\0')}});
         std::map<std::string, CARTA::FileInfoExtended> extended_info_map;
         CARTA::FileInfo file_info;
@@ -242,11 +242,14 @@ public:
         EXPECT_TRUE(success);
         ASSERT_EQ(extended_info_map.size(), 1);
 
+        bool found(false);
         for (auto computed_entries : extended_info_map.begin()->second.computed_entries()) {
-            if (computed_entries.name() == "Shape") {
-                FileExtInfoLoaderTest::CheckHeaderEntry(computed_entries, expect_shape, CARTA::EntryType::STRING);
+            if (computed_entries.name() == name) {
+                found = true;
+                FileExtInfoLoaderTest::CheckHeaderEntry(computed_entries, expect_value, CARTA::EntryType::STRING);
             }
         }
+        EXPECT_TRUE(found);
     }
 
     FRIEND_TEST(FileExtInfoLoaderTest, FitsHistoryEntries);
@@ -313,17 +316,63 @@ TEST_F(FileExtInfoLoaderTest, FitsHistoryEntries) {
 
 TEST_F(FileExtInfoLoaderTest, GzFitsAxisKeywordsBeyondNaxis) {
     TestSession t_session;
-    t_session.TestGzFitsShape({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+    t_session.TestGzFitsEntry({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
                                   Card("NAXIS5", "1094795585"), Card("NAXIS1", "2")},
-        "[2, 2] (NA, NA)");
+        "Shape", "[2, 2] (NA, NA)");
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsAlternateWcsAxisNames) {
     TestSession t_session;
-    t_session.TestGzFitsShape(
+    t_session.TestGzFitsEntry(
         {Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
             Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"), Card("CTYPE1A", "'GLAT-SIN'"), Card("CTYPE2A", "'GLON-SIN'")},
-        "[2, 2] (RA, DEC)");
+        "Shape", "[2, 2] (RA, DEC)");
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsInvalidStokesLength) {
+    TestSession t_session;
+    t_session.TestGzFitsEntry({Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                  Card("NAXIS3", "-1"), Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"),
+                                  Card("CTYPE3", "'STOKES'"), Card("CRPIX3", "1.0"), Card("CRVAL3", "1.0"), Card("CDELT3", "1.0")},
+        "Shape", "[2, 2, -1] (RA, DEC, STOKES)");
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsStokesCodes) {
+    auto cards = [](const std::string& crval, const std::string& cdelt) {
+        return std::vector<std::string>{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "3"), Card("NAXIS1", "2"),
+            Card("NAXIS2", "2"), Card("NAXIS3", "2"), Card("CTYPE1", "'RA---SIN'"), Card("CTYPE2", "'DEC--SIN'"),
+            Card("CTYPE3", "'STOKES'"), Card("CRPIX3", "1.0"), Card("CRVAL3", crval), Card("CDELT3", cdelt)};
+    };
+    TestSession t_session;
+    t_session.TestGzFitsEntry(cards("-1.0", "-1.0"), "Stokes coverage", "[RR, LL]");
+    t_session.TestGzFitsEntry(cards("-5.0", "-1.0"), "Stokes coverage", "[XX, YY]");
+    // Several unknown codes leave out the coverage, but not the rest of the file information
+    t_session.TestGzFitsEntry(cards("8.0", "1.0"), "Shape", "[2, 2, 2] (RA, DEC, STOKES)");
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsHistoryBeam) {
+    auto path = TestRoot() / "data" / "generated" / "history_beam_test.fits.gz";
+    std::string aips_beam("HISTORY RESTOR Beam =  2.000E+00 x  1.800E+00 arcsec, pa =  8.000E+01 degrees");
+    std::string other_beam("HISTORY      Beam RSS cutoff: 0.0");
+    auto get_beam_set = [&](const std::vector<std::string>& history, bool& is_history_beam) {
+        std::vector<std::string> cards = {
+            Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")};
+        cards.insert(cards.end(), history.begin(), history.end());
+        WriteGzFits(path, {{cards, std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+        CompressedFits fits(path.string(), true);
+        EXPECT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+        return fits.GetBeamSet(is_history_beam);
+    };
+
+    bool is_history_beam;
+    EXPECT_TRUE(get_beam_set({other_beam}, is_history_beam).empty());
+    EXPECT_FALSE(is_history_beam);
+
+    auto beam_set = get_beam_set({aips_beam, other_beam}, is_history_beam);
+    EXPECT_TRUE(is_history_beam);
+    ASSERT_EQ(beam_set.nelements(), 1);
+    EXPECT_DOUBLE_EQ(beam_set.getBeam().getMajor("arcsec"), 2.0);
 }
 
 TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
@@ -363,6 +412,72 @@ TEST_F(FileExtInfoLoaderTest, GzFitsBeamTableColumnTen) {
     ASSERT_EQ(beam_set.size(), 1);
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMajor("arcsec"), 3.0);
     EXPECT_FLOAT_EQ(beam_set.getBeam(0, 0).getMinor("arcsec"), 2.0);
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsTextLikeHugeNumber) {
+    auto path = TestRoot() / "data" / "generated" / "huge_number_test.fits.gz";
+    std::vector<std::string> values = {"1E0657-56", "7e4581ab2c9d", "12345678901234567890"};
+    for (const auto& value : values) {
+        WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"),
+                                Card("OBJECT", "'" + value + "'")},
+                              std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+        CompressedFits fits(path.string());
+        ASSERT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+        CheckHeaderEntry(*hdu_info_map["0"].header_entries().rbegin(), value, CARTA::EntryType::STRING);
+    }
+}
+
+TEST_F(FileExtInfoLoaderTest, GzFitsEmptyCards) {
+    auto path = TestRoot() / "data" / "generated" / "empty_card_test.fits.gz";
+    for (const std::string card : {"OBJECT  =", "OBJECT  =                      /", "        =", "="}) {
+        WriteGzFits(
+            path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2"), card},
+                      std::string(16, '\0')}});
+        std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+        CompressedFits fits(path.string());
+        ASSERT_TRUE(fits.GetFitsHeaderInfo(hdu_info_map));
+        CheckHeaderEntry(*hdu_info_map["0"].header_entries().rbegin(), "", CARTA::EntryType::STRING);
+        EXPECT_EQ(fits.GetDecompressSize(), 5); // one header and one data block in kB
+    }
+}
+
+TEST_F(FileExtInfoLoaderTest, DecompressedFitsIsPrivate) {
+    auto path = TestRoot() / "data" / "generated" / "decompress_test.fits.gz";
+    WriteGzFits(path, {{{Card("SIMPLE", "T"), Card("BITPIX", "-32"), Card("NAXIS", "2"), Card("NAXIS1", "2"), Card("NAXIS2", "2")},
+                          std::string(16, '\0')}});
+    // Something else already has the name of the decompressed file
+    auto foreign = fs::temp_directory_path() / "decompress_test.fits";
+    fs::create_directories(foreign);
+
+    CompressedFits fits(path.string());
+    EXPECT_EQ(fits.GetDecompressSize(), 5);
+    std::string unzip_file, error;
+    ASSERT_TRUE(fits.DecompressGzFile(unzip_file, error));
+    EXPECT_EQ(fs::file_size(unzip_file), 5760);
+    EXPECT_EQ(fs::status(fs::path(unzip_file).parent_path()).permissions(), fs::perms::owner_all);
+
+    CompressedFits::RemoveUnzipFolder(fs::path(unzip_file).parent_path().string());
+    fs::remove(foreign);
+}
+
+TEST_F(FileExtInfoLoaderTest, FitsHduWithoutRowsAfterImage) {
+    auto path = (TestRoot() / "data" / "generated" / "empty_extension.fits").string();
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long shape[] = {4, 4}, no_rows[] = {4, 0};
+    fits_create_file(&fptr, ("!" + path).c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 2, shape, &status);
+    fits_create_img(fptr, FLOAT_IMG, 2, no_rows, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    FileExtInfoLoader ext_info_loader(FileLoader::GetLoader(path));
+    std::map<std::string, CARTA::FileInfoExtended> hdu_info_map;
+    std::string message;
+    EXPECT_TRUE(ext_info_loader.FillFitsFileInfoMap(hdu_info_map, path, message));
+    EXPECT_EQ(hdu_info_map.size(), 1);
+    EXPECT_EQ(hdu_info_map.count("0"), 1);
 }
 
 TEST_F(FileExtInfoLoaderTest, FitsPathIsNotCfitsioSyntax) {

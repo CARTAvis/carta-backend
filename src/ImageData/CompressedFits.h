@@ -110,11 +110,10 @@ public:
     // File decompression
     unsigned long long GetDecompressSize();
     bool DecompressGzFile(std::string& unzip_file, std::string& error);
+    static void RemoveUnzipFolder(const std::string& unzip_folder);
 
 private:
     gzFile OpenGzFile();
-    bool DecompressedFileExists();
-    void SetDecompressFilename();
 
     // Extended file info
     bool IsImageHdu(const std::string& fits_block, CARTA::FileInfoExtended& file_info_ext, long long& data_size);
@@ -131,7 +130,6 @@ private:
     void SetDefaultTransformMatrix();
 
     std::string _filename;
-    std::string _unzip_filename;
 
     // Beams from headers, beam table, or AIPS history headers
     casacore::ImageBeamSet _beam_set;
