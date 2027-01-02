@@ -12,7 +12,8 @@
 
 using namespace carta;
 
-TileCache::TileCache(int capacity) : _capacity(capacity), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
+TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader)
+    : _capacity(capacity), _loader(loader), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
     _pool->Grow(capacity);
 }
@@ -26,7 +27,7 @@ TilePtr TileCache::Peek(Key key) {
     }
 }
 
-TilePtr TileCache::Get(Key key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex) {
+TilePtr TileCache::Get(Key key) {
     // Will be loaded or retrieved from cache
     bool valid(1);
 
@@ -34,7 +35,7 @@ TilePtr TileCache::Get(Key key, std::shared_ptr<FileLoader> loader, std::mutex& 
 
     if (_map.find(key) == _map.end()) { // Not in cache
         // Load 2x2 chunk of tiles from image
-        valid = LoadChunk(ChunkKey(key), loader, image_mutex);
+        valid = LoadChunk(ChunkKey(key));
     } else {
         Touch(key);
     }
@@ -76,12 +77,18 @@ TileCache::Key TileCache::ChunkKey(Key tile_key) {
     return Key((tile_key.x / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y / CHUNK_SIZE) * CHUNK_SIZE);
 }
 
-bool TileCache::LoadChunk(Key chunk_key, std::shared_ptr<FileLoader> loader, std::mutex& image_mutex) {
+bool TileCache::LoadChunk(Key chunk_key) {
+    // Acquire pointer to loader -- we're inside Get's mutex lock, so accessing the weak_ptr instance like this should be thread-safe.
+    std::shared_ptr<FileLoader> loader = _loader.lock();
+    if (!loader) {
+        return false;
+    }
+
     // load a chunk from the file
     int data_width;
     int data_height;
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes, image_mutex)) {
+    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
         return false;
     };
 
