@@ -279,11 +279,8 @@ bool Hdf5Loader::GetRegionSpectralData(int region_id, const AxisRange& spectral_
         return false;
     }
 
-    bool all_z = spectral_range.from == 0 && (spectral_range.to == ALL_Z || spectral_range.to == _dims.depth - 1);
+    bool all_z = spectral_range.from == 0 && spectral_range.to == _dims.depth - 1;
     AxisRange z_range(spectral_range.from, spectral_range.to);
-    if (all_z) {
-        z_range.to = _dims.depth - 1;
-    }
 
     // Find the region stats, or start new ones if there are none or they are for another mask or channel range
     auto region_stats_id = FileInfo::RegionStatsId(region_id, stokes);
