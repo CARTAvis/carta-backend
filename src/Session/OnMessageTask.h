@@ -65,9 +65,10 @@ public:
 
 class AnimationTask : public OnMessageTask {
     void execute() override;
+    std::shared_ptr<AnimationObject> _animation; // the session may have a newer one by the time this runs
 
 public:
-    AnimationTask(Session* session) : OnMessageTask(session) {}
+    AnimationTask(Session* session, std::shared_ptr<AnimationObject> animation) : OnMessageTask(session), _animation(animation) {}
 };
 
 class StartAnimationTask : public OnMessageTask {

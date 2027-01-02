@@ -157,11 +157,9 @@ void Session::WaitForTaskCancellation() {
     }
     _base_context.cancel_group_execution();
     _histogram_context.cancel_group_execution();
-    if (_animation_object) {
-        if (!_animation_object->_stop_called) {
-            _animation_object->_stop_called = true; // stop the animation
-        }
-        _animation_object->CancelExecution();
+    if (auto animation = std::atomic_load(&_animation_object)) {
+        animation->_stop_called = true; // stop the animation
+        animation->CancelExecution();
     }
     if (_channel_map_settings) {
         _channel_map_settings->RemoveFile(ALL_FILES);
@@ -172,8 +170,8 @@ void Session::ConnectCalled() {
     _connected = true;
     _base_context.reset();
     _histogram_context.reset();
-    if (_animation_object) {
-        _animation_object->ResetContext();
+    if (auto animation = std::atomic_load(&_animation_object)) {
+        animation->ResetContext();
     }
 }
 
@@ -697,7 +695,7 @@ void Session::OnAddRequiredTiles(const CARTA::AddRequiredTiles& message, int z, 
         return;
     }
 
-    if (animation_id > 0 && _animation_object->_stop_called) {
+    if (animation_id > 0 && !AnimationRunning()) {
         return;
     }
 
@@ -1341,6 +1339,7 @@ void Session::OnResumeSession(const CARTA::ResumeSession& message, uint32_t requ
                 if (region_id_info.first == 0) {
                     CARTA::Point cursor = region_id_info.second.control_points(0);
                     CARTA::SetCursor set_cursor_msg;
+                    set_cursor_msg.set_file_id(image.file_id());
                     *set_cursor_msg.mutable_point() = cursor;
                     OnSetCursor(set_cursor_msg, request_id);
                 } else {
@@ -1357,9 +1356,10 @@ void Session::OnResumeSession(const CARTA::ResumeSession& message, uint32_t requ
                 OnSetContourParameters(image.contour_settings(), true);
             }
 
-            // Set vector overlay
-            if (image.vector_overlay_settings().stokes_intensity() >= 0 || image.vector_overlay_settings().stokes_angle() >= 0) {
-                OnSetVectorOverlayParameters(image.vector_overlay_settings(), true);
+            // Set vector overlay. The frontend sends empty settings (smoothing factor 0, file id 0) for an image without one.
+            const auto& vector_overlay = image.vector_overlay_settings();
+            if (vector_overlay.smoothing_factor() > 0 && (vector_overlay.stokes_intensity() >= 0 || vector_overlay.stokes_angle() >= 0)) {
+                OnSetVectorOverlayParameters(vector_overlay, true);
             }
         }
     }
@@ -2114,6 +2114,9 @@ bool Session::SendContourData(int file_id, bool ignore_empty, int channel) {
                     contour_set->set_decimation_factor(pixel_rounding);
                 }
             }
+            if (channel == CURRENT_Z && frame->CurrentZ() != contour_channel) {
+                return; // the image has moved on, and the contours of its new channel must not be mixed with these
+            }
             // Only use deflate compression if contours don't have ZSTD compression
             SendFileEvent(partial_response.file_id(), CARTA::EventType::CONTOUR_IMAGE_DATA, 0, partial_response, compression_level < 1);
         };
@@ -2176,13 +2179,18 @@ void Session::RegionDataStreams(int file_id, int region_id) {
 
 bool Session::SendVectorFieldData(int file_id) {
     if (_frames.count(file_id) && _frames.at(file_id)->IsValid()) {
+        auto frame = _frames.at(file_id);
+        int channel = frame->CurrentZ();
         // Set callback function
         auto callback = [&](CARTA::VectorOverlayTileData& partial_response) {
+            if (frame->CurrentZ() != channel) {
+                return; // the image has moved on, and the tiles of its new channel must not be mixed with these
+            }
             SendFileEvent(file_id, CARTA::EventType::VECTOR_OVERLAY_TILE_DATA, 0, partial_response);
         };
 
         // Do PI/PA calculations
-        if (_frames.at(file_id)->CalculateVectorField(callback)) {
+        if (frame->CalculateVectorField(callback)) {
             return true;
         }
         SendLogEvent("Error processing vector field image", {"vector field"}, CARTA::ErrorSeverity::WARNING);
@@ -2245,7 +2253,7 @@ void Session::SendLogEvent(const std::string& message, std::vector<std::string> 
 // *********************************************************************************
 // ANIMATION
 
-bool Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id) {
+std::shared_ptr<AnimationObject> Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_id) {
     CARTA::AnimationFrame start_frame, first_frame, last_frame, delta_frame;
     int file_id;
     uint32_t frame_rate;
@@ -2268,55 +2276,68 @@ bool Session::BuildAnimationObject(CARTA::StartAnimation& msg, uint32_t request_
 
     if (_frames.count(file_id)) {
         _frames.at(file_id)->SetAnimationViewSettings(msg.required_tiles());
-        _animation_object = std::unique_ptr<AnimationObject>(new AnimationObject(file_id, start_frame, first_frame, last_frame, delta_frame,
-            msg.matched_frames(), stokes_indices, frame_rate, looping, reverse_at_end, always_wait));
+        auto animation = std::make_shared<AnimationObject>(file_id, start_frame, first_frame, last_frame, delta_frame, msg.matched_frames(),
+            stokes_indices, frame_rate, looping, reverse_at_end, always_wait);
+        if (auto old_animation = std::atomic_exchange(&_animation_object, animation)) {
+            old_animation->_stop_called = true; // it may have been built only after the stop that was meant for it
+        }
         auto ack_message = Message::StartAnimationAck(true, _animation_id, "Starting animation");
         SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
-    } else {
-        auto ack_message = Message::StartAnimationAck(false, _animation_id, "Incorrect file ID");
-        SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
-        return false;
+        return animation;
     }
-    return true;
+    auto ack_message = Message::StartAnimationAck(false, _animation_id, "Incorrect file ID");
+    SendEvent(CARTA::EventType::START_ANIMATION_ACK, request_id, ack_message);
+    return nullptr;
 }
 
-void Session::ExecuteAnimationFrameInner(int animation_id) {
+void Session::ExecuteAnimationFrameInner(AnimationObject& animation, int animation_id) {
     CARTA::AnimationFrame curr_frame;
 
-    curr_frame = _animation_object->_next_frame;
-    auto active_file_id(_animation_object->_file_id);
+    curr_frame = animation._next_frame;
+    auto active_file_id(animation._file_id);
     if (_frames.count(active_file_id)) {
         auto active_frame = _frames.at(active_file_id);
 
         try {
             std::string err_message;
             auto active_frame_z = curr_frame.channel();
-            auto active_frame_stokes = _animation_object->_stokes_indices[curr_frame.stokes()];
+            if (curr_frame.stokes() < 0 || curr_frame.stokes() >= animation._stokes_indices.size()) {
+                SendLogEvent(fmt::format("Animation stopped: polarization index {} is not in its list", curr_frame.stokes()), {"animation"},
+                    CARTA::ErrorSeverity::ERROR);
+                animation._stop_called = true;
+                return;
+            }
+            auto active_frame_stokes = animation._stokes_indices[curr_frame.stokes()];
 
-            if ((_animation_object->_context).is_group_execution_cancelled()) {
+            if ((animation._context).is_group_execution_cancelled()) {
                 return;
             }
 
-            if (_animation_object->_stop_called) {
+            if (animation._stop_called) {
                 return;
             }
 
             bool z_changed(active_frame_z != active_frame->CurrentZ());
             bool stokes_changed(active_frame_stokes != active_frame->CurrentStokes());
 
-            _animation_object->_current_frame = curr_frame;
-            auto offset = active_frame_z - _animation_object->_first_frame.channel();
+            animation._current_frame = curr_frame;
+            auto offset = active_frame_z - animation._first_frame.channel();
 
             Timer t;
-            if (z_changed && offset >= 0 && !_animation_object->_matched_frames.empty()) {
-                std::vector<int32_t> file_ids_to_update;
+            if (z_changed && offset >= 0 && !animation._matched_frames.empty()) {
+                std::vector<std::pair<int32_t, int>> file_ids_to_update; // with their new channels
                 // Update z sequentially
-                for (auto& entry : _animation_object->_matched_frames) {
+                for (auto& entry : animation._matched_frames) {
                     auto file_id = entry.first;
                     auto& frame_numbers = entry.second;
                     bool is_active_frame = file_id == active_file_id;
+                    // After a stop, the frontend sets the channel of every image. Don't move any of them after that.
+                    std::unique_lock<std::mutex> lock(_frame_mutex);
+                    if (animation._stop_called) {
+                        break;
+                    }
                     if (_frames.count(file_id)) {
-                        auto& frame = _frames.at(file_id);
+                        auto frame = _frames.at(file_id);
                         // Skip out of bounds frames
                         if (!is_active_frame && offset >= frame_numbers.size()) {
                             spdlog::error("Animator: Missing entries in matched frame list for file {}", file_id);
@@ -2330,11 +2351,17 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                             } else {
                                 rounded_z = std::round(std::clamp(z_val, 0.0f, (float)(frame->Depth() - 1)));
                             }
-                            if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, frame->CurrentStokes(), err_message)) {
+                            int stokes = is_active_frame ? active_frame_stokes : frame->CurrentStokes();
+                            if (rounded_z != frame->CurrentZ() && frame->SetImageChannels(rounded_z, stokes, err_message)) {
                                 // Send image histogram and profiles
                                 // TODO: do we need to send this?
-                                UpdateImageData(file_id, true, z_changed, stokes_changed);
-                                file_ids_to_update.push_back(file_id);
+                                UpdateImageData(file_id, true, z_changed, false);
+                                file_ids_to_update.push_back({file_id, rounded_z});
+                                lock.unlock();
+                                if (stokes_changed) {
+                                    // This can read the whole cube, so it must not hold up closing an image
+                                    SendSpectralProfileData(file_id, CURSOR_REGION_ID, stokes_changed);
+                                }
                             } else {
                                 if (!err_message.empty()) {
                                     SendLogEvent(err_message, {"animation"}, CARTA::ErrorSeverity::ERROR);
@@ -2345,32 +2372,47 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                         spdlog::error("Animator: Missing matched frame list for file {}", file_id);
                     }
                 }
-                // Calculate and send images, contours and profiles
+                // Calculate and send images, contours and profiles. All images have moved to the new channel, so a stop must not skip any
+                // of them. Only closing an image or the session ends this early.
                 auto num_files = file_ids_to_update.size();
                 for (auto i = 0; i < num_files; i++) {
-                    auto file_id = file_ids_to_update[i];
+                    auto file_id = file_ids_to_update[i].first;
+                    auto new_z = file_ids_to_update[i].second;
                     bool is_active_frame = file_id == active_file_id;
+                    // If the frontend has set another channel since, that sends all data itself
+                    auto channel_replaced = [&]() { return _frames.at(file_id)->CurrentZ() != new_z; };
                     // Send contour data if required. Empty contour data messages are sent if there are no contour levels
-                    if (_animation_object->_stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     SendContourData(file_id, is_active_frame);
 
                     // Send vector field data if required
-                    if (_animation_object->_stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     SendVectorFieldData(file_id);
 
                     // Send tile data
-                    if (_animation_object->_stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
                     }
-                    OnAddRequiredTiles(_frames.at(file_id)->GetAnimationViewSettings(), CURRENT_Z, animation_id);
+                    if (!animation._stop_called) {
+                        OnAddRequiredTiles(_frames.at(file_id)->GetAnimationViewSettings(), CURRENT_Z, animation_id);
+                    }
 
                     // Send region histograms and profiles
-                    if (_animation_object->_stop_called) {
+                    if (AnimationCancelled(animation)) {
                         return;
+                    }
+                    if (channel_replaced()) {
+                        continue;
                     }
                     UpdateRegionData(file_id, ALL_REGIONS, z_changed, stokes_changed);
                 }
@@ -2378,31 +2420,31 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
                 if (active_frame->SetImageChannels(active_frame_z, active_frame_stokes, err_message)) {
                     // Send image histogram and profiles
                     bool send_histogram(true);
-                    if (_animation_object->_stop_called) {
+                    if (animation._stop_called) {
                         return;
                     }
                     UpdateImageData(active_file_id, send_histogram, z_changed, stokes_changed);
 
                     // Send contour data if required
-                    if (_animation_object->_stop_called) {
+                    if (animation._stop_called) {
                         return;
                     }
                     SendContourData(active_file_id);
 
                     // Send vector field data if required
-                    if (_animation_object->_stop_called) {
+                    if (animation._stop_called) {
                         return;
                     }
                     SendVectorFieldData(active_file_id);
 
                     // Send tile data
-                    if (_animation_object->_stop_called) {
+                    if (animation._stop_called) {
                         return;
                     }
                     OnAddRequiredTiles(active_frame->GetAnimationViewSettings(), CURRENT_Z, animation_id);
 
                     // Send region histograms and profiles
-                    if (_animation_object->_stop_called) {
+                    if (animation._stop_called) {
                         return;
                     }
                     UpdateRegionData(active_file_id, ALL_REGIONS, z_changed, stokes_changed);
@@ -2427,111 +2469,97 @@ void Session::ExecuteAnimationFrameInner(int animation_id) {
     }
 }
 
-bool Session::ExecuteAnimationFrame() {
+bool Session::ExecuteAnimationFrame(const std::shared_ptr<AnimationObject>& animation) {
     CARTA::AnimationFrame curr_frame;
     bool recycle_task = true;
 
-    if (!_animation_object->_file_open) {
+    if (animation->_waiting_flow_event) {
         return false;
     }
 
-    if (_animation_object->_waiting_flow_event) {
-        return false;
-    }
-
-    if (_animation_object->_stop_called) {
+    if (animation->_stop_called) {
         return false;
     }
 
     auto animation_id = _animation_id; // Make sure tile data message has an id
 
     auto wait_duration_ms = std::chrono::duration_cast<std::chrono::microseconds>(
-        _animation_object->_t_last + _animation_object->_frame_interval - std::chrono::high_resolution_clock::now());
+        animation->_t_last + animation->_frame_interval - std::chrono::high_resolution_clock::now());
 
-    if ((wait_duration_ms.count() < _animation_object->_wait_duration_ms) || _animation_object->_always_wait) {
+    if ((wait_duration_ms.count() < animation->_wait_duration_ms) || animation->_always_wait) {
         // Wait for time to execute next frame processing.
         std::this_thread::sleep_for(wait_duration_ms);
 
-        if (_animation_object->_stop_called) {
+        if (animation->_stop_called) {
             return false;
         }
 
-        curr_frame = _animation_object->_next_frame;
-        ExecuteAnimationFrameInner(animation_id);
+        curr_frame = animation->_next_frame;
+        ExecuteAnimationFrameInner(*animation, animation_id);
 
         CARTA::AnimationFrame tmp_frame;
-        CARTA::AnimationFrame delta_frame = _animation_object->_delta_frame;
+        CARTA::AnimationFrame delta_frame = animation->_delta_frame;
 
-        if (_animation_object->_going_forward) {
+        if (animation->_going_forward) {
             tmp_frame.set_channel(curr_frame.channel() + delta_frame.channel());
             tmp_frame.set_stokes(curr_frame.stokes() + delta_frame.stokes());
 
-            if ((tmp_frame.channel() > _animation_object->_last_frame.channel()) ||
-                (tmp_frame.stokes() > _animation_object->_last_frame.stokes())) {
-                if (_animation_object->_reverse_at_end) {
-                    _animation_object->_going_forward = false;
-                } else if (_animation_object->_looping) {
-                    tmp_frame.set_channel(_animation_object->_first_frame.channel());
-                    tmp_frame.set_stokes(_animation_object->_first_frame.stokes());
-                    _animation_object->_next_frame = tmp_frame;
+            if ((tmp_frame.channel() > animation->_last_frame.channel()) || (tmp_frame.stokes() > animation->_last_frame.stokes())) {
+                if (animation->_reverse_at_end) {
+                    animation->_going_forward = false;
+                } else if (animation->_looping) {
+                    tmp_frame.set_channel(animation->_first_frame.channel());
+                    tmp_frame.set_stokes(animation->_first_frame.stokes());
+                    animation->_next_frame = tmp_frame;
                 } else {
                     recycle_task = false;
                 }
             } else {
-                _animation_object->_next_frame = tmp_frame;
+                animation->_next_frame = tmp_frame;
             }
         } else { // going backwards;
             tmp_frame.set_channel(curr_frame.channel() - delta_frame.channel());
             tmp_frame.set_stokes(curr_frame.stokes() - delta_frame.stokes());
 
-            if ((tmp_frame.channel() < _animation_object->_first_frame.channel()) ||
-                (tmp_frame.stokes() < _animation_object->_first_frame.stokes())) {
-                if (_animation_object->_reverse_at_end) {
-                    _animation_object->_going_forward = true;
-                } else if (_animation_object->_looping) {
-                    tmp_frame.set_channel(_animation_object->_last_frame.channel());
-                    tmp_frame.set_stokes(_animation_object->_last_frame.stokes());
-                    _animation_object->_next_frame = tmp_frame;
+            if ((tmp_frame.channel() < animation->_first_frame.channel()) || (tmp_frame.stokes() < animation->_first_frame.stokes())) {
+                if (animation->_reverse_at_end) {
+                    animation->_going_forward = true;
+                } else if (animation->_looping) {
+                    tmp_frame.set_channel(animation->_last_frame.channel());
+                    tmp_frame.set_stokes(animation->_last_frame.stokes());
+                    animation->_next_frame = tmp_frame;
                 } else {
                     recycle_task = false;
                 }
             } else {
-                _animation_object->_next_frame = tmp_frame;
+                animation->_next_frame = tmp_frame;
             }
         }
-        _animation_object->_t_last = std::chrono::high_resolution_clock::now();
+        animation->_t_last = std::chrono::high_resolution_clock::now();
     }
     return recycle_task;
 }
 
-void Session::StopAnimation(int file_id, const CARTA::AnimationFrame& frame) {
-    if (!_animation_object) {
-        return;
+void Session::StopAnimation() {
+    if (auto animation = std::atomic_load(&_animation_object)) {
+        animation->_stop_called = true;
     }
-
-    if (_animation_object->_file_id != file_id) {
-        spdlog::error(
-            "{} Session::StopAnimation called with file id {}. Expected file id {}", fmt::ptr(this), file_id, _animation_object->_file_id);
-        return;
-    }
-
-    _animation_object->_stop_called = true;
 }
 
-int Session::CalculateAnimationFlowWindow() {
+int Session::CalculateAnimationFlowWindow(const std::shared_ptr<AnimationObject>& animation) {
     int gap;
 
-    if (_animation_object->_going_forward) {
-        if (_animation_object->_delta_frame.channel()) {
-            gap = _animation_object->_current_frame.channel() - (_animation_object->_last_flow_frame).channel();
+    if (animation->_going_forward) {
+        if (animation->_delta_frame.channel()) {
+            gap = animation->_current_frame.channel() - (animation->_last_flow_frame).channel();
         } else {
-            gap = _animation_object->_current_frame.stokes() - (_animation_object->_last_flow_frame).stokes();
+            gap = animation->_current_frame.stokes() - (animation->_last_flow_frame).stokes();
         }
     } else { // going in reverse.
-        if (_animation_object->_delta_frame.channel()) {
-            gap = (_animation_object->_last_flow_frame).channel() - _animation_object->_current_frame.channel();
+        if (animation->_delta_frame.channel()) {
+            gap = (animation->_last_flow_frame).channel() - animation->_current_frame.channel();
         } else {
-            gap = (_animation_object->_last_flow_frame).stokes() - _animation_object->_current_frame.stokes();
+            gap = (animation->_last_flow_frame).stokes() - animation->_current_frame.stokes();
         }
     }
 
@@ -2539,32 +2567,31 @@ int Session::CalculateAnimationFlowWindow() {
 }
 
 void Session::HandleAnimationFlowControlEvt(CARTA::AnimationFlowControl& message) {
+    auto animation = std::atomic_load(&_animation_object);
+    if (!animation) {
+        // The frontend confirms tiles as soon as Play is pressed, also before a worker thread has started the animation
+        return;
+    }
+
     int gap;
 
-    _animation_object->_last_flow_frame = message.received_frame();
+    animation->_last_flow_frame = message.received_frame();
 
-    gap = CalculateAnimationFlowWindow();
+    gap = CalculateAnimationFlowWindow(animation);
 
-    if (_animation_object->_waiting_flow_event) {
-        if (gap <= CurrentFlowWindowSize()) {
-            _animation_object->_waiting_flow_event = false;
-            OnMessageTask* tsk = new AnimationTask(this);
+    if (animation->_waiting_flow_event) {
+        if (gap <= animation->CurrentFlowWindowSize()) {
+            animation->_waiting_flow_event = false;
+            OnMessageTask* tsk = new AnimationTask(this, animation);
             ThreadManager::QueueTask(tsk);
         }
     }
 }
 
 void Session::CheckCancelAnimationOnFileClose(int file_id) {
-    if (!_animation_object) {
-        return;
-    }
-    _animation_object->_file_open = false;
-    _animation_object->CancelExecution();
-}
-
-void Session::CancelExistingAnimation() {
-    if (_animation_object) {
-        _animation_object->CancelExecution();
+    if (auto animation = std::atomic_load(&_animation_object)) {
+        animation->_stop_called = true;
+        animation->CancelExecution();
     }
 }
 

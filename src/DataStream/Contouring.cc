@@ -25,7 +25,7 @@ void TraceSegment(const float* image, std::vector<bool>& visited, int64_t width,
     int orig_side = side;
 
     bool first_iteration = true;
-    bool done = (i < 0 || i >= width - 1 || (j < 0 && j >= height - 1));
+    bool done = (i < 0 || i >= width - 1 || j < 0 || j >= height - 1);
 
     while (!done) {
         bool flag = false;
@@ -52,7 +52,8 @@ void TraceSegment(const float* image, std::vector<bool>& visited, int64_t width,
                     y = (level - b) / (c - b) + j;
                     break;
                 case Edge::BottomEdge:
-                    x = (level - c) / (d - c) + i;
+                    // Measured from c, because d can be infinite here
+                    x = i + 1 - (level - c) / (d - c);
                     y = j + 1;
                     break;
                 case Edge::LeftEdge:
