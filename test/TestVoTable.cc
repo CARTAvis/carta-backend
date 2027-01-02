@@ -5,6 +5,7 @@
 */
 
 #include <gtest/gtest.h>
+#include <fstream>
 #include "CommonTestUtilities.h"
 #include "Table/Table.h"
 
@@ -423,4 +424,18 @@ TEST_F(VoTableTest, CorrectScalarData) {
     EXPECT_FLOAT_EQ(scalar2_vals[0], 2.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[1], 4.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[2], 6.0f);
+}
+
+TEST_F(VoTableTest, ArrayOfOneIsScalar) {
+    auto path = TestRoot() / "data" / "generated" / "array_of_one.xml";
+    std::ofstream(path) << R"(<?xml version="1.0"?>
+<VOTABLE version="1.4" xmlns="http://www.ivoa.net/xml/VOTable/v1.3"><RESOURCE><TABLE>
+<FIELD name="flux" datatype="float" arraysize="1"/>
+<DATA><TABLEDATA><TR><TD>1.5</TD></TR><TR><TD>2.5</TD></TR></TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>)";
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto flux = DataColumn<float>::TryCast(table["flux"]);
+    ASSERT_NE(flux, nullptr);
+    EXPECT_EQ(flux->entries, std::vector<float>({1.5, 2.5}));
 }

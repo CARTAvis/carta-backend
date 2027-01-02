@@ -7,6 +7,7 @@
 #ifndef CARTA_SRC_TABLE_TABLECONTROLLER_H_
 #define CARTA_SRC_TABLE_TABLECONTROLLER_H_
 
+#include <atomic>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -42,7 +43,7 @@ public:
         std::function<void(const CARTA::CatalogFilterResponse&)> partial_results_callback);
 
     void StopGettingFileList() {
-        _stop_getting_file_list = true;
+        ++_file_list_stops;
     }
     void SetProgressCallBack(const std::function<void(CARTA::ListProgress)>& progress_callback) {
         _progress_callback = progress_callback;
@@ -58,7 +59,7 @@ protected:
     std::unordered_map<int, TableViewCache> _view_cache;
 
 private:
-    volatile bool _stop_getting_file_list;
+    std::atomic<int> _file_list_stops = 0;
     volatile bool _first_report_made;
     std::function<void(CARTA::ListProgress)> _progress_callback;
     std::string _top_level_folder;

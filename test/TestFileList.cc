@@ -4,10 +4,13 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <fstream>
+
 #include <gtest/gtest.h>
 
 #include "CommonTestUtilities.h"
 #include "FileList/FileListHandler.h"
+#include "Table/TableController.h"
 #include "Util/Message.h"
 
 using namespace carta;
@@ -196,4 +199,22 @@ TEST_F(FileListTest, TestFilterModes) {
     auto request4 = FileListTest::FileListRequest("data/images/mix/M17_SWex_unit.image", CARTA::FileListFilterMode::AllFiles);
     response = RequestFileList(TestRoot(), "", request4);
     TestFileListResponse(response, 1, 0);
+}
+
+TEST_F(FileListTest, CatalogListWithBadLink) {
+    auto folder = fs::temp_directory_path() / "carta_catalog_link_test";
+    fs::remove_all(folder);
+    fs::create_directories(folder);
+    std::ofstream(folder / "table.xml") << "<?xml";
+    fs::create_symlink("link", folder / "link");
+
+    CARTA::CatalogListRequest request;
+    request.set_directory(folder.string());
+    CARTA::CatalogListResponse response;
+    TableController().OnFileListRequest(request, response);
+    fs::remove_all(folder);
+
+    EXPECT_TRUE(response.success());
+    ASSERT_EQ(response.files_size(), 1);
+    EXPECT_EQ(response.files(0).name(), "table.xml");
 }

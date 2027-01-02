@@ -295,29 +295,22 @@ global configuration files, respectively.
     for (const auto& arg : positional_arguments) {
         fs::path p(arg);
         std::error_code error_code;
-        if (fs::exists(p, error_code)) {
-            if (fs::is_directory(p, error_code)) {
-                auto image_type = casacore::ImageOpener::imageType(p.string());
-                if (image_type == casacore::ImageOpener::AIPSPP || image_type == casacore::ImageOpener::MIRIAD ||
-                    image_type == casacore::ImageOpener::IMAGECONCAT || image_type == casacore::ImageOpener::IMAGEEXPR ||
-                    image_type == casacore::ImageOpener::COMPLISTIMAGE) {
-                    file_paths.push_back(p);
-                } else {
-                    starting_folder = p.string();
-                    // Exit loop after first folder has been found and remove all existing files
-                    file_paths.clear();
-                    break;
-                }
-            } else if (!fs::is_regular_file(p, error_code)) {
-                // Ignore invalid files
+        if (fs::is_directory(p, error_code)) {
+            auto image_type = casacore::ImageOpener::imageType(p.string());
+            if (image_type == casacore::ImageOpener::AIPSPP || image_type == casacore::ImageOpener::MIRIAD ||
+                image_type == casacore::ImageOpener::IMAGECONCAT || image_type == casacore::ImageOpener::IMAGEEXPR ||
+                image_type == casacore::ImageOpener::COMPLISTIMAGE) {
+                file_paths.push_back(p);
+            } else {
+                starting_folder = p.string();
+                // Exit loop after first folder has been found and remove all existing files
                 file_paths.clear();
                 break;
-            } else {
-                file_paths.push_back(p);
             }
+        } else if (fs::is_regular_file(p, error_code)) {
+            file_paths.push_back(p);
         } else {
-            // Ignore invalid files
-            file_paths.clear();
+            warning_msgs.push_back(fmt::format("Ignoring '{}': it is not a file or folder that can be opened.", arg));
         }
     }
 
