@@ -185,7 +185,7 @@ private:
         GetImageData(residual_data, residual_image.image, 0);
         std::vector<CARTA::GaussianComponent> result_values(
             fitting_response.result_values().begin(), fitting_response.result_values().end());
-        std::vector<float> expect_model_data = Gaussian(result_values);
+        std::vector<float> expect_model_data = Gaussian(result_values, fitting_response.offset_value());
 
         EXPECT_EQ(model_image.name, filename.substr(0, filename.length() - 5) + "_model.fits");
         EXPECT_EQ(model_data.size(), 128 * 128);
@@ -200,8 +200,9 @@ private:
         }
     }
 
-    static std::vector<float> Gaussian(const std::vector<CARTA::GaussianComponent>& result_values) {
-        std::vector<float> result(128 * 128, 0.0);
+protected:
+    static std::vector<float> Gaussian(const std::vector<CARTA::GaussianComponent>& result_values, double offset = 0.0) {
+        std::vector<float> result(128 * 128, offset);
         size_t n = result_values.size();
         for (size_t k = 0; k < n; k++) {
             CARTA::GaussianComponent component = result_values[k];
@@ -271,6 +272,31 @@ TEST_F(ImageFittingTest, FitIgnoresBlankAndInfinitePixels) {
     }
 }
 
+TEST_F(ImageFittingTest, MostPixelsWithSameValue) {
+    // A source with noise in the middle, and one value or blank pixels around it
+    auto fit = [](float surroundings, CARTA::FittingResponse& response) {
+        std::vector<float> image = Gaussian({Message::GaussianComponent(Message::DoublePoint(63, 61), 1, Message::DoublePoint(12, 8), 0)});
+        for (int i = 0; i < image.size(); ++i) {
+            const bool observed = abs(i % 128 - 63) <= 30 && abs(i / 128 - 63) <= 30;
+            image[i] = observed ? image[i] + 0.01 * sin(double(i) * i) : surroundings;
+        }
+        std::vector<CARTA::GaussianComponent> initial_values = {
+            Message::GaussianComponent(Message::DoublePoint(62, 62), 0.9, Message::DoublePoint(13, 7), 5)};
+        carta::ImageFitter image_fitter;
+        return image_fitter.FitImage(128, 128, image.data(), 0.0, "", initial_values, {false, false, false, false, false, false, true}, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, response, [](float) {});
+    };
+
+    CARTA::FittingResponse blank, zero;
+    ASSERT_TRUE(fit(std::numeric_limits<float>::quiet_NaN(), blank));
+    ASSERT_TRUE(fit(0, zero)) << zero.message();
+    EXPECT_NEAR(zero.result_values(0).amp(), 1, 0.01);
+    EXPECT_NEAR(zero.result_values(0).fwhm().x(), 12, 0.1);
+    EXPECT_NEAR(zero.result_values(0).fwhm().y(), 8, 0.1);
+    // the errors are proportional to the estimated noise
+    EXPECT_NEAR(zero.result_errors(0).amp() / blank.result_errors(0).amp(), 1, 0.05);
+}
+
 TEST_F(ImageFittingTest, AllParametersFixed) {
     SetInitialValues({1, 64, 64, 20, 20, 10, 135});
     SetFixedParams(std::vector<bool>(7, true));
@@ -301,6 +327,53 @@ TEST_F(ImageFittingTest, BackgroundUnfixedFitting) {
     SetInitialValues(gaussian_model);
     SetFixedParams(fixed_params);
     FitImage(path);
+}
+
+TEST_F(ImageFittingTest, BackgroundUnfixedWithGeneratedInitialValues) {
+    std::vector<float> image = Gaussian({Message::GaussianComponent(Message::DoublePoint(63, 61), 1, Message::DoublePoint(12, 8), 30)});
+    for (size_t i = 0; i < image.size(); ++i) {
+        image[i] += 0.1 + 0.01 * sin(double(i) * i);
+    }
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const auto nan_point = Message::DoublePoint(nan, nan);
+    std::vector<CARTA::GaussianComponent> initial_values = {Message::GaussianComponent(nan_point, nan, nan_point, nan)};
+
+    CARTA::FittingResponse response;
+    carta::ImageFitter image_fitter;
+    ASSERT_TRUE(image_fitter.FitImage(128, 128, image.data(), 0.0, "Jy/pixel", initial_values, std::vector<bool>(7, false), 0.0,
+        CARTA::FittingSolverType::Cholesky, false, false, response, [](float) {}));
+    EXPECT_NEAR(response.offset_value(), 0.1, 0.001);
+    EXPECT_NEAR(response.result_values(0).amp(), 1, 0.01);
+    EXPECT_NEAR(response.integrated_flux_values(0), M_PI * 12 * 8 / 4 / log(2), 1);
+}
+
+TEST_F(ImageFittingTest, WidthsArePositiveAndOrdered) {
+    std::vector<float> image = Gaussian({Message::GaussianComponent(Message::DoublePoint(63, 61), 1, Message::DoublePoint(12, 8), 30)});
+    for (size_t i = 0; i < image.size(); ++i) {
+        image[i] += 0.01 * sin(double(i) * i); // the solver needs some noise
+    }
+
+    auto check = [&](double fwhm_x, double fwhm_y, double pa, std::vector<bool> fixed, std::vector<double> expected) {
+        SCOPED_TRACE(fmt::format("start at {} x {}, {} deg", fwhm_x, fwhm_y, pa));
+        std::vector<CARTA::GaussianComponent> initial_values = {
+            Message::GaussianComponent(Message::DoublePoint(63, 61), 1, Message::DoublePoint(fwhm_x, fwhm_y), pa)};
+        CARTA::FittingResponse response;
+        carta::ImageFitter image_fitter;
+        ASSERT_TRUE(image_fitter.FitImage(128, 128, image.data(), 0.0, "Jy/pixel", initial_values, fixed, 0.0,
+            CARTA::FittingSolverType::Cholesky, false, false, response, [](float) {}));
+        EXPECT_NEAR(response.result_values(0).fwhm().x(), expected[0], 0.1);
+        EXPECT_NEAR(response.result_values(0).fwhm().y(), expected[1], 0.1);
+        EXPECT_NEAR(response.result_values(0).pa(), expected[2], 1);
+        EXPECT_NEAR(response.integrated_flux_values(0), M_PI * 12 * 8 / 4 / log(2), 1);
+    };
+
+    const std::vector<bool> free = {false, false, false, false, false, false, true};
+    check(-11, 9, 25, free, {12, 8, 30});
+    check(9, 11, 115, free, {12, 8, 30});
+    check(9, 11, -65, free, {12, 8, 30});
+    // the user's own values stay where they are
+    check(9, 11, 120, {false, false, false, false, false, true, true}, {8, 12, 120});
+    check(8, 11, 115, {false, false, false, true, false, false, true}, {8, 12, 120});
 }
 
 TEST_F(ImageFittingTest, FluxUsesBeamOfCurrentPlane) {
@@ -412,6 +485,52 @@ TEST_F(ImageFittingTest, NoFluxForPolarizationNotInJy) {
         GeneratedImage model_image, residual_image;
         ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
         EXPECT_EQ(response.integrated_flux_values_size(), num_fluxes);
+    }
+}
+
+TEST_F(ImageFittingTest, NoFluxForPvImage) {
+    // The beam area can't be compared with a pixel of angle times frequency
+    const int size(48);
+    casacore::Array<float> pixels(casacore::IPosition(2, size, size));
+    size_t i(0);
+    for (auto& pixel : pixels) {
+        const double dx(int(i % size) - 24), dy(int(i / size) - 24);
+        pixel = exp(-4 * log(2) * (dx * dx + dy * dy) / 64);
+        ++i;
+    }
+    casacore::Matrix<double> pc(2, 2, 0.0);
+    pc.diagonal() = 1.0;
+
+    for (bool reverse : {false, true}) {
+        SCOPED_TRACE(reverse ? "frequency on x" : "frequency on y");
+        casacore::Vector<casacore::String> names(2, "Offset"), units(2, "arcsec");
+        casacore::Vector<double> increments(2, 1.0);
+        const int spectral_axis(reverse ? 0 : 1);
+        names(spectral_axis) = "Frequency";
+        units(spectral_axis) = "Hz";
+        increments(spectral_axis) = 5e4;
+        casacore::CoordinateSystem coords;
+        coords.addCoordinate(
+            casacore::LinearCoordinate(names, units, casacore::Vector<double>(2, 0.0), increments, pc, casacore::Vector<double>(2, 0.0)));
+        auto image = std::make_shared<casacore::TempImage<float>>(casacore::TiledShape(pixels.shape()), coords);
+        casacore::ImageInfo info;
+        info.setRestoringBeam(
+            casacore::GaussianBeam(casacore::Quantity(5, "arcsec"), casacore::Quantity(4, "arcsec"), casacore::Quantity(0, "deg")));
+        image->setImageInfo(info);
+        image->setUnits("Jy/beam");
+        image->put(pixels);
+        Frame frame(0, FileLoader::GetLoader(image, "pv-test"), "0");
+
+        CARTA::FittingRequest request;
+        *request.add_initial_values() = Message::GaussianComponent(Message::DoublePoint(23, 23), 1, Message::DoublePoint(7, 7), 0);
+        for (bool fixed : {false, false, false, false, false, false, true}) {
+            request.add_fixed_params(fixed);
+        }
+        CARTA::FittingResponse response;
+        GeneratedImage model_image, residual_image;
+        ASSERT_TRUE(frame.FitImage(request, response, model_image, residual_image, [](float) {})) << response.message();
+        EXPECT_NEAR(response.result_values(0).amp(), 1, 0.01);
+        EXPECT_EQ(response.integrated_flux_values_size(), 0);
     }
 }
 

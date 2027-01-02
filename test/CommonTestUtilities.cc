@@ -120,7 +120,8 @@ std::vector<FluxDensityCase> FluxDensityCases() {
     double nan = std::numeric_limits<double>::quiet_NaN();
     return {{"Jy/beam", true, per_beam}, {"Jy.beam-1", true, per_beam}, {"Jy/pixel", true, 1.0}, {"Jy/arcsec2", true, pixel_arcsec2},
         {"Jy.arcsec-2", true, pixel_arcsec2}, {"MJy/sr", true, per_sr}, {"Jy.sr-1", true, per_sr}, {"K", true, pixel_arcsec2},
-        {"km/s", true, nan}, {"", true, nan}, {"K", false, pixel_arcsec2}, {"Jy/beam", false, nan}};
+        {"mK", true, pixel_arcsec2}, {"uK", true, pixel_arcsec2}, {"km/s", true, nan}, {"", true, nan}, {"K", false, pixel_arcsec2},
+        {"Jy/beam", false, nan}};
 }
 
 void PrintTo(const FluxDensityCase& flux_case, std::ostream* os) {
