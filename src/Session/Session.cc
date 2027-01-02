@@ -27,6 +27,7 @@
 #include "ImageData/FitsLoader.h"
 #include "ImageGenerators/ImageGenerator.h"
 #include "Logger/Logger.h"
+#include "Main/Exit.h"
 #include "OnMessageTask.h"
 #include "ThreadManager/ThreadManager.h"
 #include "Timer/Timer.h"
@@ -83,19 +84,12 @@ Session::Session(uWS::WebSocket<false, true, PerSocketData>* ws, uWS::Loop* loop
 static int __exit_backend_timer = 0;
 
 void ExitNoSessions(int s) {
-    if (Session::NumberOfSessions() > 0) {
-        struct sigaction sig_handler;
-        sig_handler.sa_handler = nullptr;
-        sigemptyset(&sig_handler.sa_mask);
-        sig_handler.sa_flags = 0;
-        sigaction(SIGINT, &sig_handler, nullptr);
-    } else {
+    // Once a session has connected, the timer stops
+    if (Session::NumberOfSessions() == 0) {
         --__exit_backend_timer;
         if (!__exit_backend_timer) {
             spdlog::info("No sessions timeout.");
-            ThreadManager::ExitEventHandlingThreads();
-            logger::FlushLogFile();
-            exit(0);
+            ExitBackend(0);
         }
         alarm(1);
     }
@@ -116,7 +110,7 @@ Session::~Session() {
             }
             struct sigaction sig_handler;
             sig_handler.sa_handler = ExitNoSessions;
-            sigemptyset(&sig_handler.sa_mask);
+            sig_handler.sa_mask = ExitSignals();
             sig_handler.sa_flags = 0;
             sigaction(SIGALRM, &sig_handler, nullptr);
             struct itimerval itimer;
@@ -139,7 +133,7 @@ void Session::SetInitExitTimeout(int secs) {
     __exit_backend_timer = secs;
     struct sigaction sig_handler;
     sig_handler.sa_handler = ExitNoSessions;
-    sigemptyset(&sig_handler.sa_mask);
+    sig_handler.sa_mask = ExitSignals();
     sig_handler.sa_flags = 0;
     sigaction(SIGALRM, &sig_handler, nullptr);
     alarm(1);
