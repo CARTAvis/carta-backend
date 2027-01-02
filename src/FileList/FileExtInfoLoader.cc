@@ -16,6 +16,7 @@
 
 #include <casacore/casa/Quanta/MVAngle.h>
 #include <casacore/coordinates/Coordinates/DirectionCoordinate.h>
+#include <casacore/coordinates/Coordinates/LinearCoordinate.h>
 #include <casacore/coordinates/Coordinates/SpectralCoordinate.h>
 #include <casacore/images/Images/FITSImage.h>
 #include <casacore/images/Images/ImageFITSConverter.h>
@@ -861,6 +862,16 @@ void FileExtInfoLoader::AddComputedEntries(CARTA::FileInfoExtended& extended_inf
     AddCoordRanges(extended_info, image->coordinates(), image->shape());
 }
 
+static casacore::String GetAxisUnit(casacore::String unit) {
+    NormalizeUnit(unit);
+    // An image with a unit that casacore doesn't know fails to open, so try the part before the slash
+    if (unit.contains("/") && !casacore::UnitVal::check(unit)) {
+        unit = unit.before("/");
+        NormalizeUnit(unit);
+    }
+    return unit;
+}
+
 void FileExtInfoLoader::AddComputedEntriesFromHeaders(
     CARTA::FileInfoExtended& extended_info, const AxesInfo& axes, CompressedFits* compressed_fits) {
     // Convert display axis1 and axis2 header_entries into computed_entries;
@@ -948,17 +959,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
         } else if (entry_name.find("CUNIT") == 0) {
             // coordinate units
             if (entry_name.find("CUNIT" + disp1_suffix) == 0) {
-                disp1_cunit = entry.value();
-                if (disp1_cunit.contains("/")) {
-                    disp1_cunit = disp1_ctype.before("/");
-                }
-                NormalizeUnit(disp1_cunit);
+                disp1_cunit = GetAxisUnit(entry.value());
             } else if (entry_name.find("CUNIT" + disp2_suffix) == 0) {
-                disp2_cunit = entry.value();
-                if (disp2_cunit.contains("/")) {
-                    disp2_cunit = disp2_cunit.before("/");
-                }
-                NormalizeUnit(disp2_cunit);
+                disp2_cunit = GetAxisUnit(entry.value());
             } else if (entry_name.find("CUNIT" + spectral_suffix) == 0) {
                 spectral_cunit = entry.value();
                 NormalizeUnit(spectral_cunit);
@@ -1067,9 +1070,9 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
     }
 
     if (found_velref) {
-        // VELREF : 1 LSR, 2 HEL, 3 OBS, +256 Radio
+        // VELREF : 1 LSR, 2 HEL, 3 OBS, casacore also writes 4 to 7 for other frames, +256 Radio
         auto value = "UNKNOWN";
-        if (velref < 4) {
+        if (velref < 256) {
             value = "OPTICAL";
         } else if (velref > 256) {
             value = "RADIO";
@@ -1087,12 +1090,21 @@ void FileExtInfoLoader::AddComputedEntriesFromHeaders(
             auto xform = compressed_fits->GetTransformMatrix();
             auto proj_type = casacore::Projection::type(projection);
             auto to_rad = M_PI / 180.0;
-            casacore::DirectionCoordinate dir_coord(frame_type, proj_type, disp1_crval * to_rad, disp2_crval * to_rad, disp1_cdelt * to_rad,
-                disp2_cdelt * to_rad, xform, disp1_crpix - 1, disp2_crpix - 1);
-            casacore::Vector<casacore::String> units(2);
-            units = "rad";
-            dir_coord.setWorldAxisUnits(units);
-            coordsys.addCoordinate(dir_coord);
+            try {
+                casacore::DirectionCoordinate dir_coord(frame_type, proj_type, disp1_crval * to_rad, disp2_crval * to_rad,
+                    disp1_cdelt * to_rad, disp2_cdelt * to_rad, xform, disp1_crpix - 1, disp2_crpix - 1);
+                casacore::Vector<casacore::String> units(2);
+                units = "rad";
+                dir_coord.setWorldAxisUnits(units);
+                coordsys.addCoordinate(dir_coord);
+            } catch (const casacore::AipsError& err) {
+                // casacore does not support some projections, such as TAN-SIP
+                spdlog::debug("No direction ranges for compressed FITS: {}", err.getMesg());
+            }
+        }
+        if (coordsys.nCoordinates() == 0) {
+            // Placeholder, so that the spectral and stokes axis numbers match the image shape
+            coordsys.addCoordinate(casacore::LinearCoordinate(2));
         }
 
         // Make a spectral coordinate (if any) and add it to the coordinate system
@@ -1373,8 +1385,8 @@ void FileExtInfoLoader::SplitCtypeDescriptor(std::string& ctype, std::string& de
         // Get descriptor then remove it from ctype
         descriptor = ctype.substr(delim_pos, std::string::npos);
         ctype = ctype.substr(0, delim_pos);
-        auto desc_start = descriptor.find_first_not_of('-');
-        descriptor = descriptor.substr(desc_start, std::string::npos);
+        // Leaves an empty descriptor if there is nothing after the dashes
+        descriptor.erase(0, descriptor.find_first_not_of('-'));
     }
 }
 

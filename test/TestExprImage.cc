@@ -4,13 +4,19 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <casacore/coordinates/Coordinates/CoordinateUtil.h>
+#include <casacore/images/Images/PagedImage.h>
 #include <gtest/gtest.h>
+
+#include <chrono>
+#include <thread>
 
 #include "CommonTestUtilities.h"
 #include "ImageData/CartaHdf5Image.h"
 #include "ImageData/FileLoader.h"
 #include "Logger/Logger.h"
 #include "Main/ProgramSettings.h"
+#include "Session/Session.h"
 
 using namespace carta;
 
@@ -138,6 +144,33 @@ TEST_F(ImageExprTest, ImageExprTwoDirs) {
     fits_loader->OpenFile("");
     casacore::IPosition fits_shape(fits_loader->GetShape());
     ASSERT_EQ(fits_shape, expr_shape);
+}
+
+TEST_F(ImageExprTest, ComplexImageNames) {
+    class ComplexImageSession : public Session {
+    public:
+        ComplexImageSession() : Session(nullptr, nullptr, 0, "", nullptr) {}
+        ~ComplexImageSession() {
+            // Opening an image queues a statistics task, which uses the session until it is deleted
+            while (GetRefCount() > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+        }
+    };
+
+    auto folder = TestRoot() / "data" / "generated";
+    for (std::string name : {"complex.im", "J1234-5678.im", "3C273.im", "my map.im", "J12:34.im", "a\\b.im", "it's.im", "\"3C\" it's.im"}) {
+        {
+            casacore::PagedImage<casacore::Complex> image(
+                casacore::TiledShape(casacore::IPosition(2, 4, 4)), casacore::CoordinateUtil::defaultCoords2D(), (folder / name).string());
+            image.set(casacore::Complex(3, 4));
+        }
+        CARTA::OpenFile message;
+        message.set_directory(folder);
+        message.set_file(name);
+        ComplexImageSession session;
+        EXPECT_TRUE(session.OnOpenFile(message, 0, true)) << name;
+    }
 }
 
 TEST_F(ImageExprTest, ImageExprOutsideTopLevelFolder) {

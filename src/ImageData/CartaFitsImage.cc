@@ -118,33 +118,8 @@ casacore::Bool CartaFitsImage::doGetSlice(casacore::Array<float>& buffer, const 
     // Read section of data using cfitsio implicit data type conversion.
     // cfitsio scales the data by BSCALE and BZERO
     // Read data subset from image
-    bool ok(false);
-    switch (_equiv_bitpix) {
-        case 8: {
-            ok = GetDataSubset<unsigned char>(_equiv_bitpix, section, buffer);
-            break;
-        }
-        case 16: {
-            ok = GetDataSubset<short>(_equiv_bitpix, section, buffer);
-            break;
-        }
-        case 32: {
-            ok = GetDataSubset<int>(_equiv_bitpix, section, buffer);
-            break;
-        }
-        case 64: {
-            ok = GetDataSubset<LONGLONG>(_equiv_bitpix, section, buffer);
-            break;
-        }
-        case -32: {
-            ok = GetDataSubset<float>(_equiv_bitpix, section, buffer);
-            break;
-        }
-        case -64: {
-            ok = GetDataSubset<double>(_equiv_bitpix, section, buffer);
-            break;
-        }
-    }
+    // Integers are read as float too, so that blank pixels are NaN
+    bool ok = _equiv_bitpix == -64 ? GetDataSubset<double>(-64, section, buffer) : GetDataSubset<float>(-32, section, buffer);
 
     if (!ok) {
         spdlog::error("FITS read data failed.");
@@ -409,10 +384,10 @@ void CartaFitsImage::GetFitsHeaderString(int& nheaders, std::string& hdrstr) {
     // Set blanks used for integer datatypes (int value for NAN), for pixel mask
     if (bitpix > 0) {
         std::string key("BLANK");
-        int blank;
+        LONGLONG blank;
         char* comment(nullptr); // ignore
         status = 0;
-        fits_read_key(fptr, TINT, key.c_str(), &blank, comment, &status);
+        fits_read_key(fptr, TLONGLONG, key.c_str(), &blank, comment, &status);
         _has_blanks = !status;
     } else {
         // For float (-32) and double (-64) mask is represented by NaN

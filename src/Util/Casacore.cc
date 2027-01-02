@@ -332,9 +332,10 @@ void GetSpectralCoordPreferences(
             case casacore::SpectralCoordinate::VOPT: {
                 prefer_velocity = true;
 
-                // Check doppler type; oddly, native type can be VOPT but doppler is RADIO--?
+                // casacore reads a VOPT axis as a table but leaves its doppler at RADIO; a MIRIAD FELO axis is linear in frequency instead
                 casacore::MDoppler::Types vel_doppler(coord_sys.spectralCoordinate().velocityDoppler());
-                if ((vel_doppler == casacore::MDoppler::Z) || (vel_doppler == casacore::MDoppler::OPTICAL)) {
+                if ((vel_doppler == casacore::MDoppler::Z) || (vel_doppler == casacore::MDoppler::OPTICAL) ||
+                    coord_sys.spectralCoordinate().isTabular()) {
                     optical_velocity = true;
                 }
                 break;
