@@ -24,41 +24,28 @@ struct EnumClassHash {
     }
 };
 
+// Reads a dataset as type T. HDF5 converts from the number type in the file.
 template <typename T>
-const casacore::IPosition Hdf5Loader::GetStatsDataShapeTyped(FileInfo::Data ds) {
-    auto image = GetImage();
-    if (!image) {
-        return casacore::IPosition();
-    }
-
-    CartaHdf5Image* hdf5_image = dynamic_cast<CartaHdf5Image*>(image.get());
-    casacore::HDF5DataSet data_set(*(hdf5_image->Group()), DataSetToString(ds), (const T*)0);
-    return data_set.shape();
-}
-
-// TODO: We need to use the C API to read scalar datasets for now, but we should patch casacore to handle them correctly.
-template <typename S, typename D>
 std::unique_ptr<casacore::ArrayBase> Hdf5Loader::GetStatsDataTyped(FileInfo::Data ds) {
-    std::unique_ptr<casacore::ArrayBase> data(new casacore::Array<D>());
-
     auto image = GetImage();
     if (!image) {
-        return data;
+        throw casacore::HDF5Error("Cannot get dataset " + DataSetToString(ds) + " from invalid image.");
     }
+
+    auto shape = GetStatsDataShape(ds);
+    if (shape.empty()) { // scalar dataset
+        shape = casacore::IPosition(1, 1);
+    }
+    auto data = std::make_unique<casacore::Array<T>>(shape, T(0));
 
     CartaHdf5Image* hdf5_image = dynamic_cast<CartaHdf5Image*>(image.get());
-    casacore::HDF5DataSet data_set(*(hdf5_image->Group()), DataSetToString(ds), (const S*)0);
-
-    if (data_set.shape().size() == 0) {
-        // Scalar dataset hackaround
-        D value;
-        casacore::HDF5DataType data_type((D*)0);
-        H5Dread(data_set.getHid(), data_type.getHidMem(), H5S_ALL, H5S_ALL, H5P_DEFAULT, &value);
-        data.reset(new casacore::Array<D>(casacore::IPosition(1, 1), value));
-        return data;
+    casacore::HDF5DataType data_type((T*)0);
+    hid_t data_set = H5Dopen2(hdf5_image->Group()->getHid(), DataSetToString(ds).c_str(), H5P_DEFAULT);
+    herr_t status = H5Dread(data_set, data_type.getHidMem(), H5S_ALL, H5S_ALL, H5P_DEFAULT, data->data());
+    H5Dclose(data_set);
+    if (status < 0) {
+        throw casacore::HDF5Error("Cannot read dataset " + DataSetToString(ds) + ".");
     }
-
-    data_set.get(casacore::Slicer(casacore::IPosition(data_set.shape().size(), 0), data_set.shape()), *data.get());
     return data;
 }
 
