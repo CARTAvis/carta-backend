@@ -104,7 +104,7 @@ void RegionImporter::ParseRegionParameters(
     region_definition = std::regex_replace(region_definition, equals_spaces, "=");
 
     size_t next(0), current(0), end(region_definition.size());
-    bool is_property(false), is_quoted_string(false);
+    bool is_property(false), is_quoted_string(false), is_comment(false);
     std::string property_key;
 
     while (current < end) {
@@ -158,15 +158,19 @@ void RegionImporter::ParseRegionParameters(
                 }
                 is_property = true;
             } else {
-                if (!is_property) {
-                    parameters.push_back(item);
-                } else {
+                if (is_property) {
                     properties[property_key] += " " + item;
+                } else if (!is_comment) {
+                    parameters.push_back(item);
                 }
             }
         }
 
         if (next < end) {
+            if (region_definition[next] == '#' && !parameters.empty()) {
+                // Only properties are used after the # (a delimiter for DS9 only) which follows the region; other words are a comment
+                is_comment = true;
+            }
             current = next + 1;
         } else {
             current = next;
