@@ -4,8 +4,12 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 #include <gtest/gtest.h>
+
+#include <numeric>
+
 #include "CommonTestUtilities.h"
 #include "Table/Table.h"
+#include "Table/TableController.h"
 
 using namespace carta;
 
@@ -374,4 +378,143 @@ TEST_F(FitsTableTest, CorrectScalarData) {
     EXPECT_FLOAT_EQ(scalar2_vals[0], 2.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[1], 4.0f);
     EXPECT_FLOAT_EQ(scalar2_vals[2], 6.0f);
+}
+
+TEST_F(FitsTableTest, ColumnsAfterBitOrVariableLengthColumn) {
+    for (std::string format : {"12X", "1PE", "1PJ", "1PA", "1QE", "1QM"}) {
+        SCOPED_TRACE(format);
+        auto path = TestRoot() / "data" / "generated" / fmt::format("table_{}.fits", format);
+        const char* names[] = {"Skipped", "RA"};
+        const char* formats[] = {format.c_str(), "1D"};
+        std::vector<double> ra = {150.1, 150.2, 150.3};
+
+        fitsfile* fptr = nullptr;
+        int status(0);
+        fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+        fits_create_tbl(fptr, BINARY_TBL, ra.size(), 2, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+        fits_write_col(fptr, TDOUBLE, 2, 1, 1, ra.size(), ra.data(), &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        Table table(path);
+        ASSERT_TRUE(table.IsValid());
+        EXPECT_EQ(table["Skipped"]->data_type, CARTA::UnsupportedType);
+        auto ra_column = DataColumn<double>::TryCast(table["RA"]);
+        ASSERT_NE(ra_column, nullptr);
+        EXPECT_EQ(ra_column->entries, ra);
+    }
+}
+
+TEST_F(FitsTableTest, ColumnsOutsideRowAreUnsupported) {
+    // The repeat counts of the second case overflow, so that the row seems to be 8 bytes wide but its second column starts 1 TB further on
+    std::vector<std::vector<std::string>> cases = {{"1D", "0D"}, {"137438953472D", "1D", "2305842871774740480D"}};
+    for (auto& formats : cases) {
+        SCOPED_TRACE(formats[1]);
+        auto path = TestRoot() / "data" / "generated" / "table_outside_row.fits";
+        std::vector<char*> names(formats.size(), const_cast<char*>("Column"));
+        std::vector<char*> forms;
+        for (auto& format : formats) {
+            forms.push_back(format.data());
+        }
+
+        fitsfile* fptr = nullptr;
+        int status(0);
+        fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+        fits_create_tbl(fptr, BINARY_TBL, 3, formats.size(), names.data(), forms.data(), nullptr, "TABLE", &status);
+        fits_close_file(fptr, &status);
+        ASSERT_EQ(status, 0);
+
+        Table table(path);
+        ASSERT_TRUE(table.IsValid());
+        EXPECT_EQ(table[1]->data_type, CARTA::UnsupportedType);
+    }
+}
+
+TEST_F(FitsTableTest, SecondRowWidthIsIgnored) {
+    auto path = TestRoot() / "data" / "generated" / "table_second_naxis1.fits";
+    const char* names[] = {"RA"};
+    const char* formats[] = {"1D"};
+    std::vector<double> ra = {150.1, 150.2, 150.3};
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, ra.size(), 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_col(fptr, TDOUBLE, 1, 1, 1, ra.size(), ra.data(), &status);
+    fits_write_record(fptr, "NAXIS1  =                    1", &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto ra_column = DataColumn<double>::TryCast(table["RA"]);
+    ASSERT_NE(ra_column, nullptr);
+    EXPECT_EQ(ra_column->entries, ra);
+}
+
+TEST_F(FitsTableTest, IncompleteFile) {
+    auto path = TestRoot() / "data" / "generated" / "table_incomplete.fits";
+    const char* names[] = {"RA"};
+    const char* formats[] = {"1D"};
+    std::vector<double> ra(100);
+    std::iota(ra.begin(), ra.end(), 1.5);
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    LONGLONG data_start(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, ra.size(), 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_col(fptr, TDOUBLE, 1, 1, 1, ra.size(), ra.data(), &status);
+    fits_get_hduaddrll(fptr, nullptr, &data_start, nullptr, &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    // Only the padding after the last row is missing
+    auto table_end = data_start + ra.size() * sizeof(double);
+    ASSERT_GT(fs::file_size(path), table_end);
+    fs::resize_file(path, table_end);
+    Table complete_table(path);
+    ASSERT_TRUE(complete_table.IsValid());
+    EXPECT_EQ(DataColumn<double>::TryCast(complete_table["RA"])->entries, ra);
+
+    fs::resize_file(path, table_end - 1);
+    Table cut_off_table(path);
+    EXPECT_FALSE(cut_off_table.IsValid());
+    EXPECT_FALSE(cut_off_table.ParseError().empty());
+
+    // A client may still ask for rows of the refused catalog, because it isn't told about the failure when a session resumes
+    TableController controller;
+    CARTA::OpenCatalogFile open_request;
+    open_request.set_directory(path.parent_path().string());
+    open_request.set_name(path.filename().string());
+    open_request.set_file_id(1);
+    CARTA::OpenCatalogFileAck open_response;
+    controller.OnOpenFileRequest(open_request, open_response);
+    EXPECT_FALSE(open_response.success());
+    EXPECT_EQ(open_response.message(), cut_off_table.ParseError());
+    CARTA::CatalogFilterRequest filter_request;
+    filter_request.set_file_id(1);
+    EXPECT_NO_THROW(controller.OnFilterRequest(filter_request, [](const CARTA::CatalogFilterResponse&) {}));
+}
+
+TEST_F(FitsTableTest, TextEndsAtFirstNul) {
+    auto path = TestRoot() / "data" / "generated" / "table_text_nul.fits";
+    const char* names[] = {"Name"};
+    const char* formats[] = {"7A"};
+    // Padded with NULs, with leftover text after the NUL, as long as the column, with spaces before the NUL, and without text
+    std::string rows("M31\0\0\0\0M33\0oldNGC 224M 1  \0x \0old  ", 35);
+
+    fitsfile* fptr = nullptr;
+    int status(0);
+    fits_create_file(&fptr, ("!" + path.string()).c_str(), &status);
+    fits_create_tbl(fptr, BINARY_TBL, 5, 1, const_cast<char**>(names), const_cast<char**>(formats), nullptr, "TABLE", &status);
+    fits_write_tblbytes(fptr, 1, 1, rows.size(), reinterpret_cast<unsigned char*>(rows.data()), &status);
+    fits_close_file(fptr, &status);
+    ASSERT_EQ(status, 0);
+
+    Table table(path);
+    ASSERT_TRUE(table.IsValid());
+    auto column = DataColumn<std::string>::TryCast(table["Name"]);
+    ASSERT_NE(column, nullptr);
+    EXPECT_EQ(column->entries, (std::vector<std::string>{"M31", "M33", "NGC 224", "M 1", ""}));
 }
