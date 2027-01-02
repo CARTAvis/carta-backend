@@ -22,7 +22,8 @@ const casacore::String Image2DConvolver<T>::CLASS_NAME = "Image2DConvolver";
 
 template <class T>
 Image2DConvolver<T>::Image2DConvolver(const SPCIIT image, const casacore::Record* const& region, const casacore::String& mask,
-    const casacore::String& outname, const casacore::Bool overwrite, casa::ImageMomentsProgress* progress_monitor)
+    const casacore::String& outname, const casacore::Bool overwrite, casa::ImageMomentsProgress* progress_monitor,
+    const std::atomic<bool>& stop)
     : casa::ImageTask<T>(image, "", region, "", "", "", mask, outname, overwrite),
       _type(casacore::VectorKernel::GAUSSIAN),
       _scale(0),
@@ -30,7 +31,7 @@ Image2DConvolver<T>::Image2DConvolver(const SPCIIT image, const casacore::Record
       _minor(),
       _pa(),
       _axes(image->coordinates().directionAxesNumbers()),
-      _stop(false),
+      _stop(stop),
       _progress_monitor(progress_monitor) {
     this->_construct(true);
 }
@@ -82,8 +83,6 @@ void Image2DConvolver<T>::setKernel(
 
 template <class T>
 SPIIT Image2DConvolver<T>::convolve() {
-    _stop = false; // reset the flag for cancellation
-
     ThrowIf(_axes.nelements() != 2, "You must give two pixel axes to convolve");
 
     auto inc = this->_getImage()->coordinates().increment();
@@ -745,11 +744,6 @@ void Image2DConvolver<T>::_fillGaussian(Double& maxVal, Double& volume, casacore
             volume += val;
         }
     }
-}
-
-template <class T>
-void Image2DConvolver<T>::StopCalculation() {
-    _stop = true;
 }
 
 #endif // CARTA_SRC_IMAGEGENERATORS_IMAGE2DCONVOLVER_TCC_

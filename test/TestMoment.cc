@@ -4,8 +4,14 @@
    SPDX-License-Identifier: GPL-3.0-or-later
 */
 
+#include <chrono>
+#include <future>
+#include <thread>
+
 #include <gtest/gtest.h>
 
+#include "Frame/Frame.h"
+#include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageMoments.h"
 #include "Logger/Logger.h"
 
@@ -147,4 +153,148 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     int moment_axis(2);
 
     GenerateMoments(image, moment_axis);
+}
+
+// Moment requests for the same image that overlap
+class MomentFrame : public Frame {
+public:
+    using Frame::_image_mutex;
+    using Frame::Frame;
+
+    bool WaitForGenerators(size_t count) {
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (std::chrono::steady_clock::now() < deadline) {
+            {
+                std::lock_guard<std::mutex> guard(_moment_generators_mutex);
+                if (_moment_generators.size() == count) {
+                    return true;
+                }
+            }
+            std::this_thread::yield();
+        }
+        return false;
+    }
+};
+
+class ConcurrentMomentTest : public ::testing::Test {
+public:
+    struct Result {
+        CARTA::MomentResponse response;
+        std::vector<GeneratedImage> images;
+    };
+
+    void SetUp() override {
+        auto loader = carta::FileLoader::GetLoader(FitsImages() / "M17_SWex_unittest.fits");
+        _frame = std::make_shared<MomentFrame>(0, loader, "0");
+    }
+
+    static CARTA::MomentRequest Request(CARTA::Moment moment) {
+        CARTA::MomentRequest request;
+        request.set_file_id(0);
+        request.set_region_id(IMAGE_REGION_ID);
+        request.set_axis(CARTA::MomentAxis::SPECTRAL);
+        request.add_moments(moment);
+        request.set_mask(CARTA::MomentMask::None);
+        return request;
+    }
+
+    Result Calculate(CARTA::Moment moment, GeneratorProgressCallback progress_callback = [](float) {}) {
+        Result result;
+        auto request = Request(moment);
+        request.set_rest_freq(_frame->CoordinateSystem()->spectralCoordinate().restFrequency());
+        StokesRegion stokes_region;
+        EXPECT_TRUE(_frame->GetImageRegion(0, AxisRange(0, _frame->Depth() - 1), 0, stokes_region));
+        _frame->CalculateMoments(0, progress_callback, stokes_region, request, result.response, result.images);
+        return result;
+    }
+
+    // Starts the second request during the first one, and runs the action when the second one waits for the image
+    std::pair<Result, Result> CalculateDuringCalculation(
+        CARTA::Moment first, CARTA::Moment second, std::function<void()> action = []() {}) {
+        std::future<Result> second_result;
+        auto first_result = Calculate(first, [&](float) {
+            if (!second_result.valid()) {
+                second_result = std::async(std::launch::async, [&]() { return Calculate(second); });
+                EXPECT_TRUE(_frame->WaitForGenerators(2));
+                action();
+            }
+        });
+        EXPECT_TRUE(second_result.valid()) << "The first request reported no progress";
+        return {std::move(first_result), second_result.valid() ? second_result.get() : Result()};
+    }
+
+    static void ExpectCancelled(const Result& result) {
+        EXPECT_TRUE(result.response.cancel());
+        EXPECT_TRUE(result.images.empty());
+    }
+
+    static void ExpectSame(const Result& result, const Result& expected) {
+        EXPECT_EQ(result.response.DebugString(), expected.response.DebugString());
+        ASSERT_EQ(result.images.size(), 1);
+        ASSERT_EQ(expected.images.size(), 1);
+        EXPECT_EQ(result.images[0].name, expected.images[0].name);
+        MomentTest::CompareImageData(result.images[0].image, expected.images[0].image);
+    }
+
+protected:
+    std::shared_ptr<MomentFrame> _frame;
+};
+
+TEST_F(ConcurrentMomentTest, BothRequestsGetTheirMoments) {
+    auto first_alone = Calculate(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM);
+    auto second_alone = Calculate(CARTA::Moment::MAX_OF_THE_SPECTRUM);
+    ASSERT_TRUE(first_alone.response.success()) << first_alone.response.message();
+    ASSERT_TRUE(second_alone.response.success()) << second_alone.response.message();
+
+    auto [first, second] = CalculateDuringCalculation(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM, CARTA::Moment::MAX_OF_THE_SPECTRUM);
+    ExpectSame(first, first_alone);
+    ExpectSame(second, second_alone);
+}
+
+TEST_F(ConcurrentMomentTest, StopStopsRunningAndWaitingRequests) {
+    auto [first, second] = CalculateDuringCalculation(
+        CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM, CARTA::Moment::MAX_OF_THE_SPECTRUM, [&]() { _frame->StopMomentCalc(); });
+    ExpectCancelled(first);
+    ExpectCancelled(second);
+
+    // The next request is not stopped
+    auto next = Calculate(CARTA::Moment::MAX_OF_THE_SPECTRUM);
+    EXPECT_FALSE(next.response.cancel());
+    EXPECT_EQ(next.images.size(), 1);
+}
+
+TEST_F(ConcurrentMomentTest, CloseStopsRunningAndWaitingRequests) {
+    std::future<void> close;
+    auto [first, second] = CalculateDuringCalculation(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM, CARTA::Moment::MAX_OF_THE_SPECTRUM, [&]() {
+        close = std::async(std::launch::async, [&]() { _frame->WaitForTaskCancellation(); });
+        auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (_frame->IsConnected() && std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::yield();
+        }
+        EXPECT_FALSE(_frame->IsConnected());
+    });
+    close.get();
+    ExpectCancelled(first);
+    ExpectCancelled(second);
+
+    // A request that was sent before the image closed, but starts after it
+    ExpectCancelled(Calculate(CARTA::Moment::MAX_OF_THE_SPECTRUM));
+}
+
+TEST_F(ConcurrentMomentTest, WaitingRequestLeavesImageAlone) {
+    auto image = _frame->GetImage();
+    auto request = Request(CARTA::Moment::MAX_OF_THE_SPECTRUM);
+    StokesRegion region;
+    ASSERT_TRUE(_frame->GetImageRegion(0, AxisRange(0, _frame->Depth() - 1), 0, region));
+    std::unique_lock<std::mutex> lock(_frame->_image_mutex);
+    auto owners = image.use_count();
+    Result result;
+    auto pending = std::async(
+        std::launch::async, [&]() { _frame->CalculateMoments(0, [](float) {}, region, request, result.response, result.images); });
+    EXPECT_TRUE(_frame->WaitForGenerators(1));
+    EXPECT_EQ(image.use_count(), owners) << "The waiting generator acquired the image before the lock";
+    _frame->StopMomentCalc();
+    lock.unlock();
+    pending.get();
+    ExpectCancelled(result);
 }

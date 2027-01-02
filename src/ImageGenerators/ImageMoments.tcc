@@ -20,7 +20,7 @@ using namespace carta;
 template <class T>
 ImageMoments<T>::ImageMoments(const casacore::ImageInterface<T>& image, casacore::LogIO& os,
     casa::ImageMomentsProgressMonitor* progress_monitor, casacore::Bool over_write_output)
-    : casa::MomentsBase<T>(os, over_write_output, true), _stop(false), _image_2d_convolver(nullptr), _progress_monitor(nullptr) {
+    : casa::MomentsBase<T>(os, over_write_output, true), _progress_monitor(nullptr), _stop(false) {
     SetNewImage(image);
     if (progress_monitor) { // set the progress meter
         _progress_monitor = std::make_unique<casa::ImageMomentsProgress>();
@@ -73,17 +73,17 @@ casacore::Bool ImageMoments<T>::setMomentAxis(const casacore::Int moment_axis) {
             "The input image has multiple beams so each plane will be convolved to the largest beam size {} prior to calculating moments.",
             FormatBeam(max_beam));
 
-        // reset the image 2D convolver
-        _image_2d_convolver.reset(new Image2DConvolver<casacore::Float>(_image, nullptr, "", "", false, _progress_monitor.get()));
+        // Share the stop flag so cancellation also covers convolver setup.
+        Image2DConvolver<casacore::Float> convolver(_image, nullptr, "", "", false, _progress_monitor.get(), _stop);
 
         // set parameters for the image 2D convolver
         auto dir_axes = _image->coordinates().directionAxesNumbers();
-        _image_2d_convolver->setAxes(std::make_pair(dir_axes[0], dir_axes[1]));
-        _image_2d_convolver->setKernel("gaussian", max_beam.getMajor(), max_beam.getMinor(), max_beam.getPA(true));
-        _image_2d_convolver->setScale(-1);
-        _image_2d_convolver->setTargetRes(true);
-        auto image_copy = _image_2d_convolver->convolve();                  // do long calculation
-        _steps_for_beam_convolution = _image_2d_convolver->GetTotalSteps(); // set number of steps have done for the beam convolution
+        convolver.setAxes(std::make_pair(dir_axes[0], dir_axes[1]));
+        convolver.setKernel("gaussian", max_beam.getMajor(), max_beam.getMinor(), max_beam.getPA(true));
+        convolver.setScale(-1);
+        convolver.setTargetRes(true);
+        auto image_copy = convolver.convolve();                  // do long calculation
+        _steps_for_beam_convolution = convolver.GetTotalSteps(); // set number of steps have done for the beam convolution
 
         // Replace the input image pointer with the convolved image pointer and proceed using the convolved image as if it were the input
         // image
@@ -534,9 +534,6 @@ void ImageMoments<T>::WhatIsTheNoise(T& sigma, const casacore::ImageInterface<T>
 template <class T>
 void ImageMoments<T>::StopCalculation() {
     _stop = true;
-    if (_image_2d_convolver) {
-        _image_2d_convolver->StopCalculation();
-    }
 }
 
 template <class T>

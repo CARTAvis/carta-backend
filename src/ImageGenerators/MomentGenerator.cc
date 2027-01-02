@@ -13,20 +13,26 @@ using namespace carta;
 
 using IM = ImageMoments<casacore::Float>;
 
-MomentGenerator::MomentGenerator(const casacore::String& filename, std::shared_ptr<casacore::ImageInterface<float>> image)
-    : _filename(filename), _image(image), _sub_image(nullptr), _image_moments(nullptr), _success(false), _cancel(false) {
+MomentGenerator::MomentGenerator(const casacore::String& filename)
+    : _filename(filename), _sub_image(nullptr), _image_moments(nullptr), _success(false), _cancel(false) {
     SetMomentTypeMaps();
 }
 
-bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion& image_region, int spectral_axis, int stokes_axis,
-    int name_index, const GeneratorProgressCallback& progress_callback, const CARTA::MomentRequest& moment_request,
-    CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results, const RegionState& region_state,
-    const std::string& stokes) {
+bool MomentGenerator::CalculateMoments(std::shared_ptr<casacore::ImageInterface<float>> image, int file_id,
+    const casacore::ImageRegion& image_region, int spectral_axis, int stokes_axis, int name_index,
+    const GeneratorProgressCallback& progress_callback, const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response,
+    std::vector<GeneratedImage>& collapse_results, const RegionState& region_state, const std::string& stokes) {
+    _image = std::move(image);
     _spectral_axis = spectral_axis;
     _stokes_axis = stokes_axis;
     _progress_callback = progress_callback;
     _success = false;
-    _cancel = false;
+
+    if (_cancel) { // stopped while it waited for the image
+        moment_response.set_success(true);
+        moment_response.set_cancel(true);
+        return false;
+    }
 
     // Save request settings
     SetMomentAxis(moment_request);
@@ -109,9 +115,10 @@ bool MomentGenerator::CalculateMoments(int file_id, const casacore::ImageRegion&
 }
 
 void MomentGenerator::StopCalculation() {
+    std::lock_guard<std::mutex> guard(_image_moments_mutex);
+    _cancel = true;
     if (_image_moments) {
         _image_moments->StopCalculation();
-        _cancel = true;
     }
 }
 
@@ -199,7 +206,11 @@ void MomentGenerator::ResetImageMoments(const casacore::ImageRegion& image_regio
     casacore::LogIO os(log);
 
     // Make an ImageMoments object and overwrite the output file if it already exists
+    std::lock_guard<std::mutex> guard(_image_moments_mutex);
     _image_moments.reset(new IM(casacore::SubImage<casacore::Float>(*_sub_image), os, this, true));
+    if (_cancel) {
+        _image_moments->StopCalculation();
+    }
 }
 
 void MomentGenerator::SetImageRestFrequency(double rest_frequency) {

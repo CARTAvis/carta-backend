@@ -10,6 +10,8 @@
 #ifndef CARTA_SRC_IMAGEGENERATORS_IMAGE2DCONVOLVER_H_
 #define CARTA_SRC_IMAGEGENERATORS_IMAGE2DCONVOLVER_H_
 
+#include <atomic>
+
 #include <casa/Arrays/Array.h>
 #include <casa/Arrays/ArrayMath.h>
 #include <casa/Arrays/IPosition.h>
@@ -55,7 +57,8 @@ public:
     Image2DConvolver() = delete;
 
     Image2DConvolver(const SPCIIT image, const casacore::Record* const& regionPtr, const casacore::String& mask,
-        const casacore::String& outname, const casacore::Bool overwrite, casa::ImageMomentsProgress* progress_monitor);
+        const casacore::String& outname, const casacore::Bool overwrite, casa::ImageMomentsProgress* progress_monitor,
+        const std::atomic<bool>& stop);
     Image2DConvolver(const Image2DConvolver<T>& other) = delete;
 
     ~Image2DConvolver() {}
@@ -79,8 +82,6 @@ public:
         return CLASS_NAME;
     }
 
-    void StopCalculation();
-
     casacore::uInt GetTotalSteps() {
         return _total_steps;
     }
@@ -102,7 +103,7 @@ private:
     casacore::Quantity _major, _minor, _pa;
     casacore::IPosition _axes;
     casacore::Bool _targetres = casacore::False;
-    volatile bool _stop;                           // used for cancellation
+    const std::atomic<bool>& _stop;                // used for cancellation
     casa::ImageMomentsProgress* _progress_monitor; // used to report the progress
     mutable casacore::uInt _total_steps = 0;       // total number of steps for the beam convolution
 

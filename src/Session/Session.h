@@ -244,6 +244,7 @@ protected:
 
     // Next unused file id for generated images
     inline int GetNextFileId() {
+        std::lock_guard<std::mutex> lock(_frame_mutex);
         return _last_file_id + 1;
     }
 
@@ -294,7 +295,9 @@ protected:
 
     // Frame; key is file_id; shared with RegionHandler for data streams
     std::unordered_map<int, std::shared_ptr<Frame>> _frames;
-    int _last_file_id;
+    // Serialize generated image batches from ID selection through the last open.
+    std::mutex _generated_image_mutex;
+    int _last_file_id = -1;
     std::mutex _frame_mutex;
 
     // Statistics work of this session. One stats task at a time applies the queued requirements and calculates the queued statistics,

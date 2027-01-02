@@ -11,7 +11,9 @@
 #include <carta-protobuf/stop_moment_calc.pb.h>
 #include <imageanalysis/ImageAnalysis/ImageMomentsProgressMonitor.h>
 
+#include <atomic>
 #include <chrono>
+#include <mutex>
 #include <thread>
 
 #include "ImageGenerator.h"
@@ -25,16 +27,16 @@ namespace carta {
 
 class MomentGenerator : public casa::ImageMomentsProgressMonitor {
 public:
-    MomentGenerator(const casacore::String& filename, std::shared_ptr<casacore::ImageInterface<float>> image);
+    explicit MomentGenerator(const casacore::String& filename);
     ~MomentGenerator() = default;
 
-    // Calculate moments
-    bool CalculateMoments(int file_id, const casacore::ImageRegion& image_region, int spectral_axis, int stokes_axis, int name_index,
-        const GeneratorProgressCallback& progress_callback, const CARTA::MomentRequest& moment_request,
-        CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results, const RegionState& region_state,
-        const std::string& stokes);
+    // Calculate moments. A generator serves one request: once stopped, it stays stopped.
+    bool CalculateMoments(std::shared_ptr<casacore::ImageInterface<float>> image, int file_id, const casacore::ImageRegion& image_region,
+        int spectral_axis, int stokes_axis, int name_index, const GeneratorProgressCallback& progress_callback,
+        const CARTA::MomentRequest& moment_request, CARTA::MomentResponse& moment_response, std::vector<GeneratedImage>& collapse_results,
+        const RegionState& region_state, const std::string& stokes);
 
-    // Stop moments calculation
+    // Stop moments calculation, also before it starts
     void StopCalculation();
 
     // Resulting message
@@ -70,6 +72,7 @@ private:
     // Moments settings
     std::unique_ptr<casacore::ImageInterface<casacore::Float>> _sub_image;
     std::unique_ptr<ImageMoments<casacore::Float>> _image_moments;
+    std::mutex _image_moments_mutex;          // StopCalculation runs on another thread
     casacore::Vector<casacore::Int> _moments; // Moment types
     int _axis;                                // Moment axis
     casacore::Vector<float> _include_pix;
@@ -77,7 +80,7 @@ private:
     double _rest_frequency; // Hz
     casacore::String _error_msg;
     bool _success;
-    bool _cancel;
+    std::atomic<bool> _cancel;
     std::unordered_map<CARTA::Moment, ImageMoments<casacore::Float>::MomentTypes> _moment_map;
     std::unordered_map<ImageMoments<casacore::Float>::MomentTypes, casacore::String> _moment_suffix_map;
 

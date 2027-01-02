@@ -10,6 +10,8 @@
 #ifndef CARTA_SRC_IMAGEGENERATORS_IMAGEMOMENTS_H_
 #define CARTA_SRC_IMAGEGENERATORS_IMAGEMOMENTS_H_
 
+#include <atomic>
+
 #include <casacore/lattices/Lattices/MaskedLattice.h>
 #include <casacore/scimath/Functionals/Gaussian1D.h>
 #include <imageanalysis/ImageAnalysis/CasaImageBeamSet.h>
@@ -69,7 +71,6 @@ public:
 private:
     SPCIIT _image = SPCIIT(nullptr);
     std::unique_ptr<casa::ImageMomentsProgress> _progress_monitor;
-    std::unique_ptr<Image2DConvolver<casacore::Float>> _image_2d_convolver;
 
     casacore::Bool SetNewImage(const casacore::ImageInterface<T>& image);
 
@@ -88,7 +89,7 @@ private:
     casacore::IPosition ChunkShape(casacore::uInt axis, const casacore::MaskedLattice<T>& lattice_in);
 
     // Stop moment calculation
-    volatile bool _stop;
+    std::atomic<bool> _stop;
 
     // Number of steps have done for the beam convolution
     casacore::uInt _steps_for_beam_convolution = 0;
