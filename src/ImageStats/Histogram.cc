@@ -86,7 +86,7 @@ bool Histogram::ConsistencyCheck(const Histogram& a, const Histogram& b) {
     }
     return true;
 }
-void Histogram::SetHistogramBins(const std::vector<int>& bins) {
+void Histogram::SetHistogramBins(const std::vector<int64_t>& bins) {
     if (bins.size() != _histogram_bins.size()) {
         spdlog::error("Could not reset histogram counts: vector sizes are not equal.");
     }

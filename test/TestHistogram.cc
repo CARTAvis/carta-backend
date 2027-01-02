@@ -12,6 +12,7 @@
 #include "CommonTestUtilities.h"
 #include "ImageStats/Histogram.h"
 #include "ThreadManager/ThreadManager.h"
+#include "Util/Message.h"
 
 #ifdef COMPILE_PERFORMANCE_TESTS
 #include <spdlog/fmt/fmt.h>
@@ -147,3 +148,23 @@ TEST_F(HistogramTest, TestMultithreadingPerformance) {
 }
 
 #endif
+
+TEST_F(HistogramTest, CountsAboveInt32AreScaledInMessage) {
+    CARTA::Histogram message;
+    FillHistogram(&message, 4, 1.0, 0.5, {0, 1, 1000000000, 4000000000}, 0.0, 1.0);
+    ASSERT_EQ(message.bins_size(), 4);
+    EXPECT_EQ(message.bins(0), 0);
+    EXPECT_EQ(message.bins(1), 1); // not shown as empty
+    EXPECT_EQ(message.bins(2), 500000000);
+    EXPECT_EQ(message.bins(3), 2000000000);
+
+    FillHistogram(&message, 2, 1.0, 0.5, {3, 2147483647}, 0.0, 1.0);
+    ASSERT_EQ(message.bins_size(), 2);
+    EXPECT_EQ(message.bins(0), 3);
+    EXPECT_EQ(message.bins(1), 2147483647);
+
+    // From a damaged file; must not lead to a division by zero
+    FillHistogram(&message, 1, 1.0, 0.5, {-2147483646}, 0.0, 1.0);
+    ASSERT_EQ(message.bins_size(), 1);
+    EXPECT_EQ(message.bins(0), 0);
+}

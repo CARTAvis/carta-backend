@@ -61,7 +61,7 @@ void RegionHistogram::FillHistogramDataParams(
 
 void RegionHistogram::AddDefaultHistogram(CARTA::RegionHistogramData& histogram_data_message) {
     auto* histogram = histogram_data_message.mutable_histograms();
-    std::vector<int> histogram_bins(1, 0);
+    std::vector<int64_t> histogram_bins(1, 0);
     FillHistogram(histogram, 1, 0.0, 0.0, histogram_bins, DOUBLE_NAN, DOUBLE_NAN); // Message helper
 }
 

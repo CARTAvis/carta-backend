@@ -10,6 +10,7 @@
 #include "BasicStatsCalculator.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace carta {
@@ -17,11 +18,11 @@ namespace carta {
 using HistogramBounds = Bounds<double>;
 
 class Histogram {
-    float _min_val;                   // lower bound of the histogram (inclusive)
-    float _max_val;                   // upper bound of the histogram (inclusive)
-    float _bin_width;                 // bin width
-    float _bin_center;                // bin center
-    std::vector<int> _histogram_bins; // histogram bin counts
+    float _min_val;                       // lower bound of the histogram (inclusive)
+    float _max_val;                       // upper bound of the histogram (inclusive)
+    float _bin_width;                     // bin width
+    float _bin_center;                    // bin center
+    std::vector<int64_t> _histogram_bins; // histogram bin counts
 
     void Fill(const float* data, const size_t data_size);
     static bool ConsistencyCheck(const Histogram&, const Histogram&);
@@ -52,11 +53,11 @@ public:
     float GetBinCenter() const {
         return _bin_center;
     }
-    const std::vector<int>& GetHistogramBins() const {
+    const std::vector<int64_t>& GetHistogramBins() const {
         return _histogram_bins;
     }
 
-    void SetHistogramBins(const std::vector<int>&);
+    void SetHistogramBins(const std::vector<int64_t>&);
 };
 
 } // namespace carta

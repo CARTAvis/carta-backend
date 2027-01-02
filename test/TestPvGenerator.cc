@@ -636,3 +636,26 @@ TEST_F(PvGeneratorTest, PvPreview) {
     EXPECT_TRUE(preview_data.has_histogram_bounds());
     EXPECT_TRUE(preview_data.has_histogram());
 }
+
+TEST_F(PvGeneratorTest, PvPreviewSpectralRebinWithBeamPerChannel) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "small_perplanebeam.fits"); // 11 channels
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    carta::RegionHandler region_handler;
+    int file_id(0), region_id(-1);
+    std::vector<float> endpoints = {2.0, 10.0, 17.0, 10.0};
+    SetPvCut(region_handler, file_id, region_id, endpoints, frame->CoordinateSystem());
+
+    auto pv_request = PvGeneratorTest::PvRequest(file_id, region_id, 3, 0, 9);
+    auto preview_settings = pv_request.mutable_preview_settings();
+    preview_settings->set_preview_id(0);
+    preview_settings->set_region_id(-1);
+    preview_settings->set_rebin_xy(1);
+    preview_settings->set_rebin_z(2);
+    preview_settings->set_compression_type(CARTA::CompressionType::NONE);
+
+    CARTA::PvResponse pv_response;
+    carta::GeneratedImage pv_image;
+    region_handler.CalculatePvImage(pv_request, frame, [](float) {}, pv_response, pv_image);
+    EXPECT_TRUE(pv_response.success()) << pv_response.message();
+    EXPECT_EQ(pv_response.preview_data().height(), 5);
+}

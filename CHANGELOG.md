@@ -36,6 +36,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the first point of contours that start at the top edge of the image being misplaced ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B160).
 * Fixed FITS catalogs that were cut off being opened with zeros for the missing rows (B045).
 * Fixed names in FITS catalogs being shown with leftover characters at their end (B151).
+* Fixed the histogram and statistics of a region waiting for its whole spectral profile after a move (B039).
+* Fixed CASA refusing CRTF region files with an outlined point annotation (B042).
+* Fixed PV previews with spectral rebinning being refused for cubes with a beam per channel (B063).
+* Fixed galactic and ecliptic longitudes in sexagesimal DS9 region files being read as hours (B066).
+* Fixed wrong mean and standard deviation of HDF5 cubes with 2^31 pixels or more, and negative histogram counts for large cubes (B073, B264).
+* Fixed imported text with a normal font style turning bold when it is exported to a CRTF region file (B156).
+* Fixed DS9 region positions with the suffix `i` or `p` being imported one pixel off ([#1138](https://github.com/CARTAvis/carta-backend/issues/1138)) (B158).
+* Fixed DS9 regions with the word `global` in their name being dropped on import (B161).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).
