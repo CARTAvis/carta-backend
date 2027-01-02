@@ -1492,6 +1492,11 @@ bool Frame::FillSpectralProfileData(std::function<void(CARTA::SpectralProfileDat
             int xy_count(1);
             if (!Stokes::IsComputed(stokes) && _loader->GetCursorSpectralData(spectral_data, stokes, (start_cursor.x + 0.5), xy_count,
                                                    (start_cursor.y + 0.5), xy_count, _image_mutex)) {
+                // The cursor can change, or the file close, during the read
+                if (!(_cursor == start_cursor) || !IsConnected()) {
+                    return false;
+                }
+
                 // Send final profile message with loader data
                 auto profile_message = Message::SpectralProfileData(CurrentStokes(), 1.0);
                 Message::AddProfile(profile_message, config.coordinate, config.all_stats[0], spectral_data);
