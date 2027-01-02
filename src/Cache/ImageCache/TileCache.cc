@@ -12,32 +12,44 @@
 
 using namespace carta;
 
-TileCache::TileCache(int capacity, std::shared_ptr<FileLoader> loader)
-    : _capacity(capacity), _loader(loader), _z(0), _stokes(0), _pool(std::make_shared<TilePool>()) {
+void TileCache::SetCapacity(int capacity) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
-    _pool->Grow(capacity);
-}
-
-TilePtr TileCache::Peek(Key key) {
-    // This is a read-only operation which it is safe to do in parallel.
-    if (_map.find(key) == _map.end()) {
-        return nullptr;
-    } else {
-        return UnsafePeek(key);
+    if (capacity > 0) {
+        if (auto pool = _pool.lock()) {
+            pool->Grow(capacity - _capacity);
+        }
+        _capacity = capacity;
     }
 }
 
-TilePtr TileCache::Get(Key key) {
+void TileCache::Reset() {
+    std::unique_lock<std::mutex> guard(_tile_cache_mutex);
+    if (auto pool = _pool.lock()) {
+        pool->Grow(-_capacity);
+    }
+    _capacity = 0;
+    _map.clear();
+    _queue.clear();
+}
+
+TileCache::~TileCache() {
+    Reset();
+}
+
+TilePtr TileCache::GetTile(Key key) {
     // Will be loaded or retrieved from cache
-    bool valid(1);
+    bool valid(false);
 
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
 
-    if (_map.find(key) == _map.end()) { // Not in cache
-        // Load 2x2 chunk of tiles from image
-        valid = LoadChunk(ChunkKey(key));
-    } else {
+    if (_map.find(key) != _map.end()) {
+        // Key is in cache
         Touch(key);
+        valid = true;
+    } else if (key.mip == 1) {
+        // Not in cache; full-resolution tile
+        // Load 2x2 chunk of tiles from image
+        valid = LoadChunk(key);
     }
 
     if (valid) {
@@ -47,16 +59,9 @@ TilePtr TileCache::Get(Key key) {
     return nullptr;
 }
 
-void TileCache::Reset(int32_t z, int32_t stokes, int capacity) {
+void TileCache::PutTile(Key key, TilePtr tile) {
     std::unique_lock<std::mutex> guard(_tile_cache_mutex);
-    if (capacity > 0) {
-        _pool->Grow(capacity - _capacity);
-        _capacity = capacity;
-    }
-    _map.clear();
-    _queue.clear();
-    _z = z;
-    _stokes = stokes;
+    Insert(key, tile);
 }
 
 TilePtr TileCache::UnsafePeek(Key key) {
@@ -73,26 +78,51 @@ void TileCache::Touch(Key key) {
     _map[key] = _queue.begin();
 }
 
-TileCache::Key TileCache::ChunkKey(Key tile_key) {
-    return Key((tile_key.x / CHUNK_SIZE) * CHUNK_SIZE, (tile_key.y / CHUNK_SIZE) * CHUNK_SIZE);
+void TileCache::Insert(Key key, TilePtr tile) {
+    // If the tile is not in the map
+    if (_map.find(key) == _map.end()) { // add if not found
+        // Evict oldest tile if necessary
+        if (_map.size() == _capacity) {
+            _map.erase(_queue.back().first);
+            _queue.pop_back();
+        }
+
+        // Insert the new tile
+        _queue.push_front(std::make_pair(key, tile));
+        _map[key] = _queue.begin();
+
+    } else { // touch the tile
+        Touch(key);
+    }
 }
 
-bool TileCache::LoadChunk(Key chunk_key) {
-    // Acquire pointer to loader -- we're inside Get's mutex lock, so accessing the weak_ptr instance like this should be thread-safe.
-    std::shared_ptr<FileLoader> loader = _loader.lock();
+bool TileCache::LoadChunk(Key key) {
+    // Acquire pointers to loader and pool -- we're inside Get's mutex lock, so accessing the weak_ptr instances like this should be
+    // thread-safe.
+    auto loader = _loader.lock();
     if (!loader) {
         return false;
     }
 
+    auto pool = _pool.lock();
+    if (!pool) {
+        return false;
+    }
+
     // load a chunk from the file
+
+    int chunk_x_min = (key.x_min / CHUNK_SIZE) * CHUNK_SIZE;
+    int chunk_y_min = (key.y_min / CHUNK_SIZE) * CHUNK_SIZE;
+
     int data_width;
     int data_height;
 
-    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_key.x, chunk_key.y, _z, _stokes)) {
+    if (!loader->GetChunk(_chunk, data_width, data_height, chunk_x_min, chunk_y_min, key.z_index, key.stokes_index)) {
         return false;
     };
 
     // split the chunk into four tiles
+    // TODO it should be possible to do this much more cleanly with a casacore slice -- but would it be faster?
     std::vector<TilePtr> tiles;
     std::vector<int> tile_widths;
     std::vector<int> tile_heights;
@@ -101,7 +131,7 @@ bool TileCache::LoadChunk(Key chunk_key) {
         for (int tile_col = 0; tile_col < 2; tile_col++) {
             tile_widths.push_back(std::max(0, std::min(TILE_SIZE, data_width - tile_col * TILE_SIZE)));
             tile_heights.push_back(std::max(0, std::min(TILE_SIZE, data_height - tile_row * TILE_SIZE)));
-            tiles.push_back(_pool->Pull());
+            tiles.push_back(pool->Pull());
             tiles.back()->resize(tile_widths.back() * tile_heights.back());
         }
     }
@@ -145,26 +175,11 @@ bool TileCache::LoadChunk(Key chunk_key) {
     std::vector<std::pair<int, int>> offsets = {{0, 0}, {TILE_SIZE, 0}, {0, TILE_SIZE}, {TILE_SIZE, TILE_SIZE}};
     auto tile_offset = offsets.begin();
     for (auto& t : tiles) {
-        Key key(chunk_key.x + tile_offset->first, chunk_key.y + tile_offset->second);
+        Key new_key(chunk_x_min + tile_offset->first, chunk_y_min + tile_offset->second, key.z_index, key.stokes_index, key.mip);
 
-        if (key.x < chunk_key.x + data_width && key.y < chunk_key.y + data_height) {
+        if (new_key.x_min < chunk_x_min + data_width && new_key.y_min < chunk_y_min + data_height) {
             // this tile is within the bounds of the image
-
-            // If the tile is not in the map
-            if (_map.find(key) == _map.end()) { // add if not found
-                // Evict oldest tile if necessary
-                if (_map.size() == _capacity) {
-                    _map.erase(_queue.back().first);
-                    _queue.pop_back();
-                }
-
-                // Insert the new tile
-                _queue.push_front(std::make_pair(key, t));
-                _map[key] = _queue.begin();
-
-            } else { // touch the tile
-                Touch(key);
-            }
+            Insert(new_key, t);
         }
 
         std::advance(tile_offset, 1);

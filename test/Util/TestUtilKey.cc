@@ -24,7 +24,7 @@ TEST_F(RegressionKeyTest, TestIssue1651) {
 template <typename T>
 class TwoValueKeyTest : public ::testing::Test {};
 
-using TwoValueKeyTypes = ::testing::Types<CoordinatesKey, ChannelKey, FileRegionKey>;
+using TwoValueKeyTypes = ::testing::Types<ChannelKey, FileRegionKey>;
 TYPED_TEST_SUITE(TwoValueKeyTest, TwoValueKeyTypes);
 
 TYPED_TEST(TwoValueKeyTest, TestOperators) {
@@ -71,4 +71,32 @@ TEST_F(FourValueKeyTest, TestHash) {
     ASSERT_EQ(std::hash<FRCK>{}(FRCK(1, 2, 3, 4)), 122110); // 1 + 2 * 31 + 3 * 31^2 + 4 * 31^3
     ASSERT_EQ(std::hash<FRCK>{}(FRCK(4, 3, 2, 1)), 31810);  // 4 + 3 * 31 + 2 * 31^2 + 1 * 31^3
     ASSERT_EQ(std::hash<FRCK>{}(FRCK(2, 3, 4, 1)), 33730);  // 2 + 3 * 31 + 4 * 31^2 + 1 * 31^3
+}
+
+class TileKeyTest : public ::testing::Test {};
+
+TEST_F(TileKeyTest, TestOperators) {
+    ASSERT_EQ(TileKey(1, 2, 3, 4, 5), TileKey(1, 2, 3, 4, 5));
+    ASSERT_NE(TileKey(1, 2, 3, 4, 5), TileKey(5, 4, 3, 2, 1));
+    ASSERT_NE(TileKey(1, 2, 3, 4, 5), TileKey(2, 3, 4, 5, 1));
+}
+
+TEST_F(TileKeyTest, TestTupleRepresentation) {
+    ASSERT_EQ(TileKey(1, 2, 3, 4, 5).as_tuple, TileKey(1, 2, 3, 4, 5).as_tuple);
+    ASSERT_NE(TileKey(1, 2, 3, 4, 5).as_tuple, TileKey(5, 4, 3, 2, 1).as_tuple);
+    ASSERT_NE(TileKey(1, 2, 3, 4, 5).as_tuple, TileKey(2, 3, 4, 5, 1).as_tuple);
+    // Note: the parameters are reversed in the tuple representation
+    ASSERT_EQ(TileKey(1, 2, 3, 4, 5).as_tuple, std::tuple(5, 4, 3, 2, 1));
+    ASSERT_EQ(TileKey(5, 4, 3, 2, 1).as_tuple, std::tuple(1, 2, 3, 4, 5));
+    ASSERT_EQ(TileKey(2, 3, 4, 5, 1).as_tuple, std::tuple(1, 5, 4, 3, 2));
+}
+
+TEST_F(TileKeyTest, TestHash) {
+    ASSERT_EQ(std::hash<TileKey>{}(TileKey(1, 2, 3, 4, 5)), std::hash<TileKey>{}(TileKey(1, 2, 3, 4, 5)));
+    ASSERT_NE(std::hash<TileKey>{}(TileKey(1, 2, 3, 4, 5)), std::hash<TileKey>{}(TileKey(5, 4, 3, 2, 1)));
+    ASSERT_NE(std::hash<TileKey>{}(TileKey(1, 2, 3, 4, 5)), std::hash<TileKey>{}(TileKey(2, 3, 4, 5, 1)));
+    // Note: the parameters are reversed in the tuple representation
+    ASSERT_EQ(std::hash<TileKey>{}(TileKey(5, 4, 3, 2, 1)), 4739715); // 1 + 2 * 31 + 3 * 31^2 + 4 * 31^3 + 5 * 31^4
+    ASSERT_EQ(std::hash<TileKey>{}(TileKey(1, 2, 3, 4, 5)), 986115);  // 5 + 4 * 31 + 3 * 31^2 + 2 * 31^3 + 1 * 31^4
+    ASSERT_EQ(std::hash<TileKey>{}(TileKey(1, 5, 4, 3, 2)), 1076415); // 2 + 3 * 31 + 4 * 31^2 + 5 * 31^3 + 1 * 31^4
 }

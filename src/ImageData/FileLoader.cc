@@ -123,14 +123,14 @@ typename FileLoader::ImageRef FileLoader::GetImage(bool check_data_type) {
     return _image;
 }
 
-void FileLoader::CloseImageIfUpdated() {
+void FileLoader::UnlockedCloseImageIfUpdated() {
     // Close image if updated when only the loader owns
-    if (_image.use_count() == 1 && ImageUpdated()) {
+    if (_image.use_count() == 1 && UnlockedImageUpdated()) {
         _image->tempClose();
     }
 }
 
-bool FileLoader::ImageUpdated() {
+bool FileLoader::UnlockedImageUpdated() {
     bool changed(false);
 
     // Do not close compressed image, or run getstat on generated image (no filename, in memory only) or
@@ -148,6 +148,16 @@ bool FileLoader::ImageUpdated() {
     }
 
     return changed;
+}
+
+void FileLoader::CloseImageIfUpdated() {
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    UnlockedCloseImageIfUpdated();
+}
+
+bool FileLoader::ImageUpdated() {
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+    return UnlockedImageUpdated();
 }
 
 bool FileLoader::HasData(FileInfo::Data dl) const {
@@ -341,60 +351,62 @@ StokesSlicer FileLoader::GetImageSlicer(const AxisRange& x_range, const AxisRang
 
     // Slice x axis
     if (_axes.x >= 0) {
-        int start_x(x_range.from), end_x(x_range.to);
-
-        // Normalize x constants
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.x) = start_x;
-            end(_axes.x) = end_x;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.x) = 0;
-            end(_axes.x) = end_x - start_x;
-        }
+        start(_axes.x) = x_range.from;
+        end(_axes.x) = x_range.to;
     }
 
     // Slice y axis
     if (_axes.y >= 0) {
-        int start_y(y_range.from), end_y(y_range.to);
-
-        // Normalize y constants
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.y) = start_y;
-            end(_axes.y) = end_y;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.y) = 0;
-            end(_axes.y) = end_y - start_y;
-        }
+        start(_axes.y) = y_range.from;
+        end(_axes.y) = y_range.to;
     }
 
     // Slice z axis
     if (_axes.z >= 0) {
-        int start_z(z_range.from), end_z(z_range.to);
-
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.z) = start_z;
-            end(_axes.z) = end_z;
-        } else { // Reset the slice cut for the computed stokes image
-            start(_axes.z) = 0;
-            end(_axes.z) = end_z - start_z;
-        }
+        start(_axes.z) = z_range.from;
+        end(_axes.z) = z_range.to;
     }
 
     // Slice stokes axis
     if (_axes.stokes >= 0) {
-        if (stokes_source.IsOriginalImage()) {
-            start(_axes.stokes) = stokes;
-            end(_axes.stokes) = stokes;
-        } else {
-            // Reset the slice cut for the computed stokes image
-            start(_axes.stokes) = 0;
-            end(_axes.stokes) = 0;
-        }
+        start(_axes.stokes) = stokes;
+        end(_axes.stokes) = stokes;
     }
 
     // slicer for image data
     casacore::Slicer section(start, end, casacore::Slicer::endIsLast);
     return StokesSlicer(stokes_source, section);
+}
+
+casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) {
+    auto source = stokes_slicer.stokes_source;
+    auto start = stokes_slicer.slicer.start();
+    auto end = stokes_slicer.slicer.end();
+
+    // Adjust slicer for image computed from this Stokes source
+    if (!source.IsOriginalImage()) {
+        if (_axes.x >= 0) {
+            start(_axes.x) = 0;
+            end(_axes.x) = source.x_range.to - source.x_range.from;
+        }
+
+        if (_axes.y >= 0) {
+            start(_axes.y) = 0;
+            end(_axes.y) = source.y_range.to - source.y_range.from;
+        }
+
+        if (_axes.z >= 0) {
+            start(_axes.z) = 0;
+            end(_axes.z) = source.z_range.to - source.z_range.from;
+        }
+
+        if (_axes.stokes >= 0) {
+            start(_axes.stokes) = 0;
+            end(_axes.stokes) = 0;
+        }
+    }
+    casacore::Slicer new_slicer(start, end, casacore::Slicer::endIsLast);
+    return new_slicer;
 }
 
 bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* data) {
@@ -404,26 +416,26 @@ bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* da
 
 bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
-    casacore::Slicer slicer = stokes_slicer.slicer;
+    casacore::Slicer slicer = GetLoaderSlicer(stokes_slicer);
 
     casacore::Array<float> data_as_array(slicer.length(), data, casacore::StorageInitPolicy::SHARE);
 
+    bool data_ok(false);
+
+    // Get the opened casacore image or computed stokes image
+    auto image = GetStokesImage(stokes_source);
+
+    if (!image) {
+        return false;
+    }
+
+    std::lock_guard<std::mutex> lguard(_image_mutex);
+
     try {
-        auto image = GetStokesImage(stokes_source); // Get the opened image or computed stokes image from the original one
-
-        if (!image) {
-            return false;
-        }
-
-        // TODO for now we are conservatively locking for the rest of the function; it may be possible to make this more granular
-        std::lock_guard<std::mutex> lguard(_image_mutex);
-
         auto image_type = image->imageType();
         if (image_type == "CartaFitsImage") {
             // Use cfitsio for slice
-            bool data_ok = image->doGetSlice(data_as_array, slicer);
-            CloseImageIfUpdated();
-            return data_ok;
+            data_ok = image->doGetSlice(data_as_array, slicer);
         } else if (image_type == "ImageExpr") {
             // Use ImageExpr for slice
             casacore::Array<float> slice_data;
@@ -447,55 +459,60 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
             }
 
             data_as_array = slice_data; // copy from reference
-            return true;
+            data_ok = true;
         } else if (image_type == "RebinImage") {
             // For PV preview, image coordinate system and headers only.
             // Data is rebinned and accessed in PvPreviewCube.
-            return true;
-        }
+            data_ok = true;
+        } else {
+            // Get data slice with mask applied.
+            // Apply slicer to image first to get appropriate cursor, and use read-only iterator
+            casacore::SubImage<float> subimage(*image, slicer);
+            casacore::RO_MaskedLatticeIterator<float> lattice_iter(subimage);
 
-        // Get data slice with mask applied.
-        // Apply slicer to image first to get appropriate cursor, and use read-only iterator
-        casacore::SubImage<float> subimage(*image, slicer);
-        casacore::RO_MaskedLatticeIterator<float> lattice_iter(subimage);
+            for (lattice_iter.reset(); !lattice_iter.atEnd(); ++lattice_iter) {
+                casacore::Array<float> cursor_data = lattice_iter.cursor();
 
-        for (lattice_iter.reset(); !lattice_iter.atEnd(); ++lattice_iter) {
-            casacore::Array<float> cursor_data = lattice_iter.cursor();
+                if (image->isMasked()) {
+                    casacore::Array<float> masked_data(cursor_data); // reference the same storage
+                    const casacore::Array<bool> cursor_mask = lattice_iter.getMask();
 
-            if (image->isMasked()) {
-                casacore::Array<float> masked_data(cursor_data); // reference the same storage
-                const casacore::Array<bool> cursor_mask = lattice_iter.getMask();
+                    // Apply cursor mask to cursor data: set masked values to NaN.
+                    // booleans are used to delete copy of data if necessary
+                    bool del_mask_ptr;
+                    const bool* pCursorMask = cursor_mask.getStorage(del_mask_ptr);
 
-                // Apply cursor mask to cursor data: set masked values to NaN.
-                // booleans are used to delete copy of data if necessary
-                bool del_mask_ptr;
-                const bool* pCursorMask = cursor_mask.getStorage(del_mask_ptr);
+                    bool del_data_ptr;
+                    float* pMaskedData = masked_data.getStorage(del_data_ptr);
 
-                bool del_data_ptr;
-                float* pMaskedData = masked_data.getStorage(del_data_ptr);
-
-                for (size_t i = 0; i < cursor_data.nelements(); ++i) {
-                    if (!pCursorMask[i]) {
-                        pMaskedData[i] = FLOAT_NAN;
+                    for (size_t i = 0; i < cursor_data.nelements(); ++i) {
+                        if (!pCursorMask[i]) {
+                            pMaskedData[i] = FLOAT_NAN;
+                        }
                     }
+
+                    // free storage for cursor arrays
+                    cursor_mask.freeStorage(pCursorMask, del_mask_ptr);
+                    masked_data.putStorage(pMaskedData, del_data_ptr);
                 }
 
-                // free storage for cursor arrays
-                cursor_mask.freeStorage(pCursorMask, del_mask_ptr);
-                masked_data.putStorage(pMaskedData, del_data_ptr);
+                casacore::IPosition cursor_shape(lattice_iter.cursorShape());
+                casacore::IPosition cursor_position(lattice_iter.position());
+                casacore::Slicer cursor_slicer(cursor_position, cursor_shape); // where to put the data
+                data_as_array(cursor_slicer) = cursor_data;
             }
-
-            casacore::IPosition cursor_shape(lattice_iter.cursorShape());
-            casacore::IPosition cursor_position(lattice_iter.position());
-            casacore::Slicer cursor_slicer(cursor_position, cursor_shape); // where to put the data
-            data_as_array(cursor_slicer) = cursor_data;
+            data_ok = true;
         }
-        CloseImageIfUpdated();
-        return true;
     } catch (casacore::AipsError& err) {
         spdlog::error("Error loading image data: {}", err.getMesg());
-        return false;
     }
+
+    // Release the image pointer
+    image.reset();
+    // Check this after releasing the pointer, but while the lock is held
+    UnlockedCloseImageIfUpdated();
+
+    return data_ok;
 }
 
 bool FileLoader::GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
@@ -516,7 +533,7 @@ bool FileLoader::GetSubImage(
 
 bool FileLoader::UnlockedGetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image) {
     StokesSource stokes_source = stokes_slicer.stokes_source;
-    casacore::Slicer slicer = stokes_slicer.slicer;
+    casacore::Slicer slicer = GetLoaderSlicer(stokes_slicer);
 
     // Get the opened casacore image or computed stokes image
     auto image = UnlockedGetStokesImage(stokes_source);
@@ -1049,7 +1066,6 @@ typename FileLoader::ImageRef FileLoader::UnlockedGetStokesImage(const StokesSou
         carta::PolarizationCalculator polarization_calculator(
             GetImage(), _axes, _dims, AxisRange(stokes_source.z_range), AxisRange(stokes_source.x_range), AxisRange(stokes_source.y_range));
 
-        // TODO: in the refactored polarization calculator, the mutex should be passed in and used internally
         if (stokes_source.stokes == CARTA::PolarizationType::Ptotal) {
             _computed_stokes_image = polarization_calculator.ComputeTotalPolarizedIntensity();
         } else if (stokes_source.stokes == CARTA::PolarizationType::PFtotal) {

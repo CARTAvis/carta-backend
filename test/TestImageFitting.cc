@@ -22,7 +22,7 @@ class TestFrame : public Frame {
 public:
     TestFrame(uint32_t session_id, std::shared_ptr<carta::FileLoader> loader, const std::string& hdu) : Frame(session_id, loader, hdu) {}
     std::unique_ptr<LockWrapper> GetImageCacheData(float*& data) {
-        return _channel_cache->GetChannel(_z_index, _stokes_index, data);
+        return _image_cache->GetChannel(_z_index, _stokes_index, data);
     };
     FRIEND_TEST(ImageFittingTest, OneComponentFitting);
     FRIEND_TEST(ImageFittingTest, ThreeComponentFitting);

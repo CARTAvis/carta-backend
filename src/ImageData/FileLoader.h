@@ -66,7 +66,12 @@ public:
     bool GetAipsBeamSupport();
 
     // If not in use, temp close image to prevent caching
+    // This function acquires an image lock
     void CloseImageIfUpdated();
+
+    // Check whether the image has been modified on disk
+    // This function acquires an image lock
+    bool ImageUpdated();
 
     // Return the opened casacore image or its class name
     ImageRef GetImage(bool check_data_type = true);
@@ -92,6 +97,8 @@ public:
     // Slicer for main image or computed stokes image (to be refactored)
     StokesSlicer GetImageSlicer(const AxisRange& z_range, int stokes);
     StokesSlicer GetImageSlicer(const AxisRange& x_range, const AxisRange& y_range, const AxisRange& z_range, int stokes);
+    // Adjust slicer for original or computed image
+    casacore::Slicer GetLoaderSlicer(const StokesSlicer& stokes_slicer);
 
     // Create a slicer for a single channel for this z and Stokes; assume data is allocated; forward to GetSlice
     bool GetChannel(const int z_index, const int stokes_index, float* data);
@@ -100,10 +107,12 @@ public:
     bool GetSlice(const StokesSlicer& stokes_slicer, float* data);
 
     // SubImage
-    // The Unlocked functions are for a caller that has the image lock, such as to keep it until the SubImage is destroyed
     bool GetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
     bool GetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
     bool GetSubImage(const casacore::Slicer& slicer, const casacore::LattRegionHolder& region, casacore::SubImage<float>& sub_image);
+
+    // Functions for a caller that has the image lock, such as to keep it until the SubImage is destroyed
+    void UnlockedCloseImageIfUpdated();
     bool UnlockedGetSubImage(const StokesSlicer& stokes_slicer, casacore::SubImage<float>& sub_image);
     bool UnlockedGetSubImage(const StokesRegion& stokes_region, casacore::SubImage<float>& sub_image);
     bool UnlockedGetSubImage(
@@ -142,9 +151,6 @@ public:
     std::unordered_map<CARTA::PolarizationType, int> GetStokesIndices() {
         return _stokes_indices;
     };
-
-    // Modify time changed
-    bool ImageUpdated();
 
     // Handle images created from LEL expression
     virtual bool SaveFile(const CARTA::FileType type, const std::string& output_filename, std::string& message);
@@ -204,9 +210,6 @@ protected:
     float _stokes_crpix;
     int _stokes_cdelt;
 
-    // Return the opened casacore image or computed stokes image; the caller must have the image lock
-    ImageRef UnlockedGetStokesImage(const StokesSource& stokes_source);
-
     // Return the shape of the specified stats dataset
     virtual const casacore::IPosition GetStatsDataShape(FileInfo::Data ds);
 
@@ -229,6 +232,10 @@ protected:
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;
+
+    // Functions with no image lock, to be used internally where a lock has already been acquired
+    ImageRef UnlockedGetStokesImage(const StokesSource& stokes_source);
+    bool UnlockedImageUpdated();
 };
 
 } // namespace carta

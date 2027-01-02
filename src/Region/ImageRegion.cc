@@ -26,7 +26,7 @@ bool GetImageRegion(std::shared_ptr<Region> region, std::shared_ptr<Frame> frame
         // Create LCBox for z range and stokes using a slicer
         StokesSource stokes_source(stokes_index, z_range);
         casacore::IPosition image_shape(frame->ImageShape(stokes_source));
-        casacore::Slicer z_stokes_slicer = frame->GetImageSlicer(z_range, stokes_index).slicer;
+        casacore::Slicer z_stokes_slicer = frame->GetLoaderSlicer(frame->GetImageSlicer(z_range, stokes_index));
 
         // Combine LCRegion with LCBox
         if (lc_region->shape().size() == image_shape.size()) {
