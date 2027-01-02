@@ -131,7 +131,7 @@ RegionProperties Ds9Importer::SetRegion(std::string& file_line) {
 
     // Region name
     std::string region_name(parameters[0]);
-    if (parameters[1] == "point") { // e.g. "circle point" etc.
+    if (parameters.size() > 1 && parameters[1] == "point") { // e.g. "circle point" etc.
         region_name = "point";
     }
     if ((region_name[0] == '+') || (region_name[0] == '-')) {

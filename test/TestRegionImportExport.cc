@@ -468,6 +468,41 @@ TEST_F(RegionImportExportTest, ExportedTextStaysOnItsLine) {
     }
 }
 
+TEST_F(RegionImportExportTest, Ds9CommentAfterRegion) {
+    auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+
+    auto import_region = [&](const std::string& line, CARTA::RegionInfo& region_info, CARTA::RegionStyle& region_style) {
+        carta::RegionHandler region_handler;
+        CARTA::ImportRegionAck import_ack;
+        region_handler.ImportRegion(0, frame, CARTA::DS9_REG, "image\n" + line + "\n", false, import_ack);
+        ASSERT_EQ(import_ack.regions_size(), 1) << line << ": " << import_ack.message();
+        region_info = import_ack.regions().begin()->second;
+        region_style = import_ack.region_styles().begin()->second;
+    };
+
+    // The comment does not change the region
+    for (std::string region : {"point(5,5)", "circle(5,5,2)", "circle 5 5 2", "ellipse(5,5,3,2)", "ellipse(5,5,3,2,30)", "box(5,5,3,2)",
+             "box(5,5,3,2,30)", "line(1,1,5,5)", "polygon(1,1,5,1,5,5)", "# vector(5,5,3,30)", "# circle(5,5,2)"}) {
+        CARTA::RegionInfo expected_info, region_info;
+        CARTA::RegionStyle expected_style, region_style;
+        import_region(region, expected_info, expected_style);
+        for (std::string comment : {" # comment", " # my source", " # 30", " # point", "# comment", " #"}) {
+            import_region(region + comment, region_info, region_style);
+            EXPECT_EQ(region_info.SerializeAsString(), expected_info.SerializeAsString()) << region << comment;
+            EXPECT_EQ(region_style.SerializeAsString(), expected_style.SerializeAsString()) << region << comment;
+        }
+
+        // Properties are used, also after a comment
+        for (std::string comment : {" # color=#FF0000 text={my source}", " # comment color=#FF0000 text={my source}"}) {
+            import_region(region + comment, region_info, region_style);
+            EXPECT_EQ(region_info.SerializeAsString(), expected_info.SerializeAsString()) << region << comment;
+            EXPECT_EQ(region_style.color(), "#FF0000") << region << comment;
+            EXPECT_EQ(region_style.name(), "my source") << region << comment;
+        }
+    }
+}
+
 TEST_F(RegionImportExportTest, CrtfOutlinedPointHasPositiveThickness) {
     // CASA refuses the whole file if symthick is 0
     auto loader = carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits");
