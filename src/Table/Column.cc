@@ -6,6 +6,7 @@
 
 #include "Column.h"
 
+#include <cstring>
 #include <memory>
 
 #include <fitsio.h>
@@ -119,7 +120,7 @@ std::unique_ptr<Column> ColumnFromFitsType(int type, const std::string& col_name
     }
 }
 
-std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index, size_t& data_offset) {
+std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index) {
     int status = 0;
     char col_name[80];
     char unit[80];
@@ -129,9 +130,6 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     // get column name, unit, type and sizes
     fits_get_bcolparms(fits_ptr, column_index, col_name, unit, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, &status);
     fits_get_coltype(fits_ptr, column_index, &col_type, &col_repeat, &col_width, &status);
-
-    // For non-string fields, the total width of the column is simply the size of one element (width) multiplied by the repeat count
-    auto total_column_width = col_repeat * col_width;
 
     std::unique_ptr<Column> column;
 
@@ -144,16 +142,20 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
             column = ColumnFromFitsType(col_type, col_name);
             std::make_unique<Column>(col_name);
         }
-        // Special case: for string fields, the total width is simply the repeat, and the width field indicates how many characters per
-        // sub-string
-        total_column_width = col_repeat;
-    } else if (col_repeat > 1) {
-        // Can't support array-based column types
+    } else if (col_repeat != 1) {
+        // Can't support array-based column types, or columns without any value
         column = std::make_unique<Column>(col_name);
     } else {
         column = ColumnFromFitsType(col_type, col_name);
     }
 
+    // cfitsio has already worked out where each column starts in a row, whatever its type
+    size_t data_offset = fits_ptr->Fptr->tableptr[column_index - 1].tbcol;
+    size_t row_size = fits_ptr->Fptr->rowlength;
+    if (data_offset > row_size || column->data_type_size > row_size - data_offset) {
+        // Huge repeat counts can overflow cfitsio's own check that the columns fit in a row
+        column = std::make_unique<Column>(col_name);
+    }
     column->data_offset = data_offset;
     column->unit = unit;
     TrimSpaces(column->unit);
@@ -168,8 +170,6 @@ std::unique_ptr<Column> Column::FromFitsPtr(fitsfile* fits_ptr, int column_index
     TrimSpaces(column->description);
     TrimSpaces(column->ucd);
 
-    // increment data offset for the next column
-    data_offset += total_column_width;
     return column;
 }
 
@@ -186,13 +186,10 @@ void DataColumn<std::string>::FillFromBuffer(const uint8_t* ptr, int num_rows, s
     for (auto i = 0; i < num_rows; i++) {
         auto& s = entries[i];
 
-        int string_size = 0;
-        // Find required string size by trimming whitespace
-        for (int j = data_type_size - 1; j >= 0; j--) {
-            if (ptr[j] != ' ') {
-                string_size = j + 1;
-                break;
-            }
+        // Text ends at the first NUL, or fills the column. Trim whitespace at its end
+        size_t string_size = strnlen(reinterpret_cast<const char*>(ptr), data_type_size);
+        while (string_size > 0 && ptr[string_size - 1] == ' ') {
+            string_size--;
         }
         // Fill string with the trimmed substring
         if (string_size > 0) {

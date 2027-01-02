@@ -214,10 +214,10 @@ TEST_F(RegionSpatialProfileTest, FitsHorizontalCutProfile) {
     EXPECT_EQ(profile_data.size(), 9);
 
     // Read image data slice for first channel
-    // Profile data of horizontal line with width=1 is same as slice
+    // Each point of a horizontal line with width=1 is the mean of 3 pixels along the line
     FitsDataReader reader(image_path);
-    auto image_data = reader.ReadRegion({1, 5, 0}, {10, 6, 1});
-    CmpVectors<float>(profile_data, image_data);
+    auto means = MeansOfThree(reader.ReadRegion({0, 5, 0}, {10, 6, 1}));
+    CmpVectors<float>(profile_data, {means.begin() + 1, means.end()}, 1e-5);
 }
 
 TEST_F(RegionSpatialProfileTest, FitsVerticalCutProfile) {
@@ -239,10 +239,10 @@ TEST_F(RegionSpatialProfileTest, FitsVerticalCutProfile) {
     EXPECT_EQ(profile_data.size(), 9);
 
     // Read image data slice for first channel
-    // Profile data of vertical line with width=1 is same as slice
+    // Each point of a vertical line with width=1 is the mean of 3 pixels along the line
     FitsDataReader reader(image_path);
-    auto image_data = reader.ReadRegion({5, 1, 0}, {6, 10, 1});
-    CmpVectors<float>(profile_data, image_data);
+    auto means = MeansOfThree(reader.ReadRegion({5, 0, 0}, {6, 10, 1}));
+    CmpVectors<float>(profile_data, {means.begin() + 1, means.end()}, 1e-5);
 }
 
 TEST_F(RegionSpatialProfileTest, WidthAveragesAcrossLine) {
@@ -250,11 +250,13 @@ TEST_F(RegionSpatialProfileTest, WidthAveragesAcrossLine) {
     auto image_path = FitsImages() / "noise_3d.fits";
     std::vector<CARTA::SetSpatialRequirements_SpatialConfig> spatial_reqs = {SpatialConfig("x", 0, 0, 0, 3)};
     FitsDataReader reader(image_path);
-    auto rows = reader.ReadRegion({1, 4, 0}, {10, 7, 1});
-    std::vector<float> expected;
-    for (size_t i = 0; i < 9; ++i) {
-        expected.push_back((rows[i] + rows[i + 9] + rows[i + 18]) / 3.0f);
+    auto rows = reader.ReadRegion({0, 4, 0}, {10, 7, 1});
+    std::vector<float> row_means;
+    for (size_t i = 0; i < 10; ++i) {
+        row_means.push_back((rows[i] + rows[i + 10] + rows[i + 20]) / 3.0f);
     }
+    auto means = MeansOfThree(row_means);
+    std::vector<float> expected(means.begin() + 1, means.end());
 
     for (const std::vector<float>& points : {std::vector<float>{9.0, 5.0, 1.0, 5.0}, std::vector<float>{1.0, 5.0, 5.0, 5.0, 9.0, 5.0}}) {
         CARTA::SpatialProfileData spatial_profile_message;
@@ -365,16 +367,14 @@ TEST_F(RegionSpatialProfileTest, FitsPolylineProfile) {
 
     // Read image data slice for first channel
     FitsDataReader reader(image_path);
-    auto line0_data = reader.ReadRegion({1, 1, 0}, {10, 2, 1});
+    auto line0_means = MeansOfThree(reader.ReadRegion({0, 1, 0}, {10, 2, 1}));
+    auto line1_means = MeansOfThree(reader.ReadRegion({9, 0, 0}, {10, 10, 1}));
+    std::vector<float> expected(line0_means.begin() + 1, line0_means.end());
     // Trim line 1: [9, 1] already covered by line 0
-    auto line1_data = reader.ReadRegion({9, 2, 0}, {10, 6, 1});
-    auto image_data = line0_data;
-    for (size_t i = 0; i < line1_data.size(); ++i) {
-        image_data.push_back(line1_data[i]);
-    }
+    expected.insert(expected.end(), line1_means.begin() + 2, line1_means.begin() + 6);
 
-    // Profile data of polyline with width=1 is same as image data slices
-    CmpVectors<float>(profile_data, image_data);
+    // Each point of a polyline with width=1 is the mean of 3 pixels along its segment
+    CmpVectors<float>(profile_data, expected, 1e-5);
 }
 
 TEST_F(RegionSpatialProfileTest, AveragingWidthRange) {

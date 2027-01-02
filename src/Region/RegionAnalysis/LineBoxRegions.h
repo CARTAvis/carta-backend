@@ -24,6 +24,8 @@ private:
     // Limit for the number of boxes along a line, which can reach far outside the image. Also refuses inf and nan.
     static constexpr double MAX_NUM_BOXES = 1.0e6;
     bool CheckNumBoxes(double num_boxes, std::string& message);
+    // Length of each box along the line in pixels, so that neighbouring boxes overlap
+    static constexpr float BOX_LENGTH = 3.0;
 
     // Try setting points on line for regions at fixed-pixel increment
     bool GetFixedPixelRegions(const RegionState& line_region_state, std::shared_ptr<casacore::CoordinateSystem> line_coord_sys,

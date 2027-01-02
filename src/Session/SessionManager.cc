@@ -377,14 +377,14 @@ void SessionManager::CloseFileHandler(Session* session, std::string_view sv_mess
 
 void SessionManager::StartAnimationHandler(Session* session, std::string_view sv_message, const EventHeader& head) {
     auto message = Message::DecodeMessage<CARTA::StartAnimation>(sv_message);
-    session->CancelExistingAnimation();
+    session->StopAnimation();
     OnMessageTask* tsk = new StartAnimationTask(session, message, head.request_id);
     ThreadManager::QueueTask(tsk);
 };
 
 void SessionManager::StopAnimationHandler(Session* session, std::string_view sv_message, const EventHeader& head) {
-    auto message = Message::DecodeMessage<CARTA::StopAnimation>(sv_message);
-    session->StopAnimation(message.file_id(), message.end_frame());
+    // A session has one animation at most, and the file ID in the message is that of the active image, not of the animated one
+    session->StopAnimation();
 };
 
 void SessionManager::AnimationFlowControlHandler(Session* session, std::string_view sv_message, const EventHeader& head) {

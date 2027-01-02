@@ -55,6 +55,7 @@ void TableController::OnOpenFileRequest(const CARTA::OpenCatalogFile& open_file_
     if (!table.IsValid()) {
         open_file_response.set_success(false);
         open_file_response.set_message(table.ParseError());
+        _tables.erase(file_id);
         return;
     }
 

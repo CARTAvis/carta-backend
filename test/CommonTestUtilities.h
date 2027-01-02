@@ -105,6 +105,8 @@ void GetImageData(std::vector<float>& data, std::shared_ptr<const casacore::Imag
 template <typename T>
 std::vector<T> GetSpectralProfileValues(const CARTA::SpectralProfile& profile);
 std::vector<float> GetSpatialProfileValues(const CARTA::SpatialProfile& profile);
+// Mean of each value and its neighbours, as in the 3 pixel long boxes along a line
+std::vector<float> MeansOfThree(const std::vector<float>& values);
 void CmpSpatialProfiles(
     const std::vector<CARTA::SpatialProfileData>& data_vec, const std::pair<std::vector<float>, std::vector<float>>& data_profiles);
 bool CmpHistograms(const carta::Histogram& hist1, const carta::Histogram& hist2);

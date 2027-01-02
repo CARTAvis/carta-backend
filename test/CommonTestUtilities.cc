@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 #include <casacore/images/Images/FITSImage.h>
@@ -438,6 +439,16 @@ std::vector<float> GetSpatialProfileValues(const CARTA::SpatialProfile& profile)
     std::vector<float> values(buffer.size() / sizeof(float));
     memcpy(values.data(), buffer.data(), buffer.size());
     return values;
+}
+
+std::vector<float> MeansOfThree(const std::vector<float>& values) {
+    std::vector<float> means;
+    for (size_t i = 0; i < values.size(); ++i) {
+        auto start = values.begin() + (i == 0 ? 0 : i - 1);
+        auto end = values.begin() + std::min(i + 2, values.size());
+        means.push_back(std::accumulate(start, end, 0.0f) / (end - start));
+    }
+    return means;
 }
 
 void CmpSpatialProfiles(

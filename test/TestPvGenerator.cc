@@ -260,12 +260,16 @@ TEST_F(PvGeneratorTest, FitsPvImageHorizontalCut) {
     EXPECT_EQ(pv_data.shape()(0), 9);
     EXPECT_EQ(pv_data.shape()(1), frame->Depth());
 
-    // Read image data slice
+    // Each point is the mean of 3 pixels along the line
     FitsDataReader reader(image_path);
-    auto image_data = reader.ReadRegion({1, 5, 0}, {10, 6, 10});
+    std::vector<float> expected;
+    for (hsize_t z = 0; z < frame->Depth(); ++z) {
+        auto means = MeansOfThree(reader.ReadRegion({0, 5, z}, {10, 6, z + 1}));
+        expected.insert(expected.end(), means.begin() + 1, means.end());
+    }
 
-    EXPECT_EQ(pv_data.size(), image_data.size());
-    EXPECT_THAT(pv_data.tovector(), Pointwise(FloatNear(1e-5), image_data));
+    EXPECT_EQ(pv_data.size(), expected.size());
+    EXPECT_THAT(pv_data.tovector(), Pointwise(FloatNear(1e-5), expected));
 }
 
 TEST_F(PvGeneratorTest, FitsPvImageVerticalCut) {
@@ -337,12 +341,16 @@ TEST_F(PvGeneratorTest, FitsPvImageVerticalCut) {
     EXPECT_EQ(pv_data.shape()(0), 9);
     EXPECT_EQ(pv_data.shape()(1), frame->Depth());
 
-    // Read image data slice
+    // Each point is the mean of 3 pixels along the line
     FitsDataReader reader(image_path);
-    auto image_data = reader.ReadRegion({5, 1, 0}, {6, 10, 10});
+    std::vector<float> expected;
+    for (hsize_t z = 0; z < frame->Depth(); ++z) {
+        auto means = MeansOfThree(reader.ReadRegion({5, 0, z}, {6, 10, z + 1}));
+        expected.insert(expected.end(), means.begin() + 1, means.end());
+    }
 
-    EXPECT_EQ(pv_data.size(), image_data.size());
-    EXPECT_THAT(pv_data.tovector(), Pointwise(FloatNear(1e-5), image_data));
+    EXPECT_EQ(pv_data.size(), expected.size());
+    EXPECT_THAT(pv_data.tovector(), Pointwise(FloatNear(1e-5), expected));
 }
 
 TEST_F(PvGeneratorTest, TestNoSpectralAxis) {
@@ -653,7 +661,7 @@ TEST_F(PvGeneratorTest, PreviewWidthIsInSourcePixels) {
     for (size_t i = 0; i < 10; i += 2) {
         expected.push_back((rows[i] + rows[i + 1] + rows[i + 10] + rows[i + 11]) / 4.0f);
     }
-    CmpVectors<float>(values, expected, 1e-5);
+    CmpVectors<float>(values, MeansOfThree(expected), 1e-5);
 }
 
 TEST_F(PvGeneratorTest, PvPreview) {
@@ -864,7 +872,7 @@ TEST_F(PvGeneratorTest, PvPreviewOfCutOnMatchedImage) {
 }
 
 TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
-    // CASA image with the channel number in every pixel. The mask hides x = 4 and 5, and all of channel 1.
+    // CASA image with the channel number in every pixel. The mask hides x = 3 to 6, and all of channel 1.
     auto path = TestRoot() / "data" / "generated" / "masked_preview.image";
     {
         std::shared_ptr<casacore::ImageInterface<float>> source;
@@ -877,7 +885,7 @@ TEST_F(PvGeneratorTest, PvPreviewHidesMaskedPixels) {
             image.putSlice(casacore::Array<float>(casacore::IPosition(3, 10, 10, 1), float(z)), start);
             mask(start, casacore::IPosition(3, 9, 9, z)) = (z != 1);
         }
-        mask(casacore::IPosition(3, 4, 0, 0), casacore::IPosition(3, 5, 9, 9)) = false;
+        mask(casacore::IPosition(3, 3, 0, 0), casacore::IPosition(3, 6, 9, 9)) = false;
         image.pixelMask().put(mask);
     }
     std::shared_ptr<Frame> frame(new Frame(0, FileLoader::GetLoader(path), "0"));
