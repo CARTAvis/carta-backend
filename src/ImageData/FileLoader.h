@@ -7,10 +7,14 @@
 #ifndef CARTA_SRC_IMAGEDATA_FILELOADER_H_
 #define CARTA_SRC_IMAGEDATA_FILELOADER_H_
 
+#include <cstddef>
+#include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include <casacore/casa/Utilities/DataType.h>
 #include <casacore/images/Images/ImageInterface.h>
@@ -100,14 +104,21 @@ public:
     // Retrieve stats for a particular channel or all channels
     virtual FileInfo::ImageStats& GetImageStats(int current_stokes, int channel);
 
+    // Called during a cursor spectrum read with the number of channels read so far, from the first channel,
+    // and the total. Returning false stops the read.
+    // Nothing writes to the profile while it runs, so the channels not read yet are still NaN.
+    using SpectralReadProgress = std::function<bool(std::size_t channels_done, std::size_t channels_total)>;
+    // Whether a region spectral profile is still wanted. A loader may call it during a read.
+    using SpectralReadWanted = std::function<bool()>;
+
     // Spectral profiles for cursor and region
-    virtual bool GetCursorSpectralData(
-        std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y, std::mutex& image_mutex);
+    virtual bool GetCursorSpectralData(std::vector<float>& data, int stokes, int cursor_x, int count_x, int cursor_y, int count_y,
+        std::mutex& image_mutex, const SpectralReadProgress& progress);
     // Check if one can apply swizzled data under such image format and region condition
     virtual bool UseRegionSpectralData(const casacore::IPosition& region_shape, std::mutex& image_mutex);
     virtual bool GetRegionSpectralData(int region_id, const AxisRange& z_range, int stokes,
         const casacore::ArrayLattice<casacore::Bool>& mask, const casacore::IPosition& origin, std::mutex& image_mutex,
-        std::map<CARTA::StatsType, std::vector<double>>& results, float& progress);
+        std::map<CARTA::StatsType, std::vector<double>>& results, float& progress, const SpectralReadWanted& still_wanted);
     // Remove what GetRegionSpectralData keeps for a region, or for ALL_REGIONS
     virtual void RemoveRegionSpectralData(int region_id);
     virtual bool GetDownsampledRasterData(
@@ -210,6 +221,12 @@ protected:
     double FluxDensityFactor();
     double _flux_density_factor = std::numeric_limits<double>::quiet_NaN();
     std::once_flag _flux_density_factor_flag;
+
+    // The factor of each of the `depth` channels of `stokes`, with the beam of the channel and stokes. A factor is NaN
+    // when the unit is not supported or the image cannot be read. The reference stays valid while the loader exists.
+    const std::vector<double>& ChannelFluxDensityFactors(int stokes, std::size_t depth);
+    std::mutex _channel_flux_density_mutex;
+    std::map<int, std::vector<double>> _channel_flux_density_factors;
 
     // Set the image object and its parameters
     virtual void AllocateImage(const std::string& hdu) = 0;

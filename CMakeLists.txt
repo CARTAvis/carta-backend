@@ -247,6 +247,7 @@ set(SOURCE_FILES
         src/ImageData/FileInfo.cc
         src/ImageData/FileLoader.cc
         src/ImageData/PolarizationCalculator.cc
+        src/ImageData/RegionSpectralPace.cc
         src/ImageData/StokesFilesConnector.cc
         src/ImageData/Fits/CartaFitsImage.cc
         src/ImageData/Fits/CompressedFits.cc

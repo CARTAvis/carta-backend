@@ -93,6 +93,14 @@ protected:
     }
 };
 
+// ZarrCacheBytes is the cache size of the context in use. The loaders use it to choose a spectrum's cache pool.
+TEST_F(ZarrContextConfigureTest, TheRecordedCacheIsTheConfiguredOne) {
+    carta::ConfigureZarrContext(2, 1, 0.5, 1);
+    EXPECT_EQ(carta::ZarrCacheBytes(), std::size_t{1} << 29);
+    carta::ConfigureZarrContext(2, 1, 0, 1);
+    EXPECT_EQ(carta::ZarrCacheBytes(), 0U);
+}
+
 TEST_F(ZarrContextConfigureTest, ConfigureThenGetDoesNotThrow) {
     EXPECT_NO_THROW(carta::ConfigureZarrContext(2, 1, 0, 1));
     EXPECT_NO_THROW(carta::GetZarrContext());
