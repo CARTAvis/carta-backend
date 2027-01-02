@@ -183,6 +183,25 @@ TEST_F(ContourTest, BlockAverageHdf5FileNaN) {
     GenerateContour(Hdf5Images() / "500x500_nans.hdf5", CARTA::SmoothingMode::BlockAverage);
 }
 
+TEST_F(ContourTest, ImageTooSmallForGaussianBlurIsNotSmoothed) {
+    std::shared_ptr<carta::FileLoader> loader(carta::FileLoader::GetLoader(FitsImages() / "noise_10px_10px.fits"));
+    Frame frame(0, loader, "0");
+    auto get_vertices = [&](CARTA::SmoothingMode smoothing_mode, int smoothing_factor) {
+        std::vector<float> all_vertices;
+        frame.SetContourParameters(SetContourParameters(0, 0, 0, 10, 0, 10, {1}, smoothing_mode, smoothing_factor, 4, 8, 100000));
+        auto callback = [&](double, double, const std::vector<float>& vertices, const std::vector<int>&) { all_vertices = vertices; };
+        EXPECT_TRUE(frame.ContourImage(callback, frame.CurrentZ()));
+        return all_vertices;
+    };
+
+    auto unsmoothed = get_vertices(CARTA::SmoothingMode::NoSmoothing, 1);
+    EXPECT_FALSE(unsmoothed.empty());
+    // The blur takes factor - 1 pixels off each side, which leaves 2 x 2 pixels, none, and less than none
+    EXPECT_NE(get_vertices(CARTA::SmoothingMode::GaussianBlur, 5), unsmoothed);
+    EXPECT_EQ(get_vertices(CARTA::SmoothingMode::GaussianBlur, 6), unsmoothed);
+    EXPECT_EQ(get_vertices(CARTA::SmoothingMode::GaussianBlur, 17), unsmoothed);
+}
+
 TEST(ContourEncodingTest, RepeatedHalfTieVerticesRoundTheSameInTheTail) {
     const std::vector<float> vertices{0.5f, -0.5f, 1.0f, 1.0f, 0.5f, -0.5f};
     // The first vertex is in a SIMD block and its duplicate is in the tail.

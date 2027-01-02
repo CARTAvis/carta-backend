@@ -7,6 +7,8 @@
 #ifndef CARTA_SRC_TABLE_DATACOLUMN_TCC_
 #define CARTA_SRC_TABLE_DATACOLUMN_TCC_
 
+#include <cmath>
+#include <limits>
 #include <vector>
 #include "Util/Concurrency.h"
 
@@ -186,13 +188,86 @@ void DataColumn<T>::SortIndices(IndexList& indices, bool ascending) const {
     }
 }
 
+// Limit of a numeric filter. An integer column can't hold a limit with a fraction or outside the range of its type, so these are kept apart
+template <class T>
+class FilterLimit {
+public:
+    explicit FilterLimit(double limit) {
+        if constexpr (std::is_integral_v<T>) {
+            double whole = std::floor(limit);
+            if (whole >= std::ldexp(1.0, std::numeric_limits<T>::digits)) {
+                // Any limit above the largest value works like one with a fraction just above it
+                _value = std::numeric_limits<T>::max();
+                _has_fraction = true;
+            } else if (whole >= static_cast<double>(std::numeric_limits<T>::min())) {
+                _value = static_cast<T>(whole);
+                _has_fraction = whole != limit;
+            } else {
+                // No value is less than or equal to this limit, and with NaN no value is greater either
+                _is_below_range = true;
+                _is_nan = std::isnan(limit);
+            }
+        } else {
+            _value = limit;
+        }
+    }
+
+    // All three are false for NaN values and limits
+    bool IsLess(T value) const {
+        return !IsBelowRange() && (value < _value || (HasFraction() && value == _value));
+    }
+    bool IsEqual(T value) const {
+        return !IsBelowRange() && !HasFraction() && value == _value;
+    }
+    bool IsGreater(T value) const {
+        return IsBelowRange() ? !_is_nan : value > _value;
+    }
+
+private:
+    // Always false for floating-point columns, which lets the compiler leave out these checks
+    bool HasFraction() const {
+        return std::is_integral_v<T> && _has_fraction;
+    }
+    bool IsBelowRange() const {
+        return std::is_integral_v<T> && _is_below_range;
+    }
+
+    T _value{};
+    bool _has_fraction = false;
+    bool _is_below_range = false;
+    bool _is_nan = false;
+};
+
 template <class T>
 void DataColumn<T>::FilterIndices(IndexList& existing_indices, bool is_subset, CARTA::ComparisonOperator comparison_operator, double value,
     double secondary_value) const {
     // only apply to template types that are arithmetic
     if constexpr (std::is_arithmetic_v<T>) {
-        T typed_value = value;
-        T typed_secondary_value = secondary_value;
+        const FilterLimit<T> limit(value);
+        const FilterLimit<T> secondary_limit(secondary_value);
+
+        auto filter_pass = [&](T val) {
+            switch (comparison_operator) {
+                case CARTA::Equal:
+                    return limit.IsEqual(val);
+                case CARTA::NotEqual:
+                    return !limit.IsEqual(val);
+                case CARTA::Lesser:
+                    return limit.IsLess(val);
+                case CARTA::Greater:
+                    return limit.IsGreater(val);
+                case CARTA::LessorOrEqual:
+                    return limit.IsLess(val) || limit.IsEqual(val);
+                case CARTA::GreaterOrEqual:
+                    return limit.IsGreater(val) || limit.IsEqual(val);
+                case CARTA::RangeClosed:
+                    return (limit.IsGreater(val) || limit.IsEqual(val)) && (secondary_limit.IsLess(val) || secondary_limit.IsEqual(val));
+                case CARTA::RangeOpen:
+                    return limit.IsGreater(val) && secondary_limit.IsLess(val);
+                default:
+                    return false;
+            }
+        };
 
         IndexList matching_indices;
         size_t num_entries = entries.size();
@@ -200,34 +275,13 @@ void DataColumn<T>::FilterIndices(IndexList& existing_indices, bool is_subset, C
         if (is_subset) {
             for (const auto& i : existing_indices) {
                 // Skip invalid entries
-                if (i < 0 || i >= num_entries) {
-                    continue;
-                }
-                T val = entries[i];
-                bool filter_pass = (comparison_operator == CARTA::Equal && val == typed_value) ||
-                                   (comparison_operator == CARTA::NotEqual && val != typed_value) ||
-                                   (comparison_operator == CARTA::Lesser && val < typed_value) ||
-                                   (comparison_operator == CARTA::Greater && val > typed_value) ||
-                                   (comparison_operator == CARTA::LessorOrEqual && val <= typed_value) ||
-                                   (comparison_operator == CARTA::GreaterOrEqual && val >= typed_value) ||
-                                   (comparison_operator == CARTA::RangeClosed && val >= typed_value && val <= typed_secondary_value) ||
-                                   (comparison_operator == CARTA::RangeOpen && val > typed_value && val < typed_secondary_value);
-                if (filter_pass) {
+                if (i >= 0 && i < num_entries && filter_pass(entries[i])) {
                     matching_indices.push_back(i);
                 }
             }
         } else {
-            for (auto i = 0; i < num_entries; i++) {
-                T val = entries[i];
-                bool filter_pass = (comparison_operator == CARTA::Equal && val == typed_value) ||
-                                   (comparison_operator == CARTA::NotEqual && val != typed_value) ||
-                                   (comparison_operator == CARTA::Lesser && val < typed_value) ||
-                                   (comparison_operator == CARTA::Greater && val > typed_value) ||
-                                   (comparison_operator == CARTA::LessorOrEqual && val <= typed_value) ||
-                                   (comparison_operator == CARTA::GreaterOrEqual && val >= typed_value) ||
-                                   (comparison_operator == CARTA::RangeClosed && val >= typed_value && val <= typed_secondary_value) ||
-                                   (comparison_operator == CARTA::RangeOpen && val > typed_value && val < typed_secondary_value);
-                if (filter_pass) {
+            for (size_t i = 0; i < num_entries; i++) {
+                if (filter_pass(entries[i])) {
                     matching_indices.push_back(i);
                 }
             }

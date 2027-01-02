@@ -668,7 +668,12 @@ bool Frame::ContourImage(ContourCallback& partial_contour_callback, int channel)
     std::vector<std::vector<float>> vertex_data;
     std::vector<std::vector<int>> index_data;
 
-    if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || _contour_settings.smoothing_factor <= 1) {
+    // Gaussian smoothing takes factor - 1 pixels off each side, and contours need at least 2 x 2 pixels
+    bool too_small_to_smooth = _contour_settings.smoothing_mode == CARTA::SmoothingMode::GaussianBlur &&
+                               int64_t(std::min(_dims.width, _dims.height)) < 2 * int64_t(_contour_settings.smoothing_factor);
+
+    if (_contour_settings.smoothing_mode == CARTA::SmoothingMode::NoSmoothing || _contour_settings.smoothing_factor <= 1 ||
+        too_small_to_smooth) {
         if (use_image_cache) {
             queuing_rw_mutex_scoped cache_lock(&_cache_mutex, false);
             TraceContours(_image_cache.get(), _dims.width, _dims.height, scale, offset, _contour_settings.levels, vertex_data, index_data,
