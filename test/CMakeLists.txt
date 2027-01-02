@@ -51,6 +51,7 @@ set(TEST_SOURCES
         TestHistogram.cc
         TestImageFitting.cc
         TestMain.cc
+        TestMiriadImage.cc
         TestMoment.cc
         TestNormalizedUnits.cc
         TestProgramSettings.cc
