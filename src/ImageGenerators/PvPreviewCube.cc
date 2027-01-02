@@ -308,7 +308,17 @@ void PvPreviewCube::LoadCubeData(GeneratorProgressCallback progress_callback, bo
     } else {
         // No progress updates for each channel, but should be quick
         progress_callback(0.1);
-        _cube_data = _preview_subimage.get(true); // no degenerate axis
+        // Remove only the polarization axis: x, y and channel are needed even if their length is 1
+        auto cube_shape = _preview_subimage.shape();
+        if (cube_shape.size() == 4) {
+            int stokes_axis = _preview_subimage.coordinates().polarizationAxisNumber();
+            if (stokes_axis < 0) {
+                stokes_axis = _preview_subimage.coordinates().spectralAxisNumber() == 3 ? 2 : 3; // same as FileLoader
+            }
+            cube_shape = cube_shape.removeAxes(casacore::IPosition(1, stokes_axis));
+        }
+        // Reference avoids a second copy of the cube
+        _cube_data.reference(_preview_subimage.get().reform(cube_shape));
         spdlog::performance("PV preview cube data (no rebin) loaded in {:.3f} ms", t.Elapsed().ms());
     }
 

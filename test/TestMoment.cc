@@ -6,13 +6,16 @@
 
 #include <gtest/gtest.h>
 
+#include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageMoments.h"
 #include "Logger/Logger.h"
+#include "Region/RegionHandler.h"
 
 #include <casacore/images/Images/PagedImage.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
 
 #include "CommonTestUtilities.h"
+#include "src/Frame/Frame.h"
 
 using namespace carta;
 
@@ -147,4 +150,24 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     int moment_axis(2);
 
     GenerateMoments(image, moment_axis);
+}
+
+TEST_F(MomentTest, RegionMomentsAsFirstRegionRequest) {
+    // No requirements are set for the region before the moments are requested
+    auto frame = std::make_shared<Frame>(0, FileLoader::GetLoader(FitsImages() / "noise_3d.fits"), "0");
+    carta::RegionHandler region_handler;
+    int region_id(-1);
+    RegionState region_state(0, CARTA::RegionType::RECTANGLE, {Message::Point(5.0, 5.0), Message::Point(4.0, 4.0)}, 0.0);
+    ASSERT_TRUE(region_handler.SetRegion(region_id, region_state, frame->CoordinateSystem()));
+
+    CARTA::MomentRequest request;
+    request.set_region_id(region_id);
+    request.add_moments(CARTA::Moment::INTEGRATED_OF_THE_SPECTRUM);
+    request.mutable_spectral_range()->set_max(frame->Depth() - 1);
+
+    CARTA::MomentResponse response;
+    std::vector<GeneratedImage> images;
+    EXPECT_TRUE(region_handler.CalculateMoments(0, region_id, frame, [](float) {}, request, response, images));
+    EXPECT_TRUE(response.success()) << response.message();
+    EXPECT_EQ(images.size(), 1);
 }
