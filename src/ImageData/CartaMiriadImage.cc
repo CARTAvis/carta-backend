@@ -8,9 +8,11 @@
 
 #include "CartaMiriadImage.h"
 
+#include <casacore/casa/OS/File.h>
 #include <casacore/casa/OS/Path.h>
 #include <casacore/mirlib/maxdimc.h>
 #include <casacore/mirlib/miriad.h>
+#include <spdlog/fmt/fmt.h>
 
 using namespace carta;
 
@@ -25,8 +27,15 @@ CartaMiriadImage::CartaMiriadImage(const std::string& filename, casacore::MaskSp
 }
 
 CartaMiriadImage::CartaMiriadImage(const CartaMiriadImage& other)
-    : casacore::MIRIADImage(other), _filename(other._filename), _mask_spec(other._mask_spec), _pixel_mask(nullptr) {
-    SetUp();
+    : casacore::MIRIADImage(other),
+      _filename(other._filename),
+      _mask_spec(other._mask_spec),
+      _is_open(false),
+      _native_type(other._native_type),
+      _has_mask(other._has_mask),
+      _mask_name(other._mask_name),
+      _pixel_mask(nullptr) {
+    CheckFile(); // a mask may have been added since the image was opened
     if (other._pixel_mask != nullptr) {
         _pixel_mask = other._pixel_mask->clone();
     }
@@ -41,30 +50,65 @@ CartaMiriadImage::~CartaMiriadImage() {
 
 void CartaMiriadImage::SetUp() {
     // open image, set mask, set native spectral type
+    SetMaskName();   // casacore::MIRIADImage ignores masks in image
     OpenImage();     // using mirlib, for checking headers and reading mask
-    SetMask();       // casacore::MIRIADImage ignores masks in image
     SetNativeType(); // casacore::MIRIADImage sets default FREQ
+    CloseImage();    // opened again to read the mask, after checking the file
+}
+
+bool CartaMiriadImage::CheckFile() {
+    // Returns whether the axes in the file match the shape of this image. If so, checks if the mask header exists.
+    int handle, io_stat, naxis;
+    hopen_c(&handle, _filename.c_str(), "old", &io_stat);
+    if (io_stat != 0) {
+        return false;
+    }
+
+    casacore::IPosition image_shape(shape());
+    rdhdi_c(handle, "naxis", &naxis, 0);
+    bool matches = (naxis == image_shape.size()) && casacore::File(_filename + "/image").exists();
+    for (int i = 0; matches && i < naxis; ++i) {
+        int length;
+        rdhdi_c(handle, fmt::format("naxis{}", i + 1).c_str(), &length, 0);
+        matches = (length == image_shape(i));
+    }
+    if (matches) {
+        _has_mask = hdprsnt_c(handle, _mask_name.c_str());
+    }
+    hclose_c(handle);
+    return matches;
 }
 
 void CartaMiriadImage::OpenImage() {
+    // mirlib exits if the image is gone, and writes past the end of a mask row if the rows are longer now
+    if (!CheckFile()) {
+        throw(casacore::AipsError("MIRIAD image " + _filename + " was removed or its shape has changed."));
+    }
+
     int naxis(MAXNAX), axes[MAXNAX];
     xyopen_c(&_file_handle, _filename.c_str(), "old", naxis, axes);
     _is_open = true;
 }
 
 void CartaMiriadImage::CloseImage() {
-    xyclose_c(_file_handle);
-    _is_open = false;
+    if (_is_open) {
+        xyclose_c(_file_handle);
+        _is_open = false;
+    }
 }
 
-void CartaMiriadImage::SetMask() {
+void CartaMiriadImage::tempClose() {
+    CloseImage();
+    casacore::MIRIADImage::tempClose();
+}
+
+void CartaMiriadImage::SetMaskName() {
     casacore::String mask_name;
     if (_mask_spec.useDefault()) {
         _mask_name = "mask";
     } else {
         _mask_name = _mask_spec.name();
     }
-    _has_mask = hdprsnt_c(_file_handle, _mask_name.c_str()); // check if mask header exists
 }
 
 void CartaMiriadImage::SetNativeType() {

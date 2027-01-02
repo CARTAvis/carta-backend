@@ -38,6 +38,7 @@ set(TEST_SOURCES
         ImageData/TestFitsUtil.cc
         TestAnimation.cc
         TestBlockSmooth.cc
+        TestChangedImageFiles.cc
         TestCompression.cc
         TestContour.cc
         TestCursorSpatialProfiles.cc

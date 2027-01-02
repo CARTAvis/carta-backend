@@ -2352,6 +2352,12 @@ bool RegionHandler::GetLineProfiles(int file_id, int region_id, int width, const
                 GetTemporaryRegionProfile(file_id, box_regions[iprofile], line_coord_sys, z_range, stokes_index, num_pixels);
             // spdlog::debug(
             //     "File {} region {} line profile {} of {} max num pixels={}", file_id, region_id, iprofile, num_profiles, num_pixels);
+            if (region_profile.empty()) {
+                cancelled = _stop_pv[file_id] || CancelLineProfiles(region_id, file_id, line_region_state);
+                message = "Could not calculate the profiles along the line.";
+                profiles.resize();
+                return false;
+            }
 
             if (profiles.empty()) {
                 if (reverse) {
@@ -2437,7 +2443,7 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
 
     // Get region spectral profiles converted to file_id image if necessary
     bool report_error(false);
-    GetRegionSpectralData(temp_region_id, file_id, z_range, coordinate, stokes_index, required_stats, report_error,
+    bool profile_ok = GetRegionSpectralData(temp_region_id, file_id, z_range, coordinate, stokes_index, required_stats, report_error,
         [&](std::map<CARTA::StatsType, std::vector<double>> results, float progress) {
             // Callback only sets return values when progress is complete.
             if (progress == 1.0) {
@@ -2451,6 +2457,9 @@ casacore::Vector<float> RegionHandler::GetTemporaryRegionProfile(int file_id, Re
     // Remove temporary region
     RemoveRegion(temp_region_id);
 
+    if (!profile_ok) {
+        profile.resize(); // NaN is for a region outside the image
+    }
     return profile;
 }
 

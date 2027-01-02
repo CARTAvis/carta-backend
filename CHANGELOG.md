@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the first point of contours that start at the top edge of the image being misplaced ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B160).
 * Fixed FITS catalogs that were cut off being opened with zeros for the missing rows (B045).
 * Fixed names in FITS catalogs being shown with leftover characters at their end (B151).
+* Fixed crash when an open image is deleted from disk ([#1799](https://github.com/CARTAvis/carta-backend/issues/1799)).
+* Fixed crash when an open MIRIAD image is replaced by one of a different size.
+* Fixed endless loop when a client asks for a spatial profile of an HDF5 image with a mip that isn't a power of two.
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

@@ -323,6 +323,10 @@ bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_valu
         spdlog::debug("Statistics calculation cancelled.");
         stats_values.clear();
         return false;
+    } catch (const casacore::AipsError& err) {
+        spdlog::error("Statistics calculation failed: {}", err.getMesg());
+        stats_values.clear();
+        return false;
     }
 }
 
