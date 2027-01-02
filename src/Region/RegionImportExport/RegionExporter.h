@@ -96,6 +96,7 @@ protected:
 
     /**
      * @brief Write complete contents to region file, or report an error. An existing file is left alone if there isn't enough space.
+     * A link is replaced by a new file, and the file behind it isn't changed.
      * @param[in] filename Name of region file
      * @param[in] contents Contents of region file
      * @param[out] error Message describing error if writing fails

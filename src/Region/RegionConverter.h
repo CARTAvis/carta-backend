@@ -24,6 +24,7 @@
 #include "Util/Stokes.h"
 
 #define DEFAULT_VERTEX_COUNT 1000
+#define POLYGON_MASK_MARGIN 100
 
 namespace carta {
 
@@ -57,6 +58,8 @@ private:
     std::vector<CARTA::Point> GetRectangleMidpoints();
     std::shared_ptr<casacore::LCRegion> GetAppliedPolygonRegion(
         int file_id, std::shared_ptr<casacore::CoordinateSystem> output_csys, const casacore::IPosition& output_shape, bool has_distortion);
+    std::shared_ptr<casacore::LCRegion> GetPolygonMaskRegion(std::vector<casacore::Vector<casacore::Double>>& segments_x,
+        std::vector<casacore::Vector<casacore::Double>>& segments_y, const casacore::IPosition& image_shape, bool has_distortion);
     std::vector<std::vector<CARTA::Point>> GetReferencePolygonPoints(int num_vertices, bool has_distortion);
     std::vector<std::vector<CARTA::Point>> GetApproximatePolygonPoints(int num_vertices, bool has_distortion);
     std::vector<CARTA::Point> GetApproximateEllipsePoints(int num_vertices);

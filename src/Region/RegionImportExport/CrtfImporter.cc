@@ -56,6 +56,14 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
             continue;
         }
 
+        // A sign before the name marks an included (+) or excluded (-) region
+        if (parameters[name_index][0] == '-') {
+            _errors.append(parameters[name_index] + " not supported.\n");
+            continue;
+        } else if (parameters[name_index][0] == '+') {
+            parameters[name_index].erase(0, 1);
+        }
+
         // Coordinate frame for world coordinates conversion
         RegionState region_state;
         CARTA::RegionStyle region_style;
@@ -81,6 +89,8 @@ void CrtfImporter::SetFileLineRegions(std::vector<std::string>& file_lines) {
                 region_state = ImportAnnSymbolText(parameters, coord_frame);
             }
         } else if (region == "global") {
+            // Add to the settings of earlier global lines; the later value wins
+            properties.merge(_global_properties);
             _global_properties = properties;
         } else {
             _errors.append(region + " not supported.\n");
@@ -451,12 +461,12 @@ CARTA::RegionStyle CrtfImporter::ImportStyle(CARTA::RegionType region_type, std:
 }
 
 void CrtfImporter::ImportFontStyle(std::unordered_map<std::string, std::string>& properties, CARTA::AnnotationStyle* annotation_style) {
-    auto font = GetProperty("font", properties);
+    auto font = GetProperty("font", properties, true);
     if (!font.empty()) {
         annotation_style->set_font(font);
     }
 
-    auto fontsize_str = GetProperty("fontsize", properties);
+    auto fontsize_str = GetProperty("fontsize", properties, true);
     if (!fontsize_str.empty()) {
         int fontsize;
         if (StringToInt(fontsize_str, fontsize)) {
@@ -464,7 +474,7 @@ void CrtfImporter::ImportFontStyle(std::unordered_map<std::string, std::string>&
         }
     }
 
-    auto font_style = GetProperty("fontstyle", properties);
+    auto font_style = GetProperty("fontstyle", properties, true);
     if (!font_style.empty()) {
         if (font_style == "bold-italic") {
             font_style = "bold_italic";
@@ -477,13 +487,13 @@ void CrtfImporter::ImportPointStyle(
     const std::string& symbol_char, std::unordered_map<std::string, std::string>& properties, CARTA::AnnotationStyle* annotation_style) {
     CARTA::PointAnnotationShape point_shape(CARTA::PointAnnotationShape::SQUARE);
     bool symthick(true);
-    auto symthick_str = GetProperty("symthick", properties);
+    auto symthick_str = GetProperty("symthick", properties, true);
     if (!symthick_str.empty()) {
         symthick = (symthick_str == "1" ? true : false);
     }
 
     int symsize(1), converted_symsize;
-    auto symsize_str = GetProperty("symsize", properties);
+    auto symsize_str = GetProperty("symsize", properties, true);
     if (!symsize_str.empty() && StringToInt(symsize_str, converted_symsize)) {
         symsize = converted_symsize;
     }

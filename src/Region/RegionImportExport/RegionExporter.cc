@@ -6,10 +6,12 @@
 
 #include "RegionExporter.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
-#include <fstream>
+#include <cstdio>
 
 #include <casacore/casa/OS/File.h>
 
@@ -94,33 +96,51 @@ void RegionExporter::ExportRegions(const std::string& filename, std::string& mes
 }
 
 bool RegionExporter::WriteFile(const std::string& filename, const std::string& contents, std::string& error) {
-    auto write = [&contents](const std::string& path) {
-        std::ofstream file(path);
-        file << contents;
-        file.close();
-        return file.good();
+    auto write = [&contents](int fd) {
+        FILE* file = (fd == -1) ? nullptr : fdopen(fd, "w");
+        if (!file) {
+            return false;
+        }
+        const bool written = fwrite(contents.data(), 1, contents.size(), file) == contents.size();
+        return fclose(file) == 0 && written;
     };
 
     std::error_code error_code;
     const bool file_exists = fs::exists(filename, error_code);
     const bool new_file = !file_exists && !error_code;
+    // Writing through a symbolic or hard link would change a file elsewhere
+    const bool is_link =
+        file_exists && (fs::is_symlink(filename, error_code) || (fs::hard_link_count(filename, error_code) > 1 && !error_code));
     bool success(true);
     if (file_exists) {
         // Opening the old file empties it, so first write a copy next to it to check that there is enough space.
-        // The copy isn't renamed over the old file, because that would lose its owner and access rights.
-        std::string copy = (fs::canonical(filename, error_code).parent_path() / ".carta-export-XXXXXX").string();
+        // The copy isn't renamed over the old file, because that would lose its owner and access rights. Only a link is replaced by it.
+        std::string copy = (fs::path(filename).parent_path() / ".carta-export-XXXXXX").string();
         int fd = mkstemp(copy.data());
         if (fd != -1) {
-            close(fd);
-            success = write(copy);
+            if (is_link) {
+                struct stat target;
+                success = stat(filename.c_str(), &target) == 0;
+                // The access rights of the old file's group must not go to another group
+                const mode_t mode = (success && fchown(fd, -1, target.st_gid) == 0) ? 0666 : 0606;
+                success = success && fchmod(fd, target.st_mode & mode) == 0;
+            }
+            success = write(fd) && success;
+            if (success && is_link) {
+                success = rename(copy.c_str(), filename.c_str()) == 0;
+                if (success) {
+                    return true;
+                }
+            }
             fs::remove(copy, error_code);
         } else {
             // Without write access to the folder, the old file can still be writable
-            success = (errno != ENOSPC && errno != EDQUOT);
+            success = (!is_link && errno != ENOSPC && errno != EDQUOT);
         }
     }
 
-    success = success && write(filename);
+    // A symbolic link that appears here after the checks isn't followed
+    success = success && write(open(filename.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0666));
     if (!success) {
         if (new_file) {
             fs::remove(filename, error_code);

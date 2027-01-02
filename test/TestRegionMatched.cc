@@ -224,6 +224,59 @@ TEST_F(RegionMatchedTest, TestTurnedImageEllipseCoversSameSky) {
     }
 }
 
+TEST_F(RegionMatchedTest, TestSmallCircleFarFromOrigin) {
+    // casacore drops points of an outline that differ by less than 1 in 100000, which is 0.08 pixels at row 8000
+    float radius(10.0);
+    casacore::IPosition shape(2, 8101, 8101);
+    auto reference_csys = TurnedCoordinateSystem(0.0);
+    auto other_frame = TurnedCoordinateSystem(0.0, false, casacore::MDirection::ICRS);
+    auto stretched = TurnedCoordinateSystem(0.0);
+    auto increment = stretched->increment();
+    increment[0] *= 2.0;
+    ASSERT_TRUE(stretched->setIncrement(increment));
+
+    auto convert = [](const casacore::CoordinateSystem& from, const casacore::CoordinateSystem& to, double x, double y) {
+        casacore::Vector<casacore::Double> pixel(2), world, converted;
+        pixel(0) = x;
+        pixel(1) = y;
+        EXPECT_TRUE(from.toWorld(world, pixel));
+        EXPECT_TRUE(to.toPixel(converted, world));
+        return converted;
+    };
+
+    // Near the origin, far from it, and across the left, upper and right edges
+    std::vector<std::pair<float, float>> centers{
+        {50.3, 100.2}, {50.3, 8000.2}, {8000.3, 8000.2}, {0.3, 8000.2}, {50.3, 8100.2}, {8100.3, 50.2}};
+    for (auto& csys : {other_frame, stretched}) {
+        for (auto [center_x, center_y] : centers) {
+            RegionState state(0, CARTA::RegionType::ELLIPSE, {Message::Point(center_x, center_y), Message::Point(radius, radius)}, 0.0);
+            Region region(state, reference_csys);
+            auto lc_region = region.GetLCRegion(1, csys, shape);
+            ASSERT_TRUE(lc_region);
+            EXPECT_EQ(lc_region->latticeShape(), shape);
+            auto mask = lc_region->get();
+            auto blc = lc_region->boundingBox().start();
+
+            auto center = convert(*reference_csys, *csys, center_x, center_y);
+            int first_x(floor(center(0)) - 15), first_y(floor(center(1)) - 15), wrong_pixels(0);
+            for (int x = std::max(first_x, 0); x < std::min(first_x + 32, 8101); ++x) {
+                for (int y = std::max(first_y, 0); y < std::min(first_y + 32, 8101); ++y) {
+                    auto pixel = convert(*csys, *reference_csys, x, y);
+                    double distance(hypot(pixel(0) - center_x, pixel(1) - center_y));
+                    if (fabs(distance - radius) < 0.05) {
+                        continue; // on the edge
+                    }
+                    casacore::IPosition mask_pixel(2, x - blc(0), y - blc(1));
+                    bool in_box = mask_pixel(0) >= 0 && mask_pixel(1) >= 0 && mask_pixel < mask.shape();
+                    bool in_mask = in_box && mask(mask_pixel);
+                    wrong_pixels += (in_mask != (distance < radius));
+                }
+            }
+            EXPECT_EQ(wrong_pixels, 0) << "center " << center_x << ", " << center_y << (csys == stretched ? ", stretched" : ", ICRS");
+        }
+    }
+}
+
 TEST_F(RegionMatchedTest, TestEllipseAngleOnAllSkyMap) {
     auto degree_map = [](casacore::Projection::Type projection, double longitude, double latitude) {
         casacore::Matrix<casacore::Double> pc(2, 2, 0.0);
@@ -575,6 +628,24 @@ TEST_F(RegionMatchedTest, TestEllipseRecordInOtherSkyFrame) {
             double difference = remainder(other_frame.asDouble("theta") - same_frame.asDouble("theta"), M_PI);
             EXPECT_NEAR(difference, 0.0, 1e-3) << "radii " << axes.x() << ", " << axes.y() << ", image turned by " << angle;
         }
+    }
+}
+
+TEST_F(RegionMatchedTest, TestPolygonRecordInOtherSkyFrame) {
+    // The exporter leaves out the last point, which must be the repeated first point and not a corner
+    std::vector<CARTA::Point> corners{Message::Point(20, 20), Message::Point(60, 20), Message::Point(60, 50), Message::Point(20, 50)};
+    auto csys = TurnedCoordinateSystem(0.0, false, casacore::MDirection::ICRS);
+
+    for (auto type : {CARTA::RegionType::POLYGON, CARTA::RegionType::ANNPOLYGON}) {
+        Region region(RegionState(0, type, corners, 0.0), TurnedCoordinateSystem(0.0));
+        auto record = region.GetImageRegionRecord(1, csys, casacore::IPosition(2, 101, 101));
+        ASSERT_FALSE(record.empty());
+        auto x = record.asArrayFloat("x").tovector();
+        auto y = record.asArrayFloat("y").tovector();
+        ASSERT_EQ(x.size(), corners.size() + 1) << "type " << type;
+        ASSERT_EQ(y.size(), corners.size() + 1) << "type " << type;
+        EXPECT_EQ(x.back(), x.front());
+        EXPECT_EQ(y.back(), y.front());
     }
 }
 
