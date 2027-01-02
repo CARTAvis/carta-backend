@@ -36,7 +36,9 @@ set(BINARY ${CMAKE_PROJECT_NAME}_tests)
 set(TEST_SOURCES
         CommonTestUtilities.cc
         ImageData/TestFitsUtil.cc
+        TestAnimation.cc
         TestBlockSmooth.cc
+        TestCompression.cc
         TestContour.cc
         TestCursorSpatialProfiles.cc
         TestExprImage.cc

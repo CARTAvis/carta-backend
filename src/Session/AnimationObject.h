@@ -46,7 +46,6 @@ class AnimationObject {
     bool _always_wait;
     volatile bool _stop_called;
     int _wait_duration_ms;
-    volatile int _file_open;
     volatile bool _waiting_flow_event;
     SessionContext _context;
     std::vector<int> _stokes_indices; // stokes index order in the animation
@@ -94,7 +93,6 @@ public:
         _frame_interval = std::chrono::microseconds(int64_t(1.0e6 / frame_rate));
         _wait_duration_ms = 100;
         _stop_called = false;
-        _file_open = true;
         _waiting_flow_event = false;
         _last_flow_frame = start_frame;
         _waits_per_second = CARTA::InitialAnimationWaitsPerSecond;

@@ -789,6 +789,9 @@ bool Frame::FillRegionHistogramData(std::function<void(CARTA::RegionHistogramDat
         if ((z == CURRENT_Z) || (Depth() == 1)) {
             z = CurrentZ();
         }
+        if ((z != ALL_Z) && !CheckZ(z)) {
+            continue;
+        }
 
         // Use number of bins in requirements
         int num_bins = histogram_config.num_bins;
