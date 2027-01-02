@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed wrong HDF5 region spectral profiles and PV images: a computed Stokes calculated after one of its Stokes, a PV image with a spectral range, and a profile after a failed read ([#1718](https://github.com/CARTAvis/carta-backend/issues/1718)).
 * Fixed backend crash when an HDF5 image is saved while its region data are calculated, and the file staying open after the image is closed.
 * Fixed backend crash and wrong region statistics when several computed Stokes are calculated at the same time.
+* Fixed crashes when opening a FITS image with a velocity axis and no rest frequency on Linux, and when generating moments from it or from a Faraday depth axis ([#1710](https://github.com/CARTAvis/carta-backend/issues/1710), [#1524](https://github.com/CARTAvis/carta-backend/issues/1524)).
 * Fixed the frontend failing to load and save preferences, layouts, snippets and workspaces when the backend runs with `no_database`, and offering to save them in `read_only_mode` ([#1702](https://github.com/CARTAvis/carta-backend/issues/1702)).
 * Fixed HDF5 flux density in region spectral profiles and image statistics ignoring the image unit, and flux density for units such as Jy.beam-1 ([#1716](https://github.com/CARTAvis/carta-backend/issues/1716)).
 * Fixed region export changing the mask used for matched-image statistics.

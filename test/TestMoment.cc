@@ -6,8 +6,10 @@
 
 #include <gtest/gtest.h>
 
+#include "ImageData/FileLoader.h"
 #include "ImageGenerators/ImageMoments.h"
 #include "Logger/Logger.h"
+#include "src/Frame/Frame.h"
 
 #include <casacore/images/Images/PagedImage.h>
 #include <imageanalysis/ImageAnalysis/ImageMoments.h>
@@ -147,4 +149,48 @@ TEST_F(MomentTest, CheckConsistencyForBeamConvolutions) {
     int moment_axis(2);
 
     GenerateMoments(image, moment_axis);
+}
+
+// Sets `value` to the intensity weighted coordinate of the first pixel over the 5 channels of a generated test cube. Checks first
+// that the image has no spectral coordinate, so that the test runs the code path of #1710 and #1524.
+static void IntensityWeightedCoordinate(const fs::path& path, float& value) {
+    auto loader = carta::FileLoader::GetLoader(path.string());
+    ASSERT_NE(loader, nullptr);
+    std::shared_ptr<Frame> frame(new Frame(0, loader, "0"));
+    ASSERT_TRUE(frame->IsValid());
+    ASSERT_FALSE(frame->CoordinateSystem()->hasSpectralAxis());
+
+    StokesRegion stokes_region;
+    ASSERT_TRUE(frame->GetImageRegion(0, AxisRange(0, 4), frame->CurrentStokes(), stokes_region));
+
+    CARTA::MomentRequest moment_request;
+    moment_request.add_moments(CARTA::Moment::INTENSITY_WEIGHTED_COORD);
+    moment_request.set_axis(CARTA::MomentAxis::SPECTRAL);
+    moment_request.mutable_spectral_range()->set_min(0);
+    moment_request.mutable_spectral_range()->set_max(4);
+    moment_request.set_mask(CARTA::MomentMask::None);
+
+    CARTA::MomentResponse moment_response;
+    std::vector<GeneratedImage> collapse_results;
+    frame->CalculateMoments(0, [](float) {}, stokes_region, moment_request, moment_response, collapse_results);
+
+    ASSERT_TRUE(moment_response.success()) << moment_response.message();
+    ASSERT_EQ(collapse_results.size(), 1);
+    std::vector<float> data;
+    MomentTest::GetImageData(collapse_results[0].image, data);
+    ASSERT_FALSE(data.empty());
+    value = data[0];
+}
+
+// Channel i holds the value i + 1 at -10000 + 5000 i
+TEST_F(MomentTest, VelocityAxisWithoutRestFrequency) {
+    float value(0);
+    ASSERT_NO_FATAL_FAILURE(IntensityWeightedCoordinate(VelocityCubeWithoutRestFrequency(), value));
+    EXPECT_NEAR(value, 10000.0 / 3.0, 1e-2);
+}
+
+TEST_F(MomentTest, FaradayDepthAxis) {
+    float value(0);
+    ASSERT_NO_FATAL_FAILURE(IntensityWeightedCoordinate(FaradayDepthCube(), value));
+    EXPECT_NEAR(value, 10000.0 / 3.0, 1e-2);
 }

@@ -59,6 +59,53 @@ fs::path Issues(std::string issue) {
     return TestRoot() / "data" / "issues" / issue;
 }
 
+// Writes a 16 x 16 x 5 cube with the given third axis, if it is not there. Each pixel holds its channel number, from 1.
+static fs::path SpectralCube(const std::string& file_name, const std::string& ctype3, const std::string& cunit3) {
+    auto path = TestRoot() / "data" / "generated" / file_name;
+    if (fs::exists(path)) {
+        return path;
+    }
+
+    fitsfile* fptr(nullptr);
+    int status(0);
+    long naxes[3] = {16, 16, 5};
+    fits_create_file(&fptr, path.string().c_str(), &status);
+    fits_create_img(fptr, FLOAT_IMG, 3, naxes, &status);
+
+    std::vector<std::pair<std::string, std::string>> string_keys = {{"CTYPE1", "RA---SIN"}, {"CTYPE2", "DEC--SIN"}, {"CUNIT1", "deg"},
+        {"CUNIT2", "deg"}, {"RADESYS", "FK5"}, {"CTYPE3", ctype3}, {"CUNIT3", cunit3}, {"BUNIT", "K"}};
+    std::vector<std::pair<std::string, double>> double_keys = {{"CRPIX1", 8.0}, {"CRPIX2", 8.0}, {"CRVAL1", 150.0}, {"CRVAL2", 20.0},
+        {"CDELT1", -0.001}, {"CDELT2", 0.001}, {"EQUINOX", 2000.0}, {"CRPIX3", 1.0}, {"CRVAL3", -10000.0}, {"CDELT3", 5000.0}};
+    for (auto& [key, value] : string_keys) {
+        fits_update_key(fptr, TSTRING, key.c_str(), value.data(), nullptr, &status);
+    }
+    for (auto& [key, value] : double_keys) {
+        fits_update_key(fptr, TDOUBLE, key.c_str(), &value, nullptr, &status);
+    }
+
+    std::vector<float> data(naxes[0] * naxes[1] * naxes[2]);
+    for (size_t i = 0; i < data.size(); ++i) {
+        data[i] = i / (naxes[0] * naxes[1]) + 1;
+    }
+    fits_write_img(fptr, TFLOAT, 1, data.size(), data.data(), &status);
+    fits_close_file(fptr, &status);
+
+    if (status) {
+        char error[FLEN_STATUS];
+        fits_get_errstatus(status, error);
+        throw std::runtime_error(fmt::format("Cannot write {}: {}", path.string(), error));
+    }
+    return path;
+}
+
+fs::path VelocityCubeWithoutRestFrequency() {
+    return SpectralCube("velo_lsr_no_rest_frequency.fits", "VELO-LSR", "m/s");
+}
+
+fs::path FaradayDepthCube() {
+    return SpectralCube("faraday_depth.fits", "FDEP", "rad/m2");
+}
+
 fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, bool keep_beam) {
     auto name = FluxDensityCaseLabel(unit, keep_beam);
     auto file_name = fmt::format("{}_{}{}", image_path.stem().string(), name, image_path.extension().string());
