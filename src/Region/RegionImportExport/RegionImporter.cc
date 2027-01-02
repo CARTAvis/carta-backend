@@ -88,8 +88,8 @@ void RegionImporter::ParseRegionParameters(
         region_definition = region_definition.substr(2);
     }
 
-    // Remove spaces around = to recognize properties
-    std::regex equals_spaces("[ ]+=[ ]+");
+    // Remove spaces around =, or before = at the end of the line, to recognize properties
+    std::regex equals_spaces("[ ]+=([ ]+|$)");
     region_definition = std::regex_replace(region_definition, equals_spaces, "=");
 
     size_t next(0), current(0), end(region_definition.size());
@@ -122,11 +122,16 @@ void RegionImporter::ParseRegionParameters(
                 // Assume region property (kv pair)
                 std::vector<std::string> kvpair;
                 SplitString(item, '=', kvpair);
+                if (kvpair.empty()) {
+                    // = without a property name
+                    current = next;
+                    continue;
+                }
                 property_key = kvpair[0];
 
                 if (kvpair.size() == 1) {
-                    // value starts with delim
-                    current = next + 1;
+                    // value starts with delim, or is empty at the end of the line
+                    current = std::min(next + 1, end);
                     next = region_definition.find_first_of(_parser_delim, current);
                     properties[property_key] = region_definition.substr(current, next - current);
                 } else {

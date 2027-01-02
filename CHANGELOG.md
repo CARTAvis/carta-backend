@@ -36,6 +36,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed the first point of contours that start at the top edge of the image being misplaced ([#1753](https://github.com/CARTAvis/carta-backend/issues/1753), B160).
 * Fixed FITS catalogs that were cut off being opened with zeros for the missing rows (B045).
 * Fixed names in FITS catalogs being shown with leftover characters at their end (B151).
+* Fixed the angle of ellipse regions on matched images that are rotated or mirrored (B021).
+* Fixed the size and position of boxes given by two corners in CRTF region files (B022, B070).
+* Fixed ellipse regions being exported with a wrong angle for matched images in another sky frame (B024).
+* Fixed region exports being reported as successful when the file could not be written completely (B028).
+* Fixed crash when importing a region file with an incomplete line or an empty property ([#1788](https://github.com/CARTAvis/carta-backend/issues/1788), [#1796](https://github.com/CARTAvis/carta-backend/issues/1796)) (B322).
+* Fixed the position of boxes and text boxes imported from DS9 region files with sexagesimal coordinates (B015).
+* Fixed the positions and circle radii of regions exported to DS9 region files in pixel coordinates for matched images (B016).
+* Fixed crash when a polygon region with many short sides is used on a matched image (B030).
+* Fixed crash when exporting a point, ellipse or compass outside the sky for a matched image ([#1719](https://github.com/CARTAvis/carta-backend/issues/1719)) (B330).
 
 ### Changed
 * Updated workspace validation to schema v2 ([#1629](https://github.com/CARTAvis/carta-backend/issues/1629)).

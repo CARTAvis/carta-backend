@@ -6,9 +6,15 @@
 
 #include "RegionExporter.h"
 
+#include <unistd.h>
+
+#include <cerrno>
+#include <fstream>
+
 #include <casacore/casa/OS/File.h>
 
 #include "Logger/Logger.h"
+#include "Util/FileSystem.h"
 #include "Util/Message.h"
 
 using namespace carta;
@@ -85,6 +91,43 @@ void RegionExporter::ExportRegions(const std::string& filename, std::string& mes
     }
     export_ack.set_success(success);
     export_ack.set_message(message);
+}
+
+bool RegionExporter::WriteFile(const std::string& filename, const std::string& contents, std::string& error) {
+    auto write = [&contents](const std::string& path) {
+        std::ofstream file(path);
+        file << contents;
+        file.close();
+        return file.good();
+    };
+
+    std::error_code error_code;
+    const bool file_exists = fs::exists(filename, error_code);
+    const bool new_file = !file_exists && !error_code;
+    bool success(true);
+    if (file_exists) {
+        // Opening the old file empties it, so first write a copy next to it to check that there is enough space.
+        // The copy isn't renamed over the old file, because that would lose its owner and access rights.
+        std::string copy = (fs::canonical(filename, error_code).parent_path() / ".carta-export-XXXXXX").string();
+        int fd = mkstemp(copy.data());
+        if (fd != -1) {
+            close(fd);
+            success = write(copy);
+            fs::remove(copy, error_code);
+        } else {
+            // Without write access to the folder, the old file can still be writable
+            success = (errno != ENOSPC && errno != EDQUOT);
+        }
+    }
+
+    success = success && write(filename);
+    if (!success) {
+        if (new_file) {
+            fs::remove(filename, error_code);
+        }
+        error += "Export region failed: cannot write file.";
+    }
+    return success;
 }
 
 bool RegionExporter::AddRegion(const RegionState& region_state, const CARTA::RegionStyle& region_style,
