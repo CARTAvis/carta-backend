@@ -461,6 +461,28 @@ TEST_F(RegionStatsTest, TestCancelledStatisticsHaveNoResults) {
     }
 }
 
+TEST_F(RegionStatsTest, TestSmallImageChecksForCancelOnlyBeforeStatistics) {
+    TiledReadHookImage image(casacore::IPosition(3, 20, 20, 5), casacore::IPosition(3, 10, 10, 1));
+    image.set(1.0);
+    int reads(0), checks(0);
+    image.SetReadHook([&reads](const casacore::Slicer&) { ++reads; });
+    std::map<CARTA::StatsType, std::vector<double>> stats_values;
+
+    auto count_check = [&checks] {
+        ++checks;
+        return false;
+    };
+    ASSERT_TRUE(CalcStatsValues(stats_values, {CARTA::StatsType::Mean}, image, true, count_check));
+    EXPECT_EQ(stats_values[CARTA::StatsType::Mean], std::vector<double>(5, 1.0));
+    EXPECT_GT(reads, 0);
+    EXPECT_EQ(checks, 1);
+
+    reads = 0;
+    EXPECT_FALSE(CalcStatsValues(stats_values, {CARTA::StatsType::Mean}, image, true, [] { return true; }));
+    EXPECT_EQ(reads, 0);
+    EXPECT_TRUE(stats_values.empty());
+}
+
 TEST_F(RegionStatsTest, TestRegionMovedDuringStatisticsIsCalculatedAgain) {
     // Move the region through RegionHandler while its statistics are read: the next request calculates the new position.
     auto image = std::make_shared<ReadHookImage>(casacore::IPosition(3, 20, 20, 1));

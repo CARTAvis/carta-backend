@@ -12,6 +12,7 @@
 #include <exception>
 #include <limits>
 #include <memory>
+#include <new>
 
 #include <casacore/casa/Arrays/ArrayMath.h>
 #include <casacore/images/Images/SubImage.h>
@@ -29,6 +30,10 @@ namespace carta {
 // Above this size, ClassicalStatistics finds quantiles by binning instead of sorting the values, so that it
 // does not copy a large region. This is the casacore default.
 static constexpr casacore::uInt QUANTILE_ARRAY_BYTES = 4096 * 4096;
+
+// A calculation of up to this many pixels only checks for a cancellation before it starts. It takes a few milliseconds, and
+// copying the image for CancellableImage would more than double the time of a small region, such as a point of a PV image.
+static constexpr casacore::Int64 MAX_PIXELS_WITHOUT_CANCEL = 1024 * 1024;
 
 // Not an AipsError, so that the handlers for failed statistics do not catch it.
 class StatsCancelled : public std::exception {};
@@ -104,12 +109,19 @@ Histogram CalcHistogram(int num_bins, const HistogramBounds& bounds, const float
 static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stats_values,
     const std::vector<CARTA::StatsType>& requested_stats, const casacore::ImageInterface<float>& image, bool per_channel,
     const std::function<bool()>& is_cancelled) {
+    if (is_cancelled && is_cancelled()) {
+        throw StatsCancelled();
+    }
     // casacore::ImageStatistics reads the pixels through this image; use the original image for its region and metadata.
-    const CancellableImage cancellable_image(image, is_cancelled);
+    std::unique_ptr<const CancellableImage> cancellable_image;
+    if (is_cancelled && image.shape().product() > MAX_PIXELS_WITHOUT_CANCEL) {
+        cancellable_image = std::make_unique<const CancellableImage>(image, is_cancelled);
+    }
 
     // Use ImageStatistics to fill statistics values according to type;
     // template type matches image type
-    casacore::ImageStatistics<float> image_stats(cancellable_image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
+    casacore::ImageStatistics<float> image_stats(
+        cancellable_image ? *cancellable_image : image, /*showProgress*/ false, /*forceDisk*/ false, /*clone*/ false);
 
     size_t result_size(1); // expected size of returned vector per stat
     if (per_channel) {     // get stats per xy plane
@@ -317,13 +329,21 @@ static bool CalcImageStats(std::map<CARTA::StatsType, std::vector<double>>& stat
 
 bool CalcStatsValues(std::map<CARTA::StatsType, std::vector<double>>& stats_values, const std::vector<CARTA::StatsType>& requested_stats,
     const casacore::ImageInterface<float>& image, bool per_channel, const std::function<bool()>& is_cancelled) {
+    // A pixel read can fail, for example on a corrupt chunk of a Zarr image. casacore then throws.
+    // The statistics often run on a worker thread, where an exception would end the backend.
     try {
         return CalcImageStats(stats_values, requested_stats, image, per_channel, is_cancelled);
     } catch (const StatsCancelled&) {
         spdlog::debug("Statistics calculation cancelled.");
-        stats_values.clear();
-        return false;
+    } catch (const std::bad_alloc&) {
+        spdlog::error("Statistics failed: out of memory");
+    } catch (const casacore::AipsError& error) {
+        spdlog::error("Statistics failed: {}", error.getMesg());
+    } catch (const std::exception& error) {
+        spdlog::error("Statistics failed: {}", error.what());
     }
+    stats_values.clear();
+    return false;
 }
 
 void GetPositionStats(const casacore::ImageInterface<float>& image, casacore::ImageStatistics<float> image_stats,
