@@ -25,12 +25,11 @@ using TilePtr = std::shared_ptr<std::vector<float>>;
 
 /** @brief A cache for image tiles.
  *  @details This cache is used instead of a full channel data cache wherever possible if an image's FileLoader reports that it should be
- * used. Currently only the Hdf5Loader implements this. The cache loads full-resolution tiles on demand (one 2x2 chunk at a time), but does
- * not load downsampled tiles internally. Externally downsampled tiles may be inserted into the cache. This cache places no limitations on
- * the Z index, Stokes index or mip of its tiles, and does not invalidate existing tiles if the channel changes. Different instances of this
- * class can store different subsets of tiles. It is the parent object's responsibility to manage how each cache is used. A pool is used to
- * store pointers to reusable tile memory. The same pool can be shared between multiple components. This is an LRU cache: when tile capacity
- * is reached, the least recently used tile is discarded first.
+ * used. Currently only the Hdf5Loader implements this. The cache loads full-resolution tiles on demand (one 2x2 chunk at a time). It does
+ * not load downsampled tiles. This cache places no limitations on the Z index or Stokes index of its tiles, and does not invalidate
+ * existing tiles if the channel changes. Different instances of this class can store different subsets of tiles. It is the parent object's
+ * responsibility to manage how each cache is used. A pool is used to store pointers to reusable tile memory. The same pool can be shared
+ * between multiple components. This is an LRU cache: when tile capacity is reached, the least recently used tile is discarded first.
  *  @see FileLoader::UseTileCache
  *  @see TilePool
  */
@@ -66,13 +65,6 @@ public:
      *  @details This function locks the cache because it modifies the cache state.
      */
     TilePtr GetTile(Key key);
-
-    /** @brief Insert a tile into the cache.
-     *  @param key The tile key
-     *  @param tile The tile data
-     *  @details This function may be used to add downsampled tiles to the cache. It locks the cache and calls `Insert`.
-     */
-    void PutTile(Key key, TilePtr tile);
 
 private:
     using TilePair = std::pair<Key, TilePtr>;

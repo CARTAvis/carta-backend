@@ -125,39 +125,29 @@ typename FileLoader::ImageRef FileLoader::GetImage(bool check_data_type) {
 
 void FileLoader::UnlockedCloseImageIfUpdated() {
     // Close image if updated when only the loader owns
-    if (_image.use_count() == 1 && UnlockedImageUpdated()) {
+    if (_image.use_count() == 1 && ImageUpdated()) {
         _image->tempClose();
     }
 }
 
-bool FileLoader::UnlockedImageUpdated() {
-    bool changed(false);
-
+bool FileLoader::ImageUpdated() {
     // Do not close compressed image, or run getstat on generated image (no filename, in memory only) or
     // LEL ImageExpr (directory is set, filename is LEL expression)
     if (_is_gz || _is_generated || !_directory.empty()) {
-        return changed;
+        return false;
     }
 
     casacore::File ccfile(_filename);
     auto updated_time = ccfile.modifyTime();
-
-    if (updated_time != _modify_time) {
-        changed = true;
-        _modify_time = updated_time;
-    }
-
-    return changed;
+    return _modify_time.exchange(updated_time) != updated_time;
 }
 
 void FileLoader::CloseImageIfUpdated() {
-    std::lock_guard<std::mutex> lguard(_image_mutex);
-    UnlockedCloseImageIfUpdated();
-}
-
-bool FileLoader::ImageUpdated() {
-    std::lock_guard<std::mutex> lguard(_image_mutex);
-    return UnlockedImageUpdated();
+    // An image in use cannot be closed, so do not wait for it. A moment calculation can hold the mutex for minutes.
+    std::unique_lock<std::mutex> ulock(_image_mutex, std::try_to_lock);
+    if (ulock.owns_lock()) {
+        UnlockedCloseImageIfUpdated();
+    }
 }
 
 bool FileLoader::HasData(FileInfo::Data dl) const {
@@ -405,8 +395,7 @@ casacore::Slicer FileLoader::GetLoaderSlicer(const StokesSlicer& stokes_slicer) 
             end(_axes.stokes) = 0;
         }
     }
-    casacore::Slicer new_slicer(start, end, casacore::Slicer::endIsLast);
-    return new_slicer;
+    return casacore::Slicer(start, end, stokes_slicer.slicer.stride(), casacore::Slicer::endIsLast);
 }
 
 bool FileLoader::GetChannel(const int z_index, const int stokes_index, float* data) {
@@ -423,7 +412,13 @@ bool FileLoader::GetSlice(const StokesSlicer& stokes_slicer, float* data) {
     bool data_ok(false);
 
     // Get the opened casacore image or computed stokes image
-    auto image = GetStokesImage(stokes_source);
+    ImageRef image;
+    try {
+        image = GetStokesImage(stokes_source);
+    } catch (const casacore::AipsError& err) {
+        // The image may have been closed, and cannot be opened again
+        spdlog::error("Error opening image: {}", err.getMesg());
+    }
 
     if (!image) {
         return false;
@@ -990,11 +985,6 @@ void FileLoader::RemoveRegionSpectralData(int region_id) {
 }
 
 bool FileLoader::GetDownsampledRasterData(std::vector<float>& data, int z, int stokes, CARTA::ImageBounds& bounds, int mip) {
-    // Must be implemented in subclasses
-    return false;
-}
-
-bool FileLoader::GetChunk(std::vector<float>& data, int& data_width, int& data_height, int min_x, int min_y, int z, int stokes) {
     // Must be implemented in subclasses
     return false;
 }

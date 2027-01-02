@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <random>
 #include <stdexcept>
 
 #include <casacore/images/Images/FITSImage.h>
@@ -108,6 +109,40 @@ fs::path CopyImageWithUnit(const fs::path& image_path, const std::string& unit, 
         }
     }
     return copy_path;
+}
+
+fs::path TiledIquvImage() {
+    constexpr hsize_t size(600), depth(2), num_stokes(4), chunk_size(512);
+    auto path = TestRoot() / "data" / "generated" / "tiled_iquv.hdf5";
+    // Use the header of a small image
+    fs::copy_file(Hdf5Images() / "noise_iquv.hdf5", path, fs::copy_options::overwrite_existing);
+
+    std::vector<float> data(num_stokes * depth * size * size);
+    std::mt19937 generator(1);
+    std::normal_distribution<float> normal(0.0, 1.0);
+    for (size_t i = 0; i < data.size(); ++i) {
+        size_t x(i % size), y((i / size) % size);
+        bool is_nan = x >= 100 && x < 141 && y >= 100 && y < 141;
+        data[i] = is_nan ? std::numeric_limits<float>::quiet_NaN() : normal(generator);
+    }
+
+    H5::H5File file(path, H5F_ACC_RDWR);
+    auto group = file.openGroup("0");
+    for (auto name : {"DATA", "PermutedData", "Statistics"}) {
+        group.unlink(name);
+    }
+    std::vector<std::pair<std::string, int64_t>> axes = {{"NAXIS1", size}, {"NAXIS2", size}, {"NAXIS3", depth}};
+    for (auto& [key, value] : axes) {
+        group.openAttribute(key).write(H5::PredType::NATIVE_INT64, &value);
+    }
+    hsize_t dims[] = {num_stokes, depth, size, size};
+    hsize_t chunk_dims[] = {1, 1, chunk_size, chunk_size};
+    H5::DSetCreatPropList properties;
+    properties.setChunk(4, chunk_dims);
+    properties.setFletcher32(); // so that reading a damaged chunk fails
+    auto dataset = group.createDataSet("DATA", H5::PredType::IEEE_F32LE, H5::DataSpace(4, dims), properties);
+    dataset.write(data.data(), H5::PredType::NATIVE_FLOAT);
+    return path;
 }
 
 std::vector<FluxDensityCase> FluxDensityCases() {
